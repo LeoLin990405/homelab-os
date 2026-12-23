@@ -4,6 +4,8 @@
 
 中文 | [English](README.en.md)
 
+**[在线演示](https://homelab-os.yizhe.me)**：数据全是虚构的，可以随便点，刷新就还原。
+
 ![电脑和手机上的概览页，图中均为虚构数据](docs/images/overview-zh.png)
 
 ## 能做什么

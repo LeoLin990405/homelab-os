@@ -7,10 +7,12 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs && cd agent && go test ./...",
     "test:backend": "bash scripts/check-backend.sh",
-    "lint": "eslint src",
+    "lint": "eslint src demo",
     "dev": "vite --host 0.0.0.0 --port 4180",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4180"
+    "preview": "vite preview --host 0.0.0.0 --port 4180",
+    "demo": "vite -c demo/vite.config.ts --host 0.0.0.0 --port 4190",
+    "demo:build": "tsc --noEmit -p demo && vite build -c demo/vite.config.ts"
   },
   "dependencies": {
     "kubai-icons-react": "^0.24.2",

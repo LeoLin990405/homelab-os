@@ -4,6 +4,8 @@ A self-hosted console for a home gateway running OpenWrt. See what every device 
 
 [中文](README.md) | English
 
+**[Live demo](https://homelab-os.yizhe.me)**: all data is made up. Click anything, a reload resets it.
+
 ![Overview on a laptop and a phone, with fictional data](docs/images/overview-en.png)
 
 ## What it does

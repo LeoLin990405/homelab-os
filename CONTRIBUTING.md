@@ -30,6 +30,7 @@ Browser ── HTTPS ── Caddy ── homelab-agent (127.0.0.1:4180)
 | `src/` | React page. `src/engine` normalizes telemetry, `src/i18n` holds the English texts |
 | `agent/` | Go service. HTTP layer at the root, features in `internal/` |
 | `deploy/` | Install script, boot services, Caddy and example apps |
+| `demo/` | Live demo: the same page with a made-up home, running only in the browser. `pnpm demo` starts it. A new endpoint also needs an answer here |
 | `tests/` | Tests for the page and the deploy scripts |
 
 Commit titles look like `<emoji> <type>(scope): short description.` The body says what changed, how it was verified and how to roll it back. By contributing you agree to publish your work under [MITNC-1.0](LICENSE).
