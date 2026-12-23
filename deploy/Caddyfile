@@ -1,0 +1,41 @@
+# HTTPS for the console and the sample apps, with certificates issued over Cloudflare DNS-01.
+# Nothing here needs to be reachable from the internet. Values come from .env.
+{
+	email {$HL_ACME_EMAIL}
+}
+
+(cf_tls) {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		propagation_delay 10s
+		propagation_timeout -1
+	}
+}
+
+(console) {
+	reverse_proxy 127.0.0.1:4180 {
+		flush_interval -1
+		header_up X-HL-Proxy {env.HL_PROXY_SECRET}
+	}
+}
+
+# Never serve the console over plain HTTP: the password and session cookie would be readable
+# on the LAN. If DNS or certificates are broken, use https://<gateway>:4443 instead.
+http://{$HL_GATEWAY_IP} {
+	redir https://homelab.{$HL_DOMAIN}{uri}
+}
+
+homelab.{$HL_DOMAIN}, speed.{$HL_DOMAIN} {
+	import cf_tls
+	import console
+}
+
+ha.{$HL_DOMAIN} {
+	import cf_tls
+	reverse_proxy 127.0.0.1:8123
+}
+
+openlist.{$HL_DOMAIN} {
+	import cf_tls
+	reverse_proxy 127.0.0.1:5244
+}

@@ -1,0 +1,279 @@
+{
+  "hostName": "HomeLab-Gateway",
+  "routerLabel": "主路由本机",
+  "gatewayIp": "192.0.2.1",
+  "lanSubnet": "192.0.2.0/24",
+  "modemIp": "198.51.100.1",
+  "rescuePort": 4443,
+  "allowedHosts": [
+    "console.example",
+    "homelab.example",
+    "speed.example",
+    "192.0.2.1"
+  ],
+  "speedHosts": [
+    "speed.example"
+  ],
+  "privateDomains": [
+    "home.example",
+    "lan.example"
+  ],
+  "protectedDomains": [
+    "console.example",
+    "homelab.example",
+    "speed.example",
+    "ha.example",
+    "files.example",
+    "homeassistant.local",
+    "localhost",
+    "local"
+  ],
+  "apNodes": [
+    {
+      "id": "ap-main",
+      "name": "主无线节点",
+      "model": "AP-Main-WiFi7",
+      "ip": "192.0.2.2",
+      "mac": "02:00:00:00:01:01",
+      "sshHost": "192.0.2.2",
+      "sshUser": "root",
+      "sshKeyPath": "/root/.ssh/ap_ed25519",
+      "isMesh": false,
+      "location": "Zone-A",
+      "radioMacPrefix": ":00:aa:bb:cc:",
+      "uplinkNode": "router",
+      "uplinkBand": "wired",
+      "uplinkSsid": "ETH1 2.5G",
+      "radios": [
+        {
+          "ifname": "wl0",
+          "uplinkNode": "ap-main",
+          "band": "5g",
+          "ssid": "HomeLab-5G"
+        },
+        {
+          "ifname": "wl1",
+          "uplinkNode": "ap-main",
+          "band": "2.4g",
+          "ssid": "HomeLab-2.4G"
+        },
+        {
+          "ifname": "wl16",
+          "uplinkNode": "ap-main",
+          "band": "iot",
+          "ssid": "HomeLab-IoT-5G"
+        },
+        {
+          "ifname": "wl17",
+          "uplinkNode": "ap-main",
+          "band": "iot",
+          "ssid": "HomeLab-IoT"
+        },
+        {
+          "ifnamePrefix": "wl5",
+          "uplinkNode": "ap-mesh",
+          "band": "5g",
+          "ssid": "HomeLab-Mesh"
+        }
+      ]
+    },
+    {
+      "id": "ap-mesh",
+      "name": "Mesh 扩展节点",
+      "model": "AP-Mesh-Node",
+      "ip": "192.0.2.3",
+      "mac": "02:00:00:00:01:02",
+      "isMesh": true,
+      "location": "Zone-B",
+      "radioMacPrefix": ":00:dd:ee:ff:",
+      "uplinkNode": "ap-main",
+      "uplinkBand": "5g",
+      "uplinkSsid": "5G Mesh 回程"
+    }
+  ],
+  "infraMacs": [
+    "02:00:00:00:01:01",
+    "02:00:00:00:01:02",
+    "02:00:00:00:01:03"
+  ],
+  "infraMacMasks": [
+    [
+      "00:ff:ff:ff:ff:00",
+      "00:00:aa:bb:cc:00"
+    ],
+    [
+      "00:ff:ff:ff:ff:00",
+      "00:00:dd:ee:ff:00"
+    ]
+  ],
+  "roomPresence": {
+    "Zone-A": {
+      "roomId": "zone-a",
+      "roomName": "区域 A",
+      "order": 1
+    },
+    "Zone-B": {
+      "roomId": "zone-b",
+      "roomName": "区域 B",
+      "order": 2
+    },
+    "Zone-C": {
+      "roomId": "zone-c",
+      "roomName": "区域 C",
+      "order": 3
+    }
+  },
+  "driveRoots": [
+    {
+      "key": "nvme",
+      "label": "NVMe 应用存储卷",
+      "subtitle": "Docker / Home Assistant / 路由数据",
+      "path": "/mnt/nvme-docker",
+      "filesystem": "ext4",
+      "requireMount": true
+    },
+    {
+      "key": "sata",
+      "label": "SATA 数据存储卷",
+      "subtitle": "个人文件 / 影音 / 备份归档",
+      "path": "/mnt/sata-data",
+      "filesystem": "exfat",
+      "requireMount": true
+    }
+  ],
+  "storageMounts": {
+    "primaryMount": "/mnt/nvme-docker",
+    "secondaryMount": "/mnt/sata-data",
+    "overlayMount": "/overlay",
+    "primaryBlockDev": "/dev/nvme0n1p1",
+    "secondaryBlockDev": "/dev/sdb1",
+    "overlayBlockDev": "/dev/nvme0n1p2",
+    "primaryFs": "ext4",
+    "secondaryFs": "exFAT",
+    "overlayFs": "ext4",
+    "primaryLabel": "NVMe 应用存储卷",
+    "secondaryLabel": "SATA 数据存储卷",
+    "overlayLabel": "系统 Overlay",
+    "primaryRole": "Docker 镜像 / 反向代理 / 应用数据",
+    "secondaryRole": "个人文件 / 影音 / 备份",
+    "overlayRole": "系统固件与基础配置",
+    "routerDataDir": "/mnt/nvme-docker/apps/hl-home"
+  },
+  "haRecorderDb": "/mnt/nvme-docker/apps/homeassistant/home-assistant_v2.db",
+  "haStorageDir": "/mnt/nvme-docker/apps/homeassistant/.storage",
+  "probeTargets": {
+    "localUrl": "https://192.0.2.1:443",
+    "externalHost": "console.example",
+    "extraTcp": [
+      "192.0.2.2:80",
+      "198.51.100.53:53",
+      "127.0.0.1:9090"
+    ],
+    "localDns": "127.0.0.1:53",
+    "pingHosts": [
+      "198.51.100.53"
+    ],
+    "proxyGroups": [
+      "Core",
+      "Bulk"
+    ]
+  },
+  "speedNodeLabel": "自动测速节点",
+  "escapeInterface": "eth5",
+  "containers": {
+    "home-assistant": {
+      "role": "智能家居",
+      "webUrl": "https://ha.example"
+    }
+  },
+  "autopilot": {
+    "hosts": [
+      {
+        "id": "exit-a",
+        "groupName": "Exit A",
+        "label": "出口 A",
+        "tier": "core",
+        "protocols": [
+          {
+            "id": "reality",
+            "label": "Reality",
+            "nodeName": "Exit A Reality",
+            "probeGroup": "Probe-A-Reality",
+            "port": 19101
+          },
+          {
+            "id": "anytls",
+            "label": "AnyTLS",
+            "nodeName": "Exit A AnyTLS",
+            "probeGroup": "Probe-A-AnyTLS",
+            "port": 19102
+          }
+        ]
+      },
+      {
+        "id": "exit-b",
+        "groupName": "Exit B",
+        "label": "出口 B",
+        "tier": "bulk",
+        "protocols": [
+          {
+            "id": "reality",
+            "label": "Reality",
+            "nodeName": "Exit B Reality",
+            "probeGroup": "Probe-B-Reality",
+            "port": 19103
+          }
+        ]
+      }
+    ],
+    "lanes": [
+      {
+        "id": "core",
+        "groupName": "Core",
+        "label": "核心交互",
+        "priorityHosts": [
+          "Exit A",
+          "Exit B",
+          "Public"
+        ],
+        "allowPublic": true,
+        "syncWithCore": false,
+        "pinnedHost": "",
+        "eligibilityKey": "core"
+      },
+      {
+        "id": "bulk",
+        "groupName": "Bulk",
+        "label": "大带宽",
+        "priorityHosts": [
+          "Exit B",
+          "Exit A"
+        ],
+        "allowPublic": false,
+        "syncWithCore": false,
+        "pinnedHost": "",
+        "eligibilityKey": "bulk"
+      }
+    ]
+  },
+  "speedTest": {
+    "serverId": "",
+    "preferredRegions": [
+      "Springfield",
+      "示例市"
+    ],
+    "proxyGroup": "Speedtest"
+  },
+  "proxyView": {
+    "expandedGroups": [
+      "Core"
+    ],
+    "hiddenGroups": [
+      "Exit A",
+      "Exit B"
+    ],
+    "nodeProviders": {
+      "Exit A": "Example Hosting"
+    }
+  }
+}

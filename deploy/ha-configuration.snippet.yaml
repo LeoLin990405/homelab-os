@@ -1,0 +1,13 @@
+# Merge into Home Assistant's configuration.yaml so it accepts requests forwarded by Caddy.
+
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 127.0.0.1
+    - ::1
+    # - 192.0.2.1   # your gateway address, if Caddy connects through it
+
+# Keep NVMe SQLite history light (14 days, auto-repack)
+recorder:
+  purge_keep_days: 14
+  commit_interval: 5

@@ -1,0 +1,34 @@
+{
+  "name": "homelab-os",
+  "private": true,
+  "version": "1.0.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs && cd agent && go test ./...",
+    "test:backend": "bash scripts/check-backend.sh",
+    "lint": "eslint src",
+    "dev": "vite --host 0.0.0.0 --port 4180",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4180"
+  },
+  "dependencies": {
+    "kubai-icons-react": "^0.24.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.7.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "happy-dom": "^21.0.4",
+    "tailwindcss": "^4.1.4",
+    "typescript": "~5.8.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^6.3.5"
+  }
+}

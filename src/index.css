@@ -1,0 +1,157 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+@import "./styles/foundation.css";
+@import "./styles/control.css";
+@import "./styles/observe.css";
+@import "./styles/tools.css";
+@import "./styles/unifi-v5.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+* {
+  box-sizing: border-box;
+}
+
+@layer base {
+  button,
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="text"],
+  input[type="search"] {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
+html {
+  background-color: var(--u5-m-bg);
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--u5-m-bg);
+  color: var(--u5-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  font-variant-numeric: tabular-nums; /* live numbers keep their width */
+  font-size: var(--u5-fs-base);
+  line-height: 1.42;
+  letter-spacing: -0.008em;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+@media (min-width: 768px) {
+  html,
+  body {
+    background-color: var(--u5-canvas);
+  }
+}
+
+button,
+a,
+summary,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Keep native wheel, touch and keyboard scrolling, including inside dialogs. */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.font-code {
+  font-family: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-panel {
+  background: var(--u5-surface);
+  border: 1px solid var(--u5-hairline);
+  border-radius: var(--u5-r-panel);
+}
+
+.ui-hairline-b {
+  border-bottom: 1px solid var(--u5-hairline);
+}
+
+.ui-hairline-t {
+  border-top: 1px solid var(--u5-hairline);
+}
+
+/* 3D N150 Chassis Structural Primitives */
+.bk-mini {
+  position: relative;
+  pointer-events: none;
+}
+.bk-orbit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+}
+.bk-orbit > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.bk-shadow {
+  pointer-events: none;
+  border-radius: 8%;
+  background: rgb(0 0 0 / 24%);
+  box-shadow: 0 0 32px 10px rgb(0 0 0 / 25%), 0 0 4px 2px rgb(0 0 0 / 14%);
+}
+.bk-vent {
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  pointer-events: none;
+}
+.bk-vent > div {
+  position: absolute;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background: linear-gradient(90deg, #17181b, #08090b 15%, #0c0d0e 85%, #202125);
+}
+.bk-side {
+  background:
+    linear-gradient(90deg, #101114, transparent 4%, transparent 96%, #101114),
+    repeating-linear-gradient(#121316 0 5px, #46474a 5px 7px, #2a2b2e 7px 16px, #18191b 16px 18px);
+  border-block: 6px solid #28292c;
+}
+
+@keyframes status-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  70% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+.status-pulse-ring {
+  animation: status-halo 2.2s var(--u5-ease) infinite;
+}

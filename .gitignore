@@ -1,0 +1,29 @@
+node_modules/
+dist/
+deploy/bin/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.key
+*.p8
+*.pem
+*.p12
+*.crt
+*.test
+*.log
+coverage/
+agent/homelab-agent
+notify.json
+bluetooth-aliases.json
+
+# Private site data, never commit
+/site.json
+/agent/site.json
+auth.json
+/aliases.json
+/client-models.json
+floorplan-layout.json
+
+# Local promo material
+/marketing/

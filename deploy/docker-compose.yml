@@ -1,0 +1,85 @@
+# Optional apps next to the console: HTTPS proxy, Home Assistant, OpenList.
+# Only caddy-tls is needed for the console itself. Usage on the gateway:
+#   cp .env.example .env && chmod 600 .env   # then fill in every value
+#   docker compose up -d
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # 1. Edge HTTPS Reverse Proxy (Cloudflare DNS-01 — zero public port forwarding)
+  caddy-tls:
+    image: ghcr.io/caddybuilds/caddy-cloudflare:alpine
+    container_name: caddy-tls
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 256m
+    logging: *default-logging
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN:?set it in .env}
+      - HL_DOMAIN=${HL_DOMAIN:?set it in .env}
+      - HL_ACME_EMAIL=${HL_ACME_EMAIL:?set it in .env}
+      - HL_GATEWAY_IP=${HL_GATEWAY_IP:?set it in .env}
+      - HL_PROXY_SECRET=${HL_PROXY_SECRET:?set it in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${HL_APPS_DIR:-/mnt/nvme-docker/apps}/caddy/data:/data
+      - ${HL_APPS_DIR:-/mnt/nvme-docker/apps}/caddy/config:/config
+
+  # 2. Home Assistant (Full LAN mDNS / HomeKit / Xiaomi Home local discovery via host network)
+  home-assistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: home-assistant
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 1536m
+    logging: *default-logging
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    volumes:
+      - ${HL_APPS_DIR:-/mnt/nvme-docker/apps}/homeassistant:/config
+    # Uncomment if you later plug in a USB Zigbee/Thread dongle:
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
+
+  # 3. OpenList (Cloud Drive Aggregation + WebDAV for Apple TV Infuse)
+  openlist:
+    image: openlistteam/openlist:latest
+    container_name: openlist
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 512m
+    logging: *default-logging
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - UMASK=022
+    volumes:
+      - ${HL_APPS_DIR:-/mnt/nvme-docker/apps}/openlist:/opt/openlist/data
+      - ${HL_DOWNLOADS_DIR:-/mnt/nvme-docker/downloads}:/mnt/downloads
+      - ${HL_MEDIA_DIR:-/mnt/sata-data}:/mnt/media:ro
+
+  # --- Optional Smart-Home Sidecars (Uncomment when needed) ---
+  # matter-server:
+  #   image: ghcr.io/home-assistant-libs/python-matter-server:stable
+  #   container_name: matter-server
+  #   restart: unless-stopped
+  #   network_mode: host
+  #   security_opt:
+  #     - apparmor=unconfined
+  #   volumes:
+  #     - ${HL_APPS_DIR:-/mnt/nvme-docker/apps}/matter:/data
+  #     - /run/dbus:/run/dbus:ro
+
+  # mosquitto:
+  #   image: eclipse-mosquitto:2
+  #   container_name: mosquitto
+  #   restart: unless-stopped
+  #   ports:
+  #     - "${HL_GATEWAY_IP}:1883:1883"
+  #   volumes:
+  #     - ${HL_APPS_DIR:-/mnt/nvme-docker/apps}/mosquitto/config:/mosquitto/config
+  #     - ${HL_APPS_DIR:-/mnt/nvme-docker/apps}/mosquitto/data:/mosquitto/data

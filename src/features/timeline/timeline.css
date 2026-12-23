@@ -1,0 +1,330 @@
+/* Time machine: event stream and the 24-hour scale beside it. */
+.tl-day {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  background: var(--u5-canvas);
+  font-size: var(--u5-fs-base);
+  font-weight: 600;
+  color: var(--u5-ink);
+}
+.u5-page .tl-day {
+  position: static;
+  padding: 0 4px;
+  background: transparent;
+}
+.tl-row {
+  position: relative;
+}
+/* The line that joins the icons; it stops at the last event of a day. */
+.tl-row:not([data-wide]):not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 72.5px;
+  top: 43px;
+  bottom: -9px;
+  width: 1px;
+  background: var(--u5-border);
+}
+.tl-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px;
+  border-radius: var(--u5-r-sm);
+  text-align: left;
+  transition: background-color 130ms ease;
+}
+.tl-main:hover {
+  background: var(--u5-hover);
+}
+.tl-time {
+  width: 38px;
+  flex-shrink: 0;
+  font-size: var(--u5-fs-sm);
+  color: var(--u5-ink-3);
+}
+.tl-icon {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--u5-subtle);
+  color: var(--u5-ink-3);
+}
+.tl-icon[data-tone="ok"] { background: color-mix(in srgb, var(--u5-ok) 12%, var(--u5-surface)); color: var(--u5-ok); }
+.tl-icon[data-tone="blue"] { background: color-mix(in srgb, var(--u5-blue) 11%, var(--u5-surface)); color: var(--u5-blue); }
+.tl-icon[data-tone="warn"] { background: color-mix(in srgb, var(--u5-warn) 13%, var(--u5-surface)); color: var(--u5-warn); }
+.tl-icon[data-tone="bad"] { background: color-mix(in srgb, var(--u5-bad) 12%, var(--u5-surface)); color: var(--u5-bad); }
+/* The device itself, with what happened to it in the corner. */
+.tl-device {
+  position: relative;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+.tl-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 0 0 2px var(--u5-surface);
+}
+.tl-title,
+.tl-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.45;
+}
+.tl-title {
+  font-size: var(--u5-fs-base);
+  font-weight: 500;
+  color: var(--u5-ink);
+}
+.tl-weak {
+  font-weight: 400;
+  color: var(--u5-ink-2);
+}
+.tl-sub {
+  font-size: var(--u5-fs-sm);
+  color: var(--u5-ink-3);
+}
+.tl-sub span {
+  font-weight: 400;
+  color: var(--u5-ink-2);
+}
+.tl-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 8px 14px 100px;
+}
+.tl-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--u5-fs-sm);
+  color: var(--u5-ink-2);
+}
+.tl-sublist li {
+  display: flex;
+  gap: 12px;
+}
+.tl-sublist time {
+  flex-shrink: 0;
+  color: var(--u5-ink-3);
+}
+@media (max-width: 47.99rem) {
+  .tl-main { padding-inline: 0; gap: 10px; }
+  .tl-row:not([data-wide]):not(:last-child)::before { left: 62.5px; }
+  .tl-detail { padding: 2px 0 14px 88px; }
+}
+
+/* Wide layout: one line per event, the same columns for every day. */
+.tl-pane { container: tl-pane / inline-size; }
+.tl-grid {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1.4fr) 88px minmax(0, 1fr) minmax(0, 1.6fr) 62px 104px 58px;
+  align-items: center;
+  column-gap: 12px;
+}
+.tl-day.tl-grid {
+  height: 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--u5-border);
+  font-size: var(--u5-fs-sm);
+  font-weight: 400;
+  color: var(--u5-ink-3);
+}
+.tl-day-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--u5-fs-base);
+  font-weight: 600;
+  color: var(--u5-ink);
+}
+.tl-grid .tl-day-name { grid-column: 1 / 3; }
+.tl-line {
+  width: 100%;
+  min-height: 42px;
+  padding: 4px 8px;
+  text-align: left;
+  font-size: var(--u5-fs-sm);
+  color: var(--u5-ink-2);
+  transition: background-color 130ms ease;
+}
+.tl-row[data-wide] { border-bottom: 1px solid var(--u5-hairline); }
+.tl-line:hover { background: var(--u5-hover); }
+.tl-line[data-active] { background: var(--u5-selected); }
+.tl-line .tl-icon { width: 26px; height: 26px; }
+.tl-line .font-medium { font-size: var(--u5-fs-base); }
+.tl-line .u5-mono.font-medium { font-size: var(--u5-fs-sm); }
+.tl-dim { color: var(--u5-ink-3); }
+.tl-event {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--u5-ink-2);
+}
+.tl-event svg { flex-shrink: 0; }
+.tl-event[data-tone="ok"] { color: var(--u5-ok); }
+.tl-event[data-tone="blue"] { color: var(--u5-blue); }
+.tl-event[data-tone="warn"] { color: var(--u5-warn); }
+.tl-event[data-tone="bad"] { color: var(--u5-bad); }
+.tl-c-subject[data-span] { grid-column: 2 / 4; }
+.tl-c-wide { grid-column: 4 / -1; }
+.tl-row[data-wide] .tl-detail { padding-left: 62px; }
+@container tl-pane (width < 860px) {
+  .tl-grid { grid-template-columns: 40px minmax(0, 1.35fr) 88px minmax(0, 1fr) minmax(0, 1.5fr) 58px; }
+  .tl-c-dur, .tl-c-ip { display: none; }
+}
+@container tl-pane (width < 600px) {
+  .tl-grid { grid-template-columns: 40px minmax(0, 1fr) 92px 60px; }
+  .tl-c-net, .tl-c-ap { display: none; }
+  .tl-c-wide { grid-column: 2 / -1; grid-row: 2; padding: 0 0 6px 36px; }
+  .tl-c-subject[data-span] { grid-column: 2 / -1; }
+}
+
+/* The day as an upright ruler. */
+.tl-scale {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  padding: 14px 0 8px;
+}
+.tl-ruler {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+.tl-hour {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+/* An hour is written at its own line, the bottom edge of its slot. */
+.tl-hour-label {
+  width: 46px;
+  align-self: flex-end;
+  transform: translateY(50%);
+  text-align: right;
+  font-size: var(--u5-fs-xs);
+  line-height: 1;
+  color: var(--u5-ink-3);
+}
+.tl-hour[data-future] .tl-hour-label { opacity: 0.5; }
+.tl-hour .tl-hour-label[data-covered] { opacity: 0; }
+/* A long tick on the hour, five short ones between. */
+.tl-ticks {
+  width: 14px;
+  margin-left: 6px;
+  background:
+    linear-gradient(var(--u5-ink-3), var(--u5-ink-3)) left bottom / 14px 1px no-repeat,
+    repeating-linear-gradient(to top, var(--u5-border) 0 1px, transparent 1px calc(100% / 6)) right / 7px 100% no-repeat;
+  opacity: 0.7;
+}
+.tl-band {
+  position: absolute;
+  bottom: 0;
+  left: 70px;
+  width: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--u5-blue) 16%, var(--u5-surface));
+}
+.tl-dot {
+  position: absolute;
+  left: 70px;
+  width: 6px;
+  height: 6px;
+  margin-bottom: -3px;
+  border-radius: 50%;
+  background: var(--u5-offline);
+  pointer-events: none;
+}
+.tl-dot[data-tone="ok"] { background: var(--u5-ok); }
+.tl-dot[data-tone="blue"] { background: var(--u5-blue); }
+.tl-dot[data-tone="warn"] { background: var(--u5-warn); }
+.tl-dot[data-tone="bad"] { background: var(--u5-bad); }
+.tl-chips {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  padding: 0 8px 0 18px;
+}
+.tl-chip {
+  display: inline-flex;
+  height: 20px;
+  min-width: 20px;
+  max-height: 100%;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--u5-subtle);
+  font-size: var(--u5-fs-xs);
+  line-height: 1;
+  color: var(--u5-ink-2);
+  cursor: pointer;
+  transition: filter 130ms ease;
+}
+.tl-chip:hover { filter: brightness(0.94); }
+.tl-chip[data-tone="ok"] { background: color-mix(in srgb, var(--u5-ok) 11%, var(--u5-surface)); color: var(--u5-ok); }
+.tl-chip[data-tone="blue"] { background: color-mix(in srgb, var(--u5-blue) 10%, var(--u5-surface)); color: var(--u5-blue); }
+.tl-chip[data-tone="warn"] { background: color-mix(in srgb, var(--u5-warn) 12%, var(--u5-surface)); color: var(--u5-warn); }
+.tl-chip[data-tone="bad"] { background: color-mix(in srgb, var(--u5-bad) 11%, var(--u5-surface)); color: var(--u5-bad); }
+.tl-now {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: 2px;
+  margin-bottom: -1px;
+  background: var(--u5-blue);
+  pointer-events: none;
+  transition: bottom 120ms ease-out;
+}
+.tl-ruler[data-drag] .tl-now { transition: none; }
+.tl-now span {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--u5-blue);
+  font-size: var(--u5-fs-xs);
+  font-weight: 600;
+  line-height: 1;
+  color: white;
+  transform: translateY(-50%);
+}
+@media (max-width: 63.99rem) {
+  .tl-chip { gap: 0; padding: 0; }
+  .tl-chip span { display: none; }
+  .tl-chips { padding-inline: 12px 4px; gap: 3px; }
+}

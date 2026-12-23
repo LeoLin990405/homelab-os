@@ -1,0 +1,115 @@
+.dp-editor {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--u5-ink);
+  font-size: var(--u5-fs-base);
+}
+.dp-editor details {
+  border-top: 1px solid var(--u5-hairline);
+}
+.dp-editor summary,
+.dp-status {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  list-style: none;
+  cursor: pointer;
+}
+.dp-editor summary::-webkit-details-marker {
+  display: none;
+}
+.dp-editor summary span:last-child,
+.dp-status span:last-child:not(:only-child) {
+  margin-left: auto;
+  color: var(--u5-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.dp-editor summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 0 4px;
+  border-right: 1.5px solid var(--u5-ink-3);
+  border-bottom: 1.5px solid var(--u5-ink-3);
+  transform: rotate(-45deg);
+}
+.dp-editor details[open] summary::after {
+  transform: rotate(45deg);
+}
+.dp-editor details[open] summary span:last-child {
+  color: var(--u5-blue);
+}
+.dp-status {
+  cursor: default;
+  flex-wrap: wrap;
+  color: var(--u5-ink-2);
+  font-size: var(--u5-fs-sm);
+}
+.dp-editor p {
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.dp-editor [role="alert"] {
+  color: var(--u5-warn);
+}
+.dp-presets,
+.dp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.dp-presets {
+  margin: 4px 0 12px;
+}
+.dp-actions:not(:empty) {
+  margin-top: auto;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--u5-hairline);
+  padding-top: 8px;
+}
+.dp-presets button,
+.dp-day,
+.dp-hour {
+  min-height: 36px;
+  background: var(--u5-surface);
+  color: var(--u5-ink-2);
+  padding: 4px;
+  border-radius: var(--u5-r-xs);
+  flex: 1;
+  font-size: var(--u5-fs-sm);
+}
+.dp-day span {
+  display: block;
+  font-size: var(--u5-fs-xs);
+}
+.dp-presets button[aria-pressed="true"],
+.dp-day[aria-pressed="true"] {
+  background: var(--u5-selected);
+  color: var(--u5-blue);
+}
+.dp-hour {
+  touch-action: none;
+  font-variant-numeric: tabular-nums;
+  background: var(--u5-subtle);
+}
+.dp-hour[aria-pressed="true"] {
+  background: var(--u5-bad-soft);
+  color: var(--u5-bad);
+}
+.dp-matrix {
+  display: none;
+}
+@container (min-width: 680px) {
+  .dp-matrix {
+    display: block;
+  }
+  .dp-hours {
+    display: none;
+  }
+}

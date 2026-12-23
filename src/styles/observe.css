@@ -1,0 +1,32 @@
+/* Phase 2 observability: topology spotlight, port load LEDs, DNS query stream & rewrites. */
+.observe-spot-node { transition: opacity 0.18s ease; }
+.observe-spot-node[data-spot="off"] { opacity: 0.2; }
+.observe-tag { padding: 1px 7px; border-radius: var(--u5-r-pill); background: var(--u5-subtle); font-size: 11px; line-height: 16px; color: var(--u5-ink-2); }
+.observe-tag[data-tone="good"] { color: var(--rate-up); }
+.observe-tag[data-tone="bad"] { color: var(--u5-bad); }
+.observe-tag[data-tone="warn"] { color: var(--u5-warn); }
+.observe-tag[data-tone="info"] { color: var(--u5-blue); }
+.observe-dns-list::-webkit-scrollbar { display: none; }
+@media (prefers-reduced-motion: reduce) { .observe-spot-node { transition: none; } }
+
+/* Port Manager: activity LED by load, downstream device under each jack */
+.bk-twin .bk-ports button[data-load="idle"] { --port-led: var(--u5-border-strong); }
+.bk-twin .bk-ports button[data-load="busy"] { --port-led: var(--u5-warn); }
+.bk-twin .bk-ports button[data-load="hot"] { --port-led: var(--u5-bad); }
+.bk-ports button:is([data-load="busy"], [data-load="hot"]) .bk-negotiated { color: var(--port-led); }
+.bk-downstream { display: inline-flex; align-items: center; justify-content: center; gap: 1px; height: 18px; font-size: 11px; color: var(--u5-ink-3); }
+.bk-downstream > :first-child:not(span) { transform: scale(0.64); margin: -5px; }
+
+/* DNS query stream and rewrites */
+.observe-dns-list { max-height: 420px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; font-size: 12px; }
+.observe-dns-row { display: grid; grid-template-columns: 58px auto minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding: 7px 16px; border-top: 1px solid var(--u5-hairline); }
+.observe-dns-row:first-child { border-top: 0; }
+.observe-dns-meta { display: flex; grid-column: 2 / -1; gap: 10px; min-width: 0; color: var(--u5-ink-3); }
+.observe-dns-meta > span { min-width: 0; }
+.observe-dns-gap { display: flex; gap: 8px; padding: 7px 16px; border-top: 1px dashed var(--u5-warn); color: var(--u5-warn); }
+.observe-rewrite-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 16px; }
+@media (min-width: 768px) {
+  .observe-dns-row { grid-template-columns: 58px 76px minmax(0, 1.2fr) 44px minmax(0, 1.4fr); }
+  .observe-dns-meta { grid-column: auto; justify-content: flex-end; }
+  .observe-rewrite-form { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; }
+}

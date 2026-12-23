@@ -1,0 +1,163 @@
+/* ==========================================================================
+   HomeLab Console — Single Source of Truth Design Tokens
+   Default: Porcelain Light | Optional: Graphite Dark
+   Directional rates: Upload Blue (--rate-up), Download Green (--rate-down)
+   ========================================================================== */
+
+/* .light re-declares the defaults for a light subtree inside a dark page. */
+:root,
+.light {
+  color-scheme: light;
+
+  /* Surfaces */
+  --u5-canvas: #ffffff;
+  --u5-m-bg: #f4f5f7;
+  --u5-surface: #ffffff;
+  --u5-subtle: #f2f4f7;
+  --u5-pill-track: #eef0f5;
+  --u5-hover: #f4f6fa;
+  --u5-selected: #edf5ff;
+
+  /* Borders & Hairlines */
+  --u5-hairline: rgba(15, 23, 42, 0.068);
+  --u5-ctrl-line: var(--u5-hairline);
+  --u5-border: #e3e7ef;
+  --u5-border-strong: #d4d9e2;
+
+  /* Typography Ink (WCAG AA compliant contrast on both #ffffff and #f4f5f7) */
+  --u5-ink: #14161a;
+  --u5-ink-2: #4e5665;
+  --u5-ink-3: #6b7382;
+  --u5-offline: #8c94a3;
+
+  /* Brand & Semantic Status */
+  --u5-blue: #006fff;
+  --u5-blue-hover: #005de0;
+  --u5-blue-soft: rgba(0, 111, 255, 0.09);
+  --u5-ok: #16a34a;
+  --u5-ok-soft: rgba(22, 163, 74, 0.11);
+  --u5-warn: #d97706;
+  --u5-warn-soft: rgba(217, 119, 6, 0.11);
+  --u5-bad: #dc2626;
+  --u5-bad-hover: #c81e1e;
+  --u5-bad-soft: rgba(220, 38, 38, 0.1);
+
+  /* Network Rate & Port Semantics (AGENTS.md: Upload Blue / Download Green) */
+  --rate-up: #006fff;
+  --rate-down: #16a34a;
+  --u5-port-25g: #006fff;
+  --u5-port-1g: #16a34a;
+
+  /* Segmented Control Surfaces */
+  --u5-seg-card-bg: #ffffff;
+  --u5-seg-card-active: #f2f4f7;
+  --u5-seg-inset-track: #eef0f5;
+  --u5-seg-inset-active: #ffffff;
+
+  /* Overlays & Elevation */
+  --u5-backdrop: rgba(15, 23, 42, 0.34);
+  --u5-backdrop-blur: 4px;
+  --u5-shadow-seg: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --u5-shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.18), 0 2px 10px rgba(15, 23, 42, 0.06);
+
+  /* 5-Step Radius Scale */
+  --u5-r-xs: 6px;
+  --u5-r-sm: 8px;
+  --u5-r-md: 12px;
+  --u5-r-lg: 16px;
+  --u5-r-pill: 9999px;
+
+  /* Responsive Geometry Tokens (Mobile First) */
+  --u5-r-panel: var(--u5-r-lg);
+  --u5-r-modal: var(--u5-r-lg);
+  --u5-r-ctrl: 10px;
+  --u5-r-seg-thumb: 7px;
+  --u5-ctrl-h: 36px;
+  --u5-gutter: 16px;
+
+  /* Typography Scale (11 / 12 / 13 / 14 / 16px + Hero 38 / 42px) */
+  --u5-fs-xs: 11px;
+  --u5-fs-sm: 12px;
+  --u5-fs-base: 13px;
+  --u5-fs-md: 14px;
+  --u5-fs-lg: 16px;
+  --u5-fs-hero: 38px;
+  --u5-fs-hero-lg: 42px;
+
+  /* Layering & Motion */
+  --u5-z-dock: 45;
+  --u5-z-modal: 60;
+  --u5-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --u5-canvas: #0d0e11;
+  --u5-m-bg: #0d0e11;
+  --u5-surface: #1b1c20;
+  --u5-subtle: #23252b;
+  --u5-pill-track: #181a1f;
+  --u5-hover: #262830;
+  --u5-selected: rgba(59, 139, 255, 0.16);
+
+  --u5-hairline: rgba(255, 255, 255, 0.068);
+  --u5-ctrl-line: var(--u5-hairline);
+  --u5-border: #2c2f38;
+  --u5-border-strong: #3a3f4b;
+
+  --u5-ink: #f2f3f5;
+  --u5-ink-2: #989ea8;
+  --u5-ink-3: #767c87;
+  --u5-offline: #5a6170;
+
+  --u5-blue: #3b8bff;
+  --u5-blue-hover: #4f99ff;
+  --u5-blue-soft: rgba(59, 139, 255, 0.16);
+  --u5-ok: #22c55e;
+  --u5-ok-soft: rgba(34, 197, 94, 0.14);
+  --u5-warn: #f59e0b;
+  --u5-warn-soft: rgba(245, 158, 11, 0.15);
+  --u5-bad: #f43f5e;
+  --u5-bad-hover: #fb5673;
+  --u5-bad-soft: rgba(244, 63, 94, 0.15);
+
+  --rate-up: #3b8bff;
+  --rate-down: #22c55e;
+  --u5-port-25g: #3b8bff;
+  --u5-port-1g: #22c55e;
+
+  --u5-seg-card-bg: #1b1c20;
+  --u5-seg-card-active: #0f1013;
+  --u5-seg-inset-track: #101114;
+  --u5-seg-inset-active: #25272e;
+
+  --u5-backdrop: rgba(0, 0, 0, 0.56);
+  --u5-shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --u5-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.45), 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+@media (width >= 48rem) {
+  :root {
+    --u5-r-panel: var(--u5-r-md);
+    --u5-r-ctrl: var(--u5-r-sm);
+    --u5-r-seg-thumb: var(--u5-r-xs);
+    --u5-ctrl-h: 28px;
+    --u5-gutter: 20px;
+  }
+}
+
+/* On the white desktop canvas a soft fill is enough: filters, searches and
+   buttons drop the outline together. Dark and phone keep it for contrast. */
+@media (width >= 48rem) {
+  :root:not(.dark) {
+    --u5-pill-track: var(--u5-subtle);
+    --u5-ctrl-line: transparent;
+  }
+}
+
+@media (width >= 48rem) and (pointer: coarse) {
+  :root {
+    --u5-ctrl-h: 36px;
+  }
+}

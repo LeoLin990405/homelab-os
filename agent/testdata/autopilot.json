@@ -1,0 +1,151 @@
+{
+  "hosts": [
+    {
+      "id": "us1",
+      "groupName": "🇺🇸 US1",
+      "label": "US1",
+      "tier": "core",
+      "protocols": [
+        {
+          "id": "reality",
+          "label": "Reality",
+          "nodeName": "🇺🇸 US1 Reality",
+          "probeGroup": "Probe-US1-Reality",
+          "port": 19101
+        },
+        {
+          "id": "anytls",
+          "label": "AnyTLS",
+          "nodeName": "🇺🇸 US1 AnyTLS",
+          "probeGroup": "Probe-US1-AnyTLS",
+          "port": 19102
+        }
+      ]
+    },
+    {
+      "id": "us2",
+      "groupName": "🇺🇸 US2",
+      "label": "US2",
+      "tier": "core",
+      "protocols": [
+        {
+          "id": "reality",
+          "label": "Reality",
+          "nodeName": "🇺🇸 US2 Reality",
+          "probeGroup": "Probe-US2-Reality",
+          "port": 19103
+        },
+        {
+          "id": "anytls",
+          "label": "AnyTLS",
+          "nodeName": "🇺🇸 US2 AnyTLS",
+          "probeGroup": "Probe-US2-AnyTLS",
+          "port": 19104
+        }
+      ]
+    },
+    {
+      "id": "us3",
+      "groupName": "🇺🇸 US3",
+      "label": "US3",
+      "tier": "bulk",
+      "protocols": [
+        {
+          "id": "reality",
+          "label": "Reality",
+          "nodeName": "🇺🇸 US3 Reality",
+          "probeGroup": "Probe-US3-Reality",
+          "port": 19105
+        },
+        {
+          "id": "anytls",
+          "label": "AnyTLS",
+          "nodeName": "🇺🇸 US3 AnyTLS",
+          "probeGroup": "Probe-US3-AnyTLS",
+          "port": 19106
+        }
+      ]
+    },
+    {
+      "id": "us4",
+      "groupName": "🇺🇸 US4",
+      "label": "US4",
+      "tier": "bulk",
+      "protocols": [
+        {
+          "id": "reality",
+          "label": "Reality",
+          "nodeName": "🇺🇸 US4 Reality",
+          "probeGroup": "Probe-US4-Reality",
+          "port": 19107
+        },
+        {
+          "id": "anytls",
+          "label": "AnyTLS",
+          "nodeName": "🇺🇸 US4 AnyTLS",
+          "probeGroup": "Probe-US4-AnyTLS",
+          "port": 19108
+        }
+      ]
+    }
+  ],
+  "lanes": [
+    {
+      "id": "core",
+      "groupName": "Core",
+      "label": "核心交互",
+      "priorityHosts": [
+        "🇺🇸 US1",
+        "🇺🇸 US2",
+        "🇺🇸 US3",
+        "🇺🇸 US-Public"
+      ],
+      "allowPublic": true,
+      "syncWithCore": false,
+      "pinnedHost": "",
+      "eligibilityKey": "core"
+    },
+    {
+      "id": "bulk",
+      "groupName": "Bulk",
+      "label": "大带宽",
+      "priorityHosts": [
+        "🇺🇸 US3",
+        "🇺🇸 US4",
+        "🇺🇸 US2",
+        "🇺🇸 US1",
+        "🇺🇸 US-Public"
+      ],
+      "allowPublic": true,
+      "syncWithCore": false,
+      "pinnedHost": "",
+      "eligibilityKey": "bulk"
+    },
+    {
+      "id": "follow",
+      "groupName": "Follow",
+      "label": "Follow",
+      "priorityHosts": [
+        "🇺🇸 US1",
+        "🇺🇸 US2",
+        "🇺🇸 US3"
+      ],
+      "allowPublic": false,
+      "syncWithCore": true,
+      "pinnedHost": "",
+      "eligibilityKey": "core"
+    },
+    {
+      "id": "pinned",
+      "groupName": "Pinned",
+      "label": "固定出口",
+      "priorityHosts": [
+        "🇺🇸 US2"
+      ],
+      "allowPublic": false,
+      "syncWithCore": false,
+      "pinnedHost": "🇺🇸 US2",
+      "eligibilityKey": "core"
+    }
+  ]
+}

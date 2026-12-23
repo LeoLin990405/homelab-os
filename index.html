@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <!-- Fixes the order of the style layers. React puts styles from components after an element with data-precedence, otherwise in front of everything, where a library could reorder the layers. -->
+    <style data-precedence="layers" data-href="layers">@layer properties, theme, base, components, utilities;</style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="HomeLab" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <title>HomeLab</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("homelab-theme");
+          var isDark =
+            pref === "dark" ||
+            (pref !== "light" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var isDesktop =
+            window.matchMedia && window.matchMedia("(min-width: 768px)").matches;
+          var themeColor = isDark ? "#0d0e11" : isDesktop ? "#ffffff" : "#f4f5f7";
+          var root = document.documentElement;
+          root.classList.toggle("dark", isDark);
+          root.style.colorScheme = isDark ? "dark" : "light";
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", themeColor);
+          var scheme = document.querySelector('meta[name="color-scheme"]');
+          if (scheme) scheme.setAttribute("content", isDark ? "dark" : "light");
+        } catch (err) {
+          console.warn("[theme] bootstrap failed:", err);
+        }
+      })();
+    </script>
+  </head>
+  <body class="antialiased selection:bg-[var(--u5-blue)]/25">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

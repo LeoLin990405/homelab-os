@@ -1,0 +1,114 @@
+/* Phase 1 control plane: status strip, device drawer, diagnoser, queue stats. */
+.control-bar {
+  position: relative;
+  z-index: 20;
+  background: var(--u5-surface);
+  border-bottom: 1px solid var(--u5-hairline);
+  font-size: 12px;
+}
+.control-bar-summary {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  color: var(--u5-ink-2);
+}
+.control-chips { display: flex; min-width: 0; flex-wrap: wrap; gap: 6px; }
+.control-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 9px;
+  border-radius: var(--u5-r-pill);
+  background: var(--u5-subtle);
+  color: var(--u5-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.control-chip[data-tone="bad"] { background: var(--u5-bad-soft); color: var(--u5-bad); }
+.control-chip[data-tone="warn"] { background: color-mix(in srgb, var(--u5-warn) 14%, transparent); color: var(--u5-warn); }
+.control-chip[data-tone="ok"] { background: var(--u5-blue-soft); color: var(--u5-blue); }
+.control-bar-detail { padding: 0 14px 10px; }
+.control-row {
+  display: flex;
+  min-height: 52px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+}
+.control-row + .control-row { border-top: 1px solid var(--u5-hairline); }
+.control-row-name {
+  display: flex;
+  min-height: 44px;
+  justify-content: center;
+  min-width: 0;
+  flex: 1 1 180px;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--u5-ink);
+}
+.control-row-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--u5-ink-3); }
+.control-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--u5-r-sm);
+  background: var(--u5-bad-soft);
+  color: var(--u5-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.control-confirm-text { min-width: 0; flex: 1 1 160px; overflow-wrap: anywhere; }
+/* Actions that no longer fit beside the text move below it as one group, right aligned. */
+:is(.control-row, .control-confirm) > :is(.control-action, .control-actions) { margin-left: auto; justify-content: flex-end; }
+.control-error { margin-bottom: 8px; color: var(--u5-bad); font-size: 12px; }
+.control-note { margin-bottom: 8px; color: var(--u5-ink-3); font-size: 12px; }
+
+.control-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 10px;
+}
+.control-field + .control-field { border-top: 1px solid var(--u5-hairline); }
+.control-label { font-size: 13px; color: var(--u5-ink-2); }
+.u5-tile-soft .control-field, .u5-detail-card .control-field { min-height: 44px; padding-block: 6px; }
+.u5-tile-soft .control-label, .u5-detail-card .control-label { color: var(--u5-ink); }
+.control-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.control-diag { padding: 16px; }
+.control-diag--embedded { margin-top: 0; border-top: none; padding: 0; }
+.control-diag h2 { margin-bottom: 10px; font-size: var(--u5-fs-md); font-weight: 600; color: var(--u5-ink); }
+.control-diag--embedded h2 { margin-bottom: 8px; font-size: 12px; font-weight: 500; line-height: 1.4; color: var(--u5-ink); }
+.control-diag-form { display: flex; align-items: center; gap: 8px; }
+.control-diag-result { margin-top: 12px; }
+.control-diag-verdict { font-size: 14px; font-weight: 600; color: var(--u5-ink); }
+.control-diag-verdict[data-tone="bad"] { color: var(--u5-bad); }
+.control-diag-verdict[data-tone="warn"] { color: var(--u5-warn); }
+.control-diag-result ol { margin-top: 8px; }
+.control-diag-result li { padding-block: 8px; border-top: 1px solid var(--u5-hairline); }
+.control-diag-step { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.control-diag-evidence { margin-top: 4px; overflow-wrap: anywhere; font-size: 12px; color: var(--u5-ink-3); font-variant-numeric: tabular-nums; }
+
+.control-queue { border: 1px solid var(--u5-hairline); border-radius: var(--u5-r-sm); overflow: hidden; }
+.control-queue-head { display: flex; justify-content: space-between; padding: 8px 12px 0; font-size: 12px; color: var(--u5-ink-2); }
+
+@media (width >= 48rem) {
+  .control-bar { position: relative; flex-shrink: 0; }
+  .control-bar-summary { min-height: 36px; padding-inline: 20px; }
+  .control-bar-detail { padding-inline: 20px; }
+}

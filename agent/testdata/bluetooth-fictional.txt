@@ -1,0 +1,8 @@
+partial keepalive,"params":[
+12/16/26 06:33:40.493 [N][state] bt_service_report_spec_properties 2079: id=3, js={"method":"properties_changed","params":[{"from":"900000901","did":"blt.fixture01","siid":3,"piid":1,"value":14.9,"tid":166}]}
+12/16/26 06:33:42.397 [N][main] bt_service_report_mesh_keepalive 895: id=1, js={"method":"_sync.ble_mesh_keep_alive","params":[{"parent":"900000901","did":"900000902","rssi":-69,"hops":0,"ts":1797374024}]}
+12/16/26 06:34:36.163 [N][main] bt_service_report_ble_keepalive 621: id=2, js={"method":"_sync.ble_keep_alive","params":[{"parent":"900000901","did":"blt.fixture01","rssi":-49,"ts":1797374068}]}
+12/16/26 06:35:49.049 [N][main] parser_bt_gateway_info 269: gateway did:900000901, pdid:0, version:0.0.1_fixture, life:1219680, magic_num:1, feature:3
+12/16/26 06:36:14.300 [N][state] bt_service_report_ble_objects 1934: id = 4, js = {"method":"_async.ble_event","params":{"from":"900000901","dev":{"did":"blt.fixture01","mac":"02:00:00:00:fe:01","pdid":99999},"evt":[{"eid":4106,"edata":"3C"}]}}
+12/16/26 06:36:15.000 [N][state] bt_service_report_spec_properties 2079: id=5, js={"method":"properties_changed","params":[{"from":"900000903","did":"fixture-prop","siid":1,"piid":2,"value":false}]}
+12/16/26 06:36:16.000 [N][main] incomplete js = {"method":"_sync.ble_keep_alive","params":[
