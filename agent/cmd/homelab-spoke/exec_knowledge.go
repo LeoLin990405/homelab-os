@@ -168,9 +168,18 @@ if os.path.exists(mv):
  except Exception:
   pass
 print(json.dumps(out))`
-	raw, err := runCmd(rCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", sshHost, "python3", "-c", pyScript)
+	cmd := exec.CommandContext(rCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", sshHost, "python3", "-")
+	cmd.Stdin = strings.NewReader(pyScript)
+	raw, err := cmd.CombinedOutput()
 	if err != nil {
-		return &model.SpokeQMDStatus{Available: false, Error: err.Error()}, nil, 0
+		msg := strings.TrimSpace(string(raw))
+		if len(msg) > 260 {
+			msg = msg[:260]
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		return &model.SpokeQMDStatus{Available: false, Error: msg}, nil, 0
 	}
 	var doc struct {
 		QMD      *model.SpokeQMDStatus    `json:"qmd"`
