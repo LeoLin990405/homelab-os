@@ -429,9 +429,17 @@ export interface FleetNode {
   role?: string;
   group?: string;
   host: string;
+  mac?: string;
   webUrl?: string;
   online: boolean;
   latencyMs?: number;
+  load1?: number;
+  memUsedGb?: number;
+  memTotalGb?: number;
+  diskUsedGb?: number;
+  diskTotalGb?: number;
+  tempC?: number;
+  uptimeSec?: number;
   checkedAt?: number;
 }
 

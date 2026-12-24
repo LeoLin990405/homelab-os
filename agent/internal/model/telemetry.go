@@ -324,15 +324,23 @@ type APNodeTelemetry struct {
 }
 
 type FleetNodeTelemetry struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Role      string   `json:"role,omitempty"`
-	Group     string   `json:"group,omitempty"`
-	Host      string   `json:"host"`
-	WebURL    string   `json:"webUrl,omitempty"`
-	Online    bool     `json:"online"`
-	LatencyMs *float64 `json:"latencyMs,omitempty"`
-	CheckedAt int64    `json:"checkedAt,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Role        string   `json:"role,omitempty"`
+	Group       string   `json:"group,omitempty"`
+	Host        string   `json:"host"`
+	MAC         string   `json:"mac,omitempty"`
+	WebURL      string   `json:"webUrl,omitempty"`
+	Online      bool     `json:"online"`
+	LatencyMs   *float64 `json:"latencyMs,omitempty"`
+	Load1       *float64 `json:"load1,omitempty"`
+	MemUsedGB   *float64 `json:"memUsedGb,omitempty"`
+	MemTotalGB  *float64 `json:"memTotalGb,omitempty"`
+	DiskUsedGB  *float64 `json:"diskUsedGb,omitempty"`
+	DiskTotalGB *float64 `json:"diskTotalGb,omitempty"`
+	TempC       *float64 `json:"tempC,omitempty"`
+	UptimeSec   int64    `json:"uptimeSec,omitempty"`
+	CheckedAt   int64    `json:"checkedAt,omitempty"`
 }
 
 type TelemetrySnapshot struct {

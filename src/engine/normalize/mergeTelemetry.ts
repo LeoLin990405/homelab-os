@@ -619,9 +619,17 @@ export function mergeLiveTelemetry(
       role: typeof fn.role === "string" && fn.role.trim() ? fn.role.trim() : undefined,
       group: typeof fn.group === "string" && fn.group.trim() ? fn.group.trim() : undefined,
       host: typeof fn.host === "string" ? fn.host.trim() : "",
+      mac: typeof fn.mac === "string" && fn.mac.trim() ? fn.mac.trim() : undefined,
       webUrl: typeof fn.webUrl === "string" && /^https?:\/\//i.test(fn.webUrl) ? fn.webUrl : undefined,
       online: fn.online === true,
       latencyMs: finiteNum(fn.latencyMs),
+      load1: finiteNum(fn.load1),
+      memUsedGb: finiteNum(fn.memUsedGb),
+      memTotalGb: finiteNum(fn.memTotalGb),
+      diskUsedGb: finiteNum(fn.diskUsedGb),
+      diskTotalGb: finiteNum(fn.diskTotalGb),
+      tempC: finiteNum(fn.tempC),
+      uptimeSec: finiteNum(fn.uptimeSec),
       checkedAt: finiteNum(fn.checkedAt),
     });
   }

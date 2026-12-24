@@ -58,6 +58,8 @@ type AuditEvent struct {
 
 type OverviewSummary struct {
 	Host            string   `json:"host"`
+	RouterLabel     string   `json:"routerLabel,omitempty"`
+	CPUModel        string   `json:"cpuModel,omitempty"`
 	OSVersion       string   `json:"osVersion,omitempty"`
 	UptimeSec       int64    `json:"uptimeSec"`
 	CPUPct          *float64 `json:"cpuPct,omitempty"`
@@ -66,6 +68,7 @@ type OverviewSummary struct {
 	MemTotalGB      *float64 `json:"memTotalGb,omitempty"`
 	FanRPM          *int     `json:"fanRpm,omitempty"`
 	WANOnline       bool     `json:"wanOnline"`
+	WANProto        string   `json:"wanProto,omitempty"`
 	WANLatencyMs    *float64 `json:"wanLatencyMs,omitempty"`
 	WANUpMbps       *float64 `json:"wanUpMbps,omitempty"`
 	WANDownMbps     *float64 `json:"wanDownMbps,omitempty"`
@@ -73,6 +76,8 @@ type OverviewSummary struct {
 	Traffic24hProxy *uint64  `json:"traffic24hProxyBytes,omitempty"`
 	OnlineDevices   int      `json:"onlineDevices"`
 	TotalDevices    int      `json:"totalDevices"`
+	FleetOnline     int      `json:"fleetOnline,omitempty"`
+	FleetTotal      int      `json:"fleetTotal,omitempty"`
 	ActiveControls  int      `json:"activeControls"`
 	ServiceCount    int      `json:"registeredServices"`
 	DockerRunning   int      `json:"dockerRunning"`
@@ -80,6 +85,7 @@ type OverviewSummary struct {
 	TailscaleOnline bool     `json:"tailscaleOnline"`
 	TailscalePeers  int      `json:"tailscalePeers"`
 	MihomoOnline    bool     `json:"mihomoOnline"`
+	MihomoVersion   string   `json:"mihomoVersion,omitempty"`
 	MihomoMode      string   `json:"mihomoMode,omitempty"`
 	PortsUp         int      `json:"portsUp"`
 	PortsTotal      int      `json:"portsTotal"`
@@ -140,6 +146,107 @@ type GatewaySummary struct {
 	WANOnline bool   `json:"wanOnline"`
 }
 
+type FleetStatusRequest struct {
+	Group      string `json:"group,omitempty"`
+	OnlineOnly bool   `json:"onlineOnly,omitempty"`
+}
+
+type FleetNodeSummary struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Role        string   `json:"role,omitempty"`
+	Group       string   `json:"group,omitempty"`
+	Host        string   `json:"host"`
+	MAC         string   `json:"mac,omitempty"`
+	WebURL      string   `json:"webUrl,omitempty"`
+	Online      bool     `json:"online"`
+	LatencyMs   *float64 `json:"latencyMs,omitempty"`
+	Load1       *float64 `json:"load1,omitempty"`
+	MemUsedGB   *float64 `json:"memUsedGb,omitempty"`
+	MemTotalGB  *float64 `json:"memTotalGb,omitempty"`
+	DiskUsedGB  *float64 `json:"diskUsedGb,omitempty"`
+	DiskTotalGB *float64 `json:"diskTotalGb,omitempty"`
+	TempC       *float64 `json:"tempC,omitempty"`
+	UptimeSec   int64    `json:"uptimeSec,omitempty"`
+	CheckedAt   int64    `json:"checkedAt,omitempty"`
+}
+
+type FleetStatusResult struct {
+	Total  int                `json:"total"`
+	Online int                `json:"online"`
+	Nodes  []FleetNodeSummary `json:"nodes"`
+}
+
+type ProxyGroupSummary struct {
+	Name string   `json:"name"`
+	Type string   `json:"type"`
+	Now  string   `json:"now,omitempty"`
+	All  []string `json:"all,omitempty"`
+}
+
+type ProxyStatusResult struct {
+	Online               bool                `json:"online"`
+	Version              string              `json:"version,omitempty"`
+	Mode                 string              `json:"mode,omitempty"`
+	MemoryMB             float64             `json:"memoryMb,omitempty"`
+	Connections          int                 `json:"connections"`
+	ProxyRateMbps        float64             `json:"proxyRateMbps"`
+	DirectRateMbps       float64             `json:"directRateMbps"`
+	Traffic24hTotalBytes *uint64             `json:"traffic24hTotalBytes,omitempty"`
+	Traffic24hProxyBytes *uint64             `json:"traffic24hProxyBytes,omitempty"`
+	Groups               []ProxyGroupSummary `json:"groups"`
+}
+
+type GatewayPortSummary struct {
+	ID        string   `json:"id"`
+	Status    string   `json:"status"`
+	SpeedMbps *int     `json:"speedMbps,omitempty"`
+	RxMbps    *float64 `json:"rxMbps,omitempty"`
+	TxMbps    *float64 `json:"txMbps,omitempty"`
+	CRCErrors uint64   `json:"crcErrors"`
+}
+
+type GatewayServiceSummary struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Running bool   `json:"running"`
+	Enabled bool   `json:"enabled"`
+}
+
+type GatewayServicesResult struct {
+	Host            string                  `json:"host"`
+	RouterLabel     string                  `json:"routerLabel,omitempty"`
+	WANProto        string                  `json:"wanProto,omitempty"`
+	TailscaleOnline bool                    `json:"tailscaleOnline"`
+	TailscaleIP     string                  `json:"tailscaleIp,omitempty"`
+	DirectPeers     int                     `json:"directPeers"`
+	RelayPeers      int                     `json:"relayPeers"`
+	Ports           []GatewayPortSummary    `json:"ports"`
+	Services        []GatewayServiceSummary `json:"services"`
+}
+
+type ProxySelectRequest struct {
+	Group string `json:"group"`
+	Node  string `json:"node"`
+}
+
+type ProxySelectResult struct {
+	OK    bool   `json:"ok"`
+	Group string `json:"group"`
+	Node  string `json:"node"`
+}
+
+type WakeDeviceRequest struct {
+	MAC    string `json:"mac,omitempty"`
+	NodeID string `json:"nodeId,omitempty"`
+}
+
+type WakeDeviceResult struct {
+	OK     bool   `json:"ok"`
+	MAC    string `json:"mac"`
+	Target string `json:"target,omitempty"`
+}
+
 type Backend interface {
 	MCPEnabled(now time.Time) bool
 	Overview(ctx context.Context) OverviewSummary
@@ -147,6 +254,11 @@ type Backend interface {
 	GetDevice(ctx context.Context, req DeviceGetRequest, actor registry.Actor) (DeviceDetailResult, error)
 	ListServices(ctx context.Context, filter registry.ListFilter, actor registry.Actor) ([]registry.ResolvedService, error)
 	UpsertService(ctx context.Context, in registry.UpsertInput, actor registry.Actor) (registry.ResolvedService, string, error)
+	FleetStatus(ctx context.Context, req FleetStatusRequest) FleetStatusResult
+	ProxyStatus(ctx context.Context) ProxyStatusResult
+	GatewayServices(ctx context.Context) GatewayServicesResult
+	SelectProxy(ctx context.Context, group, node string, actor registry.Actor) (ProxySelectResult, error)
+	WakeDevice(ctx context.Context, req WakeDeviceRequest, actor registry.Actor) (WakeDeviceResult, error)
 }
 
 type Server struct {

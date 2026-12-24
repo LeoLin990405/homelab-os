@@ -57,6 +57,30 @@ func (f *fakeBackend) UpsertService(_ context.Context, in registry.UpsertInput, 
 		},
 	}, registry.OutcomeCreated, nil
 }
+func (f *fakeBackend) FleetStatus(_ context.Context, _ FleetStatusRequest) FleetStatusResult {
+	ms := 1.2
+	return FleetStatusResult{
+		Total:  1,
+		Online: 1,
+		Nodes:  []FleetNodeSummary{{ID: "nas", Name: "NAS", Host: "192.0.2.20", Online: true, LatencyMs: &ms}},
+	}
+}
+func (f *fakeBackend) ProxyStatus(context.Context) ProxyStatusResult {
+	return ProxyStatusResult{Online: true, Version: "sing-box 1.12", Mode: "rule", Groups: []ProxyGroupSummary{{Name: "auto", Type: "URLTest", Now: "HK-1"}}}
+}
+func (f *fakeBackend) GatewayServices(context.Context) GatewayServicesResult {
+	return GatewayServicesResult{Host: "HomeLab Gateway", WANProto: "dhcp", TailscaleOnline: true}
+}
+func (f *fakeBackend) SelectProxy(_ context.Context, group, node string, _ registry.Actor) (ProxySelectResult, error) {
+	return ProxySelectResult{OK: true, Group: group, Node: node}, nil
+}
+func (f *fakeBackend) WakeDevice(_ context.Context, req WakeDeviceRequest, _ registry.Actor) (WakeDeviceResult, error) {
+	mac := req.MAC
+	if mac == "" {
+		mac = "02:00:00:00:01:11"
+	}
+	return WakeDeviceResult{OK: true, MAC: mac, Target: req.NodeID}, nil
+}
 
 func callMCP(srv *Server, tok *auth.TokenInfo, method string, headers map[string]string, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "/mcp", bytes.NewBufferString(body))
@@ -462,5 +486,53 @@ func TestMCPListServicesFullCapacityPagination(t *testing.T) {
 		if detail.ServicesTotal != registry.MaxServicesPerHost || !detail.ServicesTruncated || len(detail.Services) == 0 || len(detail.Services) >= registry.MaxServicesPerHost {
 			t.Fatalf("version %s expected truncated detail: total=%d truncated=%v returned=%d", ver, detail.ServicesTotal, detail.ServicesTruncated, len(detail.Services))
 		}
+	}
+}
+
+func TestMCPFleetAndOpsScopeTools(t *testing.T) {
+	var audits []AuditEvent
+	fb := &fakeBackend{enabled: true}
+	srv := &Server{
+		Version: "1.0.0",
+		Backend: fb,
+		Audit:   func(ev AuditEvent) { audits = append(audits, ev) },
+	}
+	readTok := &auth.TokenInfo{ID: "tok_r", Name: "Reader", Scopes: []string{auth.ScopeRead}}
+	opsTok := &auth.TokenInfo{ID: "tok_o", Name: "OpsAgent", Scopes: []string{auth.ScopeRead, auth.ScopeOps}}
+	hdrs := map[string]string{"MCP-Protocol-Version": "2025-11-25"}
+
+	// Read-only token can call homelab_fleet_status, homelab_proxy_status, homelab_gateway_services.
+	for _, name := range []string{"homelab_fleet_status", "homelab_proxy_status", "homelab_gateway_services"} {
+		rec := callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, name))
+		if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+			t.Fatalf("read token calling %s failed: %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Read-only token cannot see or call ops tools.
+	rec := callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	if bytes.Contains(rec.Body.Bytes(), []byte("homelab_proxy_select")) || bytes.Contains(rec.Body.Bytes(), []byte("homelab_wake_device")) {
+		t.Fatalf("read-only tools/list leaked ops tools: %s", rec.Body.String())
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"homelab_proxy_select","arguments":{"group":"auto","node":"HK-1"}}}`)
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read-only token should be denied homelab_proxy_select: %s", rec.Body.String())
+	}
+
+	// Ops token sees and executes ops tools with audit records.
+	rec = callMCP(srv, opsTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":4,"method":"tools/list"}`)
+	if !bytes.Contains(rec.Body.Bytes(), []byte("homelab_proxy_select")) || !bytes.Contains(rec.Body.Bytes(), []byte("homelab_wake_device")) {
+		t.Fatalf("ops tools/list missing ops tools: %s", rec.Body.String())
+	}
+	rec = callMCP(srv, opsTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"homelab_proxy_select","arguments":{"group":"auto","node":"HK-1"}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("ops token homelab_proxy_select failed: %s", rec.Body.String())
+	}
+	rec = callMCP(srv, opsTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"homelab_wake_device","arguments":{"nodeId":"nas"}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("ops token homelab_wake_device failed: %s", rec.Body.String())
+	}
+	if len(audits) < 3 {
+		t.Fatalf("expected >=3 audit events for rejected+allowed ops calls, got %d", len(audits))
 	}
 }

@@ -26,6 +26,7 @@ func (h servicesRoutes) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/services/delete", h.handleServiceDelete)
 	mux.HandleFunc("/api/v1/ai/overview", h.handleAIOverview)
 	mux.HandleFunc("/api/v1/ai/devices", h.handleAIDevices)
+	mux.HandleFunc("/api/v1/ai/fleet", h.handleAIFleet)
 }
 
 func (h servicesRoutes) store() *registry.Store {
@@ -372,13 +373,23 @@ func (b aiBackend) Overview(_ context.Context) mcp.OverviewSummary {
 	ports := append([]PortTelemetry(nil), a.cache.cachedPorts...)
 	disks := append([]DiskTelemetry(nil), a.cache.cachedDisks...)
 	dockers := append([]DockerTelemetry(nil), a.cache.cachedDocker...)
+	fleet := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)
+	wanProto := a.cache.wanProto
 	ts := a.cache.tailscale
 	a.cache.mu.RUnlock()
 
 	a.mihomo.mu.Lock()
 	mihomoMode := a.mihomo.mihomoMode
-	mihomoOnline := a.mihomo.mihomoVersion != "" || mihomoMode != ""
+	mihomoVersion := a.mihomo.mihomoVersion
+	mihomoOnline := mihomoVersion != "" || mihomoMode != ""
 	a.mihomo.mu.Unlock()
+
+	fleetOnline := 0
+	for _, fn := range fleet {
+		if fn.Online {
+			fleetOnline++
+		}
+	}
 
 	onlineClients := 0
 	for _, c := range clients {
@@ -417,6 +428,8 @@ func (b aiBackend) Overview(_ context.Context) mcp.OverviewSummary {
 
 	out := mcp.OverviewSummary{
 		Host:            sys.Host,
+		RouterLabel:     sys.RouterLabel,
+		CPUModel:        sys.CPUModel,
 		OSVersion:       sys.OSVersion,
 		UptimeSec:       sys.UptimeSec,
 		CPUPct:          sys.CPUPct,
@@ -425,9 +438,12 @@ func (b aiBackend) Overview(_ context.Context) mcp.OverviewSummary {
 		MemTotalGB:      sys.MemTotalGB,
 		FanRPM:          sys.FanRPM,
 		WANOnline:       sys.WanOnline,
+		WANProto:        wanProto,
 		WANLatencyMs:    sys.WanLatencyMs,
 		OnlineDevices:   onlineClients,
 		TotalDevices:    len(clients),
+		FleetOnline:     fleetOnline,
+		FleetTotal:      len(fleet),
 		ActiveControls:  activeControls,
 		ServiceCount:    svcTotal,
 		DockerRunning:   dockerRunning,
@@ -435,6 +451,7 @@ func (b aiBackend) Overview(_ context.Context) mcp.OverviewSummary {
 		TailscaleOnline: ts.Online,
 		TailscalePeers:  ts.DirectPeers + ts.RelayPeers,
 		MihomoOnline:    mihomoOnline,
+		MihomoVersion:   mihomoVersion,
 		MihomoMode:      mihomoMode,
 		PortsUp:         portsUp,
 		PortsTotal:      len(ports),

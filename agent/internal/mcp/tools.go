@@ -118,6 +118,73 @@ var allTools = []struct {
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_fleet_status",
+			Description: "Return live reachability, latency, role, and Prometheus hardware metrics (load, memory, disk, temperature, uptime) for all configured Homelab fleet nodes.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"group":      map[string]any{"type": "string", "maxLength": 64},
+					"onlineOnly": map[string]any{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_proxy_status",
+			Description: "Return proxy core status (sing-box/Mihomo version, mode, RSS memory, active connections, live proxy vs direct rates, 24h traffic split, and selector groups).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_gateway_services",
+			Description: "Return gateway host daemons (running/enabled), Tailscale mesh status, and physical Ethernet port link states and rates.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_proxy_select",
+			Description: "Switch the active outbound node of a sing-box/Mihomo selector group on the gateway. Requires ops scope and writes an audit record.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"group": map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+					"node":  map[string]any{"type": "string", "minLength": 1, "maxLength": 128},
+				},
+				"required":             []string{"group", "node"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_wake_device",
+			Description: "Send a Wake-on-LAN magic packet to a known LAN device or fleet node by MAC address or fleet nodeId. Requires ops scope and writes an audit record.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"mac":    map[string]any{"type": "string", "maxLength": 32},
+					"nodeId": map[string]any{"type": "string", "maxLength": 64},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func tokenCanUseScope(tok *auth.TokenInfo, scope string) bool {
@@ -389,8 +456,87 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
+	case "homelab_fleet_status":
+		if !tok.HasScope(auth.ScopeRead) {
+			return toolTextResult(req.ID, map[string]any{"error": "insufficient scope: read required"}, true, modern)
+		}
+		var in FleetStatusRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		return toolTextResult(req.ID, s.Backend.FleetStatus(ctx, in), false, modern)
+
+	case "homelab_proxy_status":
+		if !tok.HasScope(auth.ScopeRead) {
+			return toolTextResult(req.ID, map[string]any{"error": "insufficient scope: read required"}, true, modern)
+		}
+		return toolTextResult(req.ID, s.Backend.ProxyStatus(ctx), false, modern)
+
+	case "homelab_gateway_services":
+		if !tok.HasScope(auth.ScopeRead) {
+			return toolTextResult(req.ID, map[string]any{"error": "insufficient scope: read required"}, true, modern)
+		}
+		return toolTextResult(req.ID, s.Backend.GatewayServices(ctx), false, modern)
+
+	case "homelab_proxy_select", "homelab_wake_device":
+		return s.handleOpsToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
+
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
+	}
+}
+
+func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, name string, args json.RawMessage, tok *auth.TokenInfo, actor registry.Actor, modern bool) rpcResponse {
+	if !tok.HasScope(auth.ScopeOps) {
+		s.emitAudit(AuditEvent{
+			Category: "security", Level: "warn", Summary: "MCP 运维权限不足",
+			TokenID: tok.ID, Source: "mcp", Tool: name, Result: "rejected", ErrorKind: "scope_denied",
+		})
+		return toolTextResult(reqID, map[string]any{"error": "insufficient scope: ops required"}, true, modern)
+	}
+	switch name {
+	case "homelab_proxy_select":
+		var in ProxySelectRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.SelectProxy(ctx, in.Group, in.Node, actor)
+		if err != nil {
+			s.emitAudit(AuditEvent{
+				Category: "operation", Level: "info", Summary: "MCP 切换代理节点未执行",
+				TokenID: tok.ID, Source: "mcp", Tool: name, Host: registry.HostKindGateway, Result: "rejected", ErrorKind: ClassifyServiceErr(err),
+			})
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		s.emitAudit(AuditEvent{
+			Category: "operation", Level: "notice",
+			Summary: fmt.Sprintf("MCP 切换代理策略组 %s 至 %s", res.Group, res.Node),
+			TokenID: tok.ID, Source: "mcp", Tool: name, Host: registry.HostKindGateway, Result: "ok",
+		})
+		return toolTextResult(reqID, res, false, modern)
+
+	case "homelab_wake_device":
+		var in WakeDeviceRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.WakeDevice(ctx, in, actor)
+		if err != nil {
+			s.emitAudit(AuditEvent{
+				Category: "operation", Level: "info", Summary: "MCP 远程唤醒未执行",
+				TokenID: tok.ID, Source: "mcp", Tool: name, Result: "rejected", ErrorKind: ClassifyServiceErr(err),
+			})
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		s.emitAudit(AuditEvent{
+			Category: "operation", Level: "notice",
+			Summary: fmt.Sprintf("MCP 远程唤醒设备 %s", res.MAC),
+			TokenID: tok.ID, Source: "mcp", Tool: name, Host: "device:" + res.MAC, Result: "ok",
+		})
+		return toolTextResult(reqID, res, false, modern)
+
+	default:
+		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
 }
 

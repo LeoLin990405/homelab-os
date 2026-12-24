@@ -6,7 +6,7 @@ import { DeviceIcon } from "../DeviceIcon";
 import { HardwareGlyph } from "../HardwareGlyph";
 import { CapsuleSeg, OutlineSeg, UniFiSelect } from "../v5/UniFiPrimitives";
 
-type ScopeMode = "read" | "registry";
+type ScopeMode = "read" | "registry" | "ops";
 type TtlChoice = "30" | "90" | "0";
 
 interface AiTokenCreateFormProps {
@@ -48,6 +48,7 @@ export function AiTokenCreateForm({
   const scopeOptions: Array<{ id: ScopeMode; label: string }> = [
     { id: "read", label: tr("只读") },
     { id: "registry", label: tr("只读与服务登记") },
+    { id: "ops", label: tr("只读与受控运维") },
   ];
 
   const ttlOptions: Array<{ id: TtlChoice; label: string }> = [
@@ -68,7 +69,12 @@ export function AiTokenCreateForm({
       setLocalErr(tr("请输入当前管理密码以确认操作"));
       return;
     }
-    const scopes = scopeMode === "registry" ? ["read", "registry:write"] : ["read"];
+    const scopes =
+      scopeMode === "ops"
+        ? ["read", "registry:write", "ops"]
+        : scopeMode === "registry"
+          ? ["read", "registry:write"]
+          : ["read"];
     const allowedHosts = hostChoice ? [hostChoice] : undefined;
     await onSubmit({
       currentPassword: password,

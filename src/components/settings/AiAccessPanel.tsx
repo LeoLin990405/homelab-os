@@ -304,7 +304,9 @@ export function AiAccessPanel({ clients, compact }: AiAccessPanelProps) {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate font-medium text-[var(--u5-ink)]">{tok.name}</span>
-                      {tok.scopes.includes("registry:write") ? (
+                      {tok.scopes.includes("ops") ? (
+                        <span className="u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]">{tr("受控运维")}</span>
+                      ) : tok.scopes.includes("registry:write") ? (
                         <span className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">{tr("服务登记")}</span>
                       ) : (
                         <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">{tr("只读")}</span>
@@ -372,7 +374,19 @@ interface McpConnectionDetailsProps {
 }
 
 function McpConnectionDetails({ mcpUrl, compact, copiedKey, onCopy }: McpConnectionDetailsProps) {
-  const [configFormat, setConfigFormat] = useState<"closed" | "json" | "toml">("closed");
+  const [configFormat, setConfigFormat] = useState<"closed" | "agy" | "json" | "toml">("closed");
+  const agySnippet = JSON.stringify(
+    {
+      mcpServers: {
+        "homelab-os": {
+          serverUrl: mcpUrl,
+          headers: { Authorization: "Bearer ${HOMELAB_API_TOKEN}" },
+        },
+      },
+    },
+    null,
+    2,
+  );
   const jsonSnippet = JSON.stringify(
     {
       mcpServers: {
@@ -387,7 +401,7 @@ function McpConnectionDetails({ mcpUrl, compact, copiedKey, onCopy }: McpConnect
     2,
   );
   const tomlSnippet = `[mcp_servers.homelab-os]\nurl = "${mcpUrl}"\nbearer_token_env_var = "HOMELAB_API_TOKEN"`;
-  const activeSnippet = configFormat === "toml" ? tomlSnippet : jsonSnippet;
+  const activeSnippet = configFormat === "toml" ? tomlSnippet : configFormat === "agy" ? agySnippet : jsonSnippet;
 
   return (
     <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
@@ -411,7 +425,7 @@ function McpConnectionDetails({ mcpUrl, compact, copiedKey, onCopy }: McpConnect
             </button>
             <button
               type="button"
-              onClick={() => setConfigFormat((v) => (v === "closed" ? "json" : "closed"))}
+              onClick={() => setConfigFormat((v) => (v === "closed" ? "agy" : "closed"))}
               className="u5-btn u5-btn-secondary"
             >
               {configFormat !== "closed" ? tr("收起") : tr("查看")}
@@ -421,21 +435,23 @@ function McpConnectionDetails({ mcpUrl, compact, copiedKey, onCopy }: McpConnect
         {configFormat !== "closed" && (
           <div className="flex flex-col gap-2">
             {compact ? (
-              <OutlineSeg<"json" | "toml">
+              <OutlineSeg<"agy" | "json" | "toml">
                 ariaLabel="MCP config format"
                 value={configFormat}
                 onChange={setConfigFormat}
                 options={[
-                  { id: "json", label: "Claude Code (JSON)" },
-                  { id: "toml", label: "Codex (TOML)" },
+                  { id: "agy", label: "Antigravity" },
+                  { id: "json", label: "Claude Code" },
+                  { id: "toml", label: "Codex" },
                 ]}
               />
             ) : (
               <div className="w-fit">
-                <CapsuleSeg<"json" | "toml">
+                <CapsuleSeg<"agy" | "json" | "toml">
                   value={configFormat}
                   onChange={setConfigFormat}
                   options={[
+                    { id: "agy", label: "Antigravity (JSON)" },
                     { id: "json", label: "Claude Code (JSON)" },
                     { id: "toml", label: "Codex (TOML)" },
                   ]}

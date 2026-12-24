@@ -21,6 +21,7 @@ import (
 const (
 	ScopeRead          = "read"
 	ScopeRegistryWrite = "registry:write"
+	ScopeOps           = "ops"
 	TokenPrefix        = "hlos_tok_"
 	HostScopeGateway   = "gateway"
 	MaxAPITokens       = 32
@@ -102,11 +103,11 @@ func (t *TokenInfo) AllowsHost(kind, mac string) bool {
 }
 
 func normalizeTokenScopes(raw []string) ([]string, error) {
-	seen := make(map[string]bool, 2)
+	seen := make(map[string]bool, 3)
 	var out []string
 	for _, s := range raw {
 		v := strings.TrimSpace(strings.ToLower(s))
-		if v != ScopeRead && v != ScopeRegistryWrite {
+		if v != ScopeRead && v != ScopeRegistryWrite && v != ScopeOps {
 			return nil, ErrInvalidTokenScope
 		}
 		if !seen[v] {

@@ -2523,4 +2523,8 @@ export const EN: Record<string, string> = {
   "重新获取 WAN": "Renew WAN",
   "确认刷新 WAN": "Confirm WAN renew",
   "sing-box 代理": "sing-box proxy",
+  "其他节点": "Other nodes",
+  "负载": "Load",
+  "只读与受控运维": "Read & scoped ops",
+  "受控运维": "Scoped ops",
 };
