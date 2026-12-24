@@ -19,8 +19,11 @@ import (
 )
 
 const (
-	egressCacheTTL    = 60 * time.Second
-	egressProbeTimout = 5 * time.Second
+	egressCacheTTL        = 60 * time.Second
+	egressPartialCacheTTL = 10 * time.Second
+	egressProbeTimout     = 8 * time.Second
+	egressDialTimeout     = 5 * time.Second
+	egressColoTimeout     = 3500 * time.Millisecond
 )
 
 func classifyIPType(lane, org, isp, domain string) (string, int, string) {
@@ -53,14 +56,15 @@ func classifyIPType(lane, org, isp, domain string) (string, int, string) {
 }
 
 func makeEgressClient(proxyURL string, localIP string) *http.Client {
-	dialer := &net.Dialer{Timeout: egressProbeTimout}
+	dialer := &net.Dialer{Timeout: egressDialTimeout}
 	if ip := net.ParseIP(strings.TrimSpace(localIP)); ip != nil {
 		dialer.LocalAddr = &net.TCPAddr{IP: ip}
 	}
 	tr := &http.Transport{
-		DialContext:       dialer.DialContext,
-		DisableKeepAlives: true,
-		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+		DialContext:         dialer.DialContext,
+		TLSHandshakeTimeout: egressDialTimeout,
+		DisableKeepAlives:   true,
+		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
 	}
 	if proxyURL != "" {
 		if u, err := url.Parse(proxyURL); err == nil {
@@ -77,7 +81,9 @@ func makeEgressClient(proxyURL string, localIP string) *http.Client {
 }
 
 func fetchCFColo(ctx context.Context, client *http.Client) string {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.cloudflare.com/cdn-cgi/trace", nil)
+	coloCtx, cancel := context.WithTimeout(ctx, egressColoTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(coloCtx, http.MethodGet, "https://www.cloudflare.com/cdn-cgi/trace", nil)
 	if err != nil {
 		return ""
 	}
@@ -357,8 +363,21 @@ func (a *Agent) runEgressAudit(ctx context.Context, force bool) mcp.EgressAuditR
 	sys := a.cache.cachedSystem
 	a.cache.mu.RUnlock()
 
-	if !force && cached != nil && time.Since(cachedAt) < egressCacheTTL {
-		return *cached
+	if !force && cached != nil {
+		allOnline := true
+		for _, l := range cached.Lanes {
+			if !l.Online {
+				allOnline = false
+				break
+			}
+		}
+		ttl := egressCacheTTL
+		if !allOnline {
+			ttl = egressPartialCacheTTL
+		}
+		if time.Since(cachedAt) < ttl {
+			return *cached
+		}
 	}
 
 	lanIP := strings.TrimSpace(sys.LanIP)

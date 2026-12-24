@@ -221,7 +221,7 @@ export function KnowledgeMemoryPanel({
 
             <div className="flex items-center justify-between gap-2 py-3">
               <div className="flex min-w-0 items-center gap-2">
-                <span className={`h-2 w-2 shrink-0 rounded-full ${lance?.online ? (lance.sources > 0 ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]") : "bg-[var(--u5-bad)]"}`} />
+                <span className={`h-2 w-2 shrink-0 rounded-full ${lance?.online ? (lance.ollamaOk ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]") : "bg-[var(--u5-bad)]"}`} />
                 <div className="min-w-0">
                   <div className="truncate font-medium text-[var(--u5-ink)]">{tr("LanceDB 索引表")}</div>
                   <div className="truncate u5-mono text-[var(--u5-ink-3)]">
@@ -233,8 +233,8 @@ export function KnowledgeMemoryPanel({
                 <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
                   {lance ? `${lance.sources}/${lance.chunks}/${lance.links}` : "-"}
                 </div>
-                <div className={`whitespace-nowrap ${lance?.sources === 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-3)]"}`}>
-                  {lance?.sources === 0 ? tr("空表待灌入") : fmtSizeMB(lance?.diskMb)}
+                <div className={`whitespace-nowrap ${lance?.online && lance?.ollamaOk && lance?.sources === 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}>
+                  {lance?.sources === 0 ? (lance.ollamaOk ? tr("服务就绪 · 待灌入") : tr("空表待灌入")) : fmtSizeMB(lance?.diskMb)}
                 </div>
               </div>
             </div>

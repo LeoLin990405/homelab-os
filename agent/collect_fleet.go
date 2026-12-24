@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 const (
 	fleetProbeTimeout    = 5 * time.Second
+	fleetOnDemandTimeout = 1500 * time.Millisecond
 	fleetProbeInterval   = 30 * time.Second
 	fleetMaxConcurrency  = 10
 	fleetDefaultTCPPort  = 22
@@ -157,6 +159,11 @@ func parsePrometheusBody(r io.Reader, wantMounts map[string]bool) scrapedNodeMet
 				}
 			}
 		case strings.HasPrefix(line, "node_hwmon_temp_celsius{"):
+			// NVMe drives expose Composite (temp1) plus secondary ASIC controller-die sensors (temp2/temp3)
+			// that legitimately run 70-85°C even when Composite is 55°C with zero thermal throttling.
+			if strings.Contains(line, "nvme") && !strings.Contains(line, `sensor="temp1"`) {
+				continue
+			}
 			v, ok := parsePrometheusFloat(line)
 			if !ok || v <= 0 || v >= 120 {
 				continue
@@ -269,9 +276,19 @@ func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, volumes []str
 	}
 
 	start := time.Now()
+	var connStart time.Time
+	var connectMs float64
 	reqCtx, cancel := context.WithTimeout(ctx, fleetProbeTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, metricsURL, nil)
+	trace := &httptrace.ClientTrace{
+		ConnectStart: func(_, _ string) { connStart = time.Now() },
+		ConnectDone: func(_, _ string, err error) {
+			if err == nil && !connStart.IsZero() {
+				connectMs = math.Round(float64(time.Since(connStart).Microseconds())/100.0) / 10.0
+			}
+		},
+	}
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(reqCtx, trace), http.MethodGet, metricsURL, nil)
 	if err != nil {
 		return false
 	}
@@ -284,7 +301,10 @@ func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, volumes []str
 		return false
 	}
 	if !out.Online {
-		ms := math.Round(float64(time.Since(start).Microseconds())/100.0) / 10.0
+		ms := connectMs
+		if ms <= 0 {
+			ms = math.Round(float64(time.Since(start).Microseconds())/100.0) / 10.0
+		}
 		out.Online = true
 		out.LatencyMs = &ms
 	}
@@ -354,8 +374,12 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 		if port <= 0 || port > 65535 {
 			port = fleetDefaultTCPPort
 		}
+		timeout := fleetProbeTimeout
+		if out.PowerMode == "on-demand" {
+			timeout = fleetOnDemandTimeout
+		}
 		start := time.Now()
-		dialer := net.Dialer{Timeout: fleetProbeTimeout}
+		dialer := net.Dialer{Timeout: timeout}
 		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		if err == nil {
 			_ = conn.Close()

@@ -2725,6 +2725,7 @@ export const EN: Record<string, string> = {
   "Qdrant 向量点": "Qdrant points",
   "LanceDB 索引表": "LanceDB tables",
   "空表待灌入": "Empty table",
+  "服务就绪 · 待灌入": "Ready, awaiting ingest",
   "知识库 / 记忆": "Knowledge / Memory",
   // Studio UI Redesign
   "搜索节点、服务、命令…": "Search nodes, services, commands…",

@@ -29,6 +29,7 @@ func TestProbeFleetNodesHTTPAndTCP(t *testing.T) {
 		fmt.Fprintf(w, "node_filesystem_avail_bytes{device=\"/dev/nvme0n1p2\",fstype=\"ext4\",mountpoint=\"/\"} %d\n", 150*1024*1024*1024)
 		fmt.Fprintf(w, "node_filesystem_size_bytes{device=\"/dev/md127\",fstype=\"ext4\",mountpoint=\"/vol1\"} %d\n", 1000*1024*1024*1024)
 		fmt.Fprintf(w, "node_filesystem_avail_bytes{device=\"/dev/md127\",fstype=\"ext4\",mountpoint=\"/vol1\"} %d\n", 100*1024*1024*1024)
+		fmt.Fprintf(w, "node_hwmon_temp_celsius{chip=\"nvme_nvme0\",sensor=\"temp1\"} 55.9\n")
 		fmt.Fprintf(w, "node_hwmon_temp_celsius{chip=\"nvme_nvme0\",sensor=\"temp3\"} 76.85\n")
 		fmt.Fprintf(w, "node_hwmon_temp_celsius{chip=\"platform_coretemp_0\",sensor=\"temp1\"} 48.5\n")
 		fmt.Fprintf(w, "node_systemd_unit_state{name=\"demo.service\",state=\"failed\",type=\"simple\"} 1\n")
@@ -94,8 +95,8 @@ func TestProbeFleetNodesHTTPAndTCP(t *testing.T) {
 	if len(got[0].Volumes) != 2 || got[0].Volumes[1].Mount != "/vol1" || got[0].Volumes[1].UsedPct != 90 {
 		t.Fatalf("unexpected multi-volume metrics: %+v", got[0].Volumes)
 	}
-	if got[0].TempC == nil || *got[0].TempC != 48.5 || got[0].MaxTempC == nil || *got[0].MaxTempC != 76.9 || got[0].FailedUnits != 1 || got[0].UptimeSec < 3590 {
-		t.Fatalf("expected coretemp=48.5, maxTemp=76.9, failedUnits=1, got: %+v", got[0])
+	if got[0].TempC == nil || *got[0].TempC != 48.5 || got[0].MaxTempC == nil || *got[0].MaxTempC != 55.9 || got[0].FailedUnits != 1 || got[0].UptimeSec < 3590 {
+		t.Fatalf("expected coretemp=48.5, maxTemp=55.9 (nvme temp1 composite, ignoring temp3), failedUnits=1, got: %+v", got[0])
 	}
 	if !got[1].Online || got[1].MemTotalGB == nil || *got[1].MemTotalGB != 16 || got[1].MemUsedGB == nil || *got[1].MemUsedGB != 9 {
 		t.Fatalf("expected Darwin metrics-only node online with 9/16G RAM, got: %+v", got[1])
