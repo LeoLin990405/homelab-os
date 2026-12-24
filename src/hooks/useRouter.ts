@@ -26,6 +26,7 @@ export interface AppRoute {
 
 const VALID_MODULES: readonly V5Module[] = [
   "overview",
+  "machines",
   "topology",
   "clients",
   "hardware",
@@ -36,11 +37,13 @@ const VALID_MODULES: readonly V5Module[] = [
   "speed",
   "docker",
   "drive",
+  "ai",
   "settings",
 ];
 
 const DEFAULT_TABS: Record<V5Module, string> = {
-  overview: "dashboard",
+  overview: "command",
+  machines: "main",
   topology: "flow",
   clients: "list",
   hardware: "ports",
@@ -51,11 +54,13 @@ const DEFAULT_TABS: Record<V5Module, string> = {
   speed: "wan",
   docker: "main",
   drive: "usage",
+  ai: "main",
   settings: "main",
 };
 
 const VALID_TABS: Record<V5Module, readonly string[]> = {
-  overview: ["dashboard", "fleet"],
+  overview: ["command", "dashboard", "fleet"],
+  machines: ["main"],
   topology: ["flow", "floorplan"] satisfies readonly TopologySubTab[],
   clients: ["list", "bluetooth"] satisfies readonly ClientsSubTab[],
   hardware: ["ports", "radio"] satisfies readonly HardwareSubTab[],
@@ -66,6 +71,7 @@ const VALID_TABS: Record<V5Module, readonly string[]> = {
   speed: ["wan", "lan", "proxy"] satisfies readonly SpeedMode[],
   docker: ["main"],
   drive: ["usage", "files", "wake", "smart", "samba"] satisfies readonly DriveSection[],
+  ai: ["main"],
   // "main" is the index on phones and the first section on desktop.
   settings: ["main", "firewall", "wan", "lan", "dns", "portforward", "ddns", "vpn", "sqm", "crontab", "ai", "system"] satisfies readonly ("main" | SettingKey)[],
 };

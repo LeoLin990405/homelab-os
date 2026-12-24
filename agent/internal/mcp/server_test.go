@@ -91,6 +91,10 @@ func (f *fakeBackend) WakeDevice(_ context.Context, req WakeDeviceRequest, _ reg
 	}
 	return WakeDeviceResult{OK: true, MAC: mac, Target: req.NodeID}, nil
 }
+func (f *fakeBackend) DispatchAction(_ context.Context, action string, args map[string]any, _ registry.Actor) (json.RawMessage, error) {
+	raw, _ := json.Marshal(map[string]any{"ok": true, "action": action, "args": args})
+	return raw, nil
+}
 
 func callMCP(srv *Server, tok *auth.TokenInfo, method string, headers map[string]string, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "/mcp", bytes.NewBufferString(body))
@@ -550,5 +554,19 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	}
 	if len(audits) < 3 {
 		t.Fatalf("expected >=3 audit events for rejected+allowed ops calls, got %d", len(audits))
+	}
+
+	// Native v3 spoke-backed tools: L0 allowed on readTok, L1 denied on readTok & allowed on opsTok.
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"compute_k3s_pod_logs","arguments":{"namespace":"velero","pod":"p1"}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token compute_k3s_pod_logs failed: %s", rec.Body.String())
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"nas_docker_action","arguments":{"profile":"ha500","container":"c1","action":"restart"}}}`)
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token should be denied nas_docker_action: %s", rec.Body.String())
+	}
+	rec = callMCP(srv, opsTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nas_docker_action","arguments":{"profile":"ha500","container":"c1","action":"restart"}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("ops token nas_docker_action failed: %s", rec.Body.String())
 	}
 }

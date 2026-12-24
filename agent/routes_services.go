@@ -29,6 +29,7 @@ func (h servicesRoutes) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/ai/fleet", h.handleAIFleet)
 	mux.HandleFunc("/api/v1/spokes/ingest", h.handleSpokesIngest)
 	mux.HandleFunc("/api/v1/spokes/summary", h.handleSpokesSummary)
+	h.registerV2(mux)
 }
 
 func (h servicesRoutes) store() *registry.Store {

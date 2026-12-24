@@ -26,6 +26,7 @@ import { HomeLabBrandH } from "./UniFiPrimitives";
 
 export type V5Module =
   | "overview"
+  | "machines"
   | "topology"
   | "clients"
   | "hardware"
@@ -35,6 +36,7 @@ export type V5Module =
   | "speed"
   | "docker"
   | "drive"
+  | "ai"
   | "settings"
   | "console";
 
@@ -65,19 +67,21 @@ interface UniFiShellProps {
 }
 
 const RAIL_PRIMARY: Array<{ id: V5Module; label: string; icon: React.ComponentType<UIIconProps> }> = [
-  { id: "overview", label: tr("网络概览"), icon: IconHome },
-  { id: "topology", label: tr("拓扑与户型"), icon: IconTopology },
-  { id: "clients", label: tr("网络终端"), icon: IconLaptop },
-  { id: "hardware", label: tr("硬件与射频"), icon: IconCpu },
-  { id: "timeline", label: tr("时光机"), icon: IconTimeMachine },
+  { id: "overview", label: tr("整机总控"), icon: IconHome },
+  { id: "machines", label: tr("机器矩阵"), icon: IconGrid },
+  { id: "drive", label: tr("NAS 与存储"), icon: IconHardDrive },
+  { id: "docker", label: tr("K3s 与容器"), icon: IconContainer },
+  { id: "ai", label: tr("AI 控制面"), icon: IconCpu },
 ];
 
 const RAIL_SERVICES: Array<{ id: V5Module; label: string; icon: React.ComponentType<UIIconProps> }> = [
+  { id: "topology", label: tr("拓扑与户型"), icon: IconTopology },
+  { id: "clients", label: tr("网络终端"), icon: IconLaptop },
   { id: "proxy", label: tr("代理与分流"), icon: IconGlobe },
   { id: "policy", label: tr("安全与策略"), icon: IconShieldCheck },
+  { id: "hardware", label: tr("网关硬件"), icon: IconCpu },
   { id: "speed", label: tr("网络测速"), icon: IconSpeed },
-  { id: "docker", label: tr("K3s 与容器"), icon: IconContainer },
-  { id: "drive", label: tr("NAS 与存储"), icon: IconHardDrive },
+  { id: "timeline", label: tr("时光机"), icon: IconTimeMachine },
 ];
 
 // Mobile 5-Icon Floating Bottom Dock: Overview | Hardware | Clients | Proxy | Console/Settings

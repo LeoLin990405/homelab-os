@@ -13,10 +13,13 @@ import { fmtGb, rateSpanLabel } from "./UniFiPrimitives";
 import { OverviewDesktop } from "../../features/overview/OverviewDesktop";
 import { OverviewMobile } from "../../features/overview/OverviewMobile";
 import { FleetDashboardView } from "../../features/overview/FleetNodesCard";
+import { CommandCenterView } from "../../features/command/CommandCenterView";
 
 interface OverviewV5Props {
   snap?: NetworkSnapshot;
   tab?: string;
+  onOpenMachines?: () => void;
+  onOpenAI?: () => void;
   onOpenClients: () => void;
   onOpenClientDetail: (id: string) => void;
   onOpenTopology: () => void;
@@ -241,6 +244,17 @@ export function OverviewV5(props: OverviewV5Props) {
     ...props, snap, pings, activeTiles, upPorts, runningDocker, chartSeries, total24hGb, proxySharePct,
     signalDots, nvmeDrive, sataDrive, usLatency, weakWifiCount: bandWeakCount, clientVolume, volumeText,
   };
+  if (props.tab === "command") {
+    return (
+      <CommandCenterView
+        onOpenMachines={() => (props.onOpenMachines ? props.onOpenMachines() : props.onOpenHardware())}
+        onOpenStorage={props.onOpenDrive}
+        onOpenCompute={props.onOpenDocker}
+        onOpenNetwork={props.onOpenProxy}
+        onOpenAI={() => (props.onOpenAI ? props.onOpenAI() : props.onOpenHardware())}
+      />
+    );
+  }
   if (props.tab === "fleet") {
     return <FleetDashboardView nodes={snap.fleetNodes} spoke={snap.spoke} compact={compact} />;
   }

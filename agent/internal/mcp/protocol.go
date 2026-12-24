@@ -303,6 +303,7 @@ type Backend interface {
 	GatewayServices(ctx context.Context) GatewayServicesResult
 	SelectProxy(ctx context.Context, group, node string, actor registry.Actor) (ProxySelectResult, error)
 	WakeDevice(ctx context.Context, req WakeDeviceRequest, actor registry.Actor) (WakeDeviceResult, error)
+	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 
 type Server struct {

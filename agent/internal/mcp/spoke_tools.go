@@ -1,0 +1,228 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"homelab-agent/internal/auth"
+	"homelab-agent/internal/registry"
+)
+
+type spokeToolEntry struct {
+	scope  string
+	action string
+	tier   string
+	def    toolDef
+}
+
+var spokeTools = []spokeToolEntry{
+	{
+		scope: auth.ScopeRead, action: "nas.status", tier: "L0",
+		def: toolDef{
+			Name:        "nas_status",
+			Description: "Query fnOS NAS CPU, temperature, RAM, swap, RAID arrays, and disk inventory via connected Spoke.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"profile": map[string]any{"type": "string", "maxLength": 32}}, "required": []string{"profile"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "nas.storage", tier: "L0",
+		def: toolDef{
+			Name:        "nas_storage",
+			Description: "Inspect fnOS NAS storage pools, physical disks, or specific disk health/SMART via connected Spoke.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"profile": map[string]any{"type": "string", "maxLength": 32}, "disk": map[string]any{"type": "string", "maxLength": 32}, "smart": map[string]any{"type": "boolean"}}, "required": []string{"profile"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "nas.docker_ls", tier: "L0",
+		def: toolDef{
+			Name:        "nas_docker_ls",
+			Description: "List fnOS Docker containers on a NAS profile (gracefully reports unavailable on non-Docker NAS).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"profile": map[string]any{"type": "string", "maxLength": 32}}, "required": []string{"profile"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "nas.docker_action", tier: "L1",
+		def: toolDef{
+			Name:        "nas_docker_action",
+			Description: "Allowlisted start/stop/restart action on a fnOS Docker container (destructive actions forbidden).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"profile": map[string]any{"type": "string", "maxLength": 32}, "container": map[string]any{"type": "string", "maxLength": 128}, "action": map[string]any{"type": "string", "enum": []string{"start", "stop", "restart"}}}, "required": []string{"profile", "container", "action"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "nas.apps", tier: "L0",
+		def: toolDef{
+			Name:        "nas_apps",
+			Description: "List installed fnOS App Center packages and update status on a NAS profile.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"profile": map[string]any{"type": "string", "maxLength": 32}}, "required": []string{"profile"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "nas.files", tier: "L0",
+		def: toolDef{
+			Name:        "nas_files",
+			Description: "Read-only fnOS directory listing or filename search on a NAS profile.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"profile": map[string]any{"type": "string", "maxLength": 32}, "path": map[string]any{"type": "string", "maxLength": 256}, "query": map[string]any{"type": "string", "maxLength": 100}}, "required": []string{"profile"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "nas.downloads", tier: "L0",
+		def: toolDef{
+			Name:        "nas_downloads",
+			Description: "Inspect fnOS Download Center tasks and stats (read-only).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"profile": map[string]any{"type": "string", "maxLength": 32}}, "required": []string{"profile"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "compute.k3s_overview", tier: "L0",
+		def: toolDef{
+			Name:        "compute_k3s_overview",
+			Description: "Inspect K3s cluster nodes, namespaces, unhealthy pods, and Homelab cloud-stack dev URLs.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "compute.k3s_pods", tier: "L0",
+		def: toolDef{
+			Name:        "compute_k3s_pods",
+			Description: "List K3s pods optionally filtered by namespace or unhealthy state.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"namespace": map[string]any{"type": "string", "maxLength": 64}, "unhealthyOnly": map[string]any{"type": "boolean"}}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "compute.k3s_pod_logs", tier: "L0",
+		def: toolDef{
+			Name:        "compute_k3s_pod_logs",
+			Description: "Fetch trailing logs (max 200 lines) for a K3s pod via connected Spoke.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"namespace": map[string]any{"type": "string", "maxLength": 64}, "pod": map[string]any{"type": "string", "maxLength": 128}, "tailLines": map[string]any{"type": "integer", "minimum": 1, "maximum": 200}, "container": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"namespace", "pod"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "compute.k3s_events", tier: "L0",
+		def: toolDef{
+			Name:        "compute_k3s_events",
+			Description: "Inspect recent K3s cluster warning/normal events.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"namespace": map[string]any{"type": "string", "maxLength": 64}, "warningsOnly": map[string]any{"type": "boolean"}}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "compute.k3s_rollout_restart", tier: "L1",
+		def: toolDef{
+			Name:        "compute_k3s_rollout_restart",
+			Description: "Trigger a controlled rollout restart of a K3s Deployment in non-system namespaces.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"namespace": map[string]any{"type": "string", "maxLength": 64}, "deployment": map[string]any{"type": "string", "maxLength": 128}}, "required": []string{"namespace", "deployment"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "thermal.status", tier: "L0",
+		def: toolDef{
+			Name:        "thermal_status",
+			Description: "Read hardware-direct thermal, fan, and battery telemetry via fleet-thermal (m2 blocked).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 32}}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "thermal.diagnose", tier: "L0",
+		def: toolDef{
+			Name:        "thermal_diagnose",
+			Description: "Run read-only thermal root-cause diagnosis via fleet-thermal (m2 blocked).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 32}}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "thermal.set_policy", tier: "L1",
+		def: toolDef{
+			Name:        "thermal_set_policy",
+			Description: "Set TTL-bounded thermal or battery policy override (Tier 0 Hard Guard enforced; m2 blocked).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 32}, "thermal": map[string]any{"type": "string", "enum": []string{"server_balanced", "heavy_compute", "meeting_quiet"}}, "battery": map[string]any{"type": "string", "enum": []string{"hold_65", "pause_charge", "topup_100"}}, "limit": map[string]any{"type": "integer", "minimum": 50, "maximum": 100}, "ttl": map[string]any{"type": "integer", "minimum": 5, "maximum": 1440}, "reason": map[string]any{"type": "string", "maxLength": 120}}, "required": []string{"host"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "ops.tri_layer_status", tier: "L0",
+		def: toolDef{
+			Name:        "ops_tri_layer_status",
+			Description: "Run parallel 3-layer Homelab check (Tailscale SSH + CrossDesk 52888 + Ego-lite + Windows lock).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"only": map[string]any{"type": "string", "maxLength": 128}}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "ops.ego_route", tier: "L0",
+		def: toolDef{
+			Name:        "ops_ego_route",
+			Description: "Show static cross-host Ego-lite browser routing table.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "ops.ego_check", tier: "L0",
+		def: toolDef{
+			Name:        "ops_ego_check",
+			Description: "Verify Ego-lite browser readiness on an authorized host (m5, m4a, n305, nucbox).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"node": map[string]any{"type": "string", "enum": []string{"m5", "m4a", "n305", "nucbox"}}}, "required": []string{"node"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+}
+
+func findSpokeTool(name string) (spokeToolEntry, bool) {
+	for _, st := range spokeTools {
+		if st.def.Name == name {
+			return st, true
+		}
+	}
+	return spokeToolEntry{}, false
+}
+
+func (s *Server) handleSpokeToolCall(ctx context.Context, reqID json.RawMessage, st spokeToolEntry, rawArgs json.RawMessage, tok *auth.TokenInfo, actor registry.Actor, modern bool) rpcResponse {
+	if !tokenCanUseScope(tok, st.scope) {
+		s.emitAudit(AuditEvent{
+			Category: "security", Level: "warn", Summary: "MCP 运维权限不足",
+			TokenID: tok.ID, Source: "mcp", Tool: st.def.Name, Result: "rejected", ErrorKind: "scope_denied",
+		})
+		return toolTextResult(reqID, map[string]any{"error": fmt.Sprintf("insufficient scope: %s required", st.scope)}, true, modern)
+	}
+	var args map[string]any
+	if len(rawArgs) > 0 {
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+	}
+	raw, err := s.Backend.DispatchAction(ctx, st.action, args, actor)
+	if err != nil {
+		if st.tier == "L1" {
+			s.emitAudit(AuditEvent{
+				Category: "operation", Level: "info", Summary: "MCP 控制面动作未执行",
+				TokenID: tok.ID, Source: "mcp", Tool: st.def.Name, Result: "rejected", ErrorKind: "dispatch_error",
+			})
+		}
+		return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+	}
+	if st.tier == "L1" {
+		s.emitAudit(AuditEvent{
+			Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP 执行控制面动作 %s", st.action),
+			TokenID: tok.ID, Source: "mcp", Tool: st.def.Name, Result: "ok",
+		})
+	}
+	var parsed any
+	if json.Unmarshal(raw, &parsed) == nil {
+		return toolTextResult(reqID, parsed, false, modern)
+	}
+	return toolTextResult(reqID, map[string]any{"raw": string(raw)}, false, modern)
+}

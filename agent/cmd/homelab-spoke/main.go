@@ -1,0 +1,315 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	cp "homelab-agent/internal/controlplane"
+	"homelab-agent/internal/model"
+)
+
+type spokeConfig struct {
+	HubURL   string
+	Token    string
+	SpokeID  string
+	Interval time.Duration
+	Profiles []string
+	Caps     []string
+}
+
+func readEnvFileValue(path, key string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	prefix := key + "="
+	for _, line := range strings.Split(string(raw), "\n") {
+		s := strings.TrimSpace(line)
+		if strings.HasPrefix(s, prefix) {
+			return strings.Trim(strings.TrimSpace(strings.TrimPrefix(s, prefix)), `"'`)
+		}
+	}
+	return ""
+}
+
+func loadConfig(hubFlag, idFlag string, intervalSec int) (spokeConfig, error) {
+	home, _ := os.UserHomeDir()
+	envPath := filepath.Join(home, ".config", "homelab-os", "mcp.env")
+	hub := strings.TrimSpace(hubFlag)
+	if hub == "" {
+		hub = strings.TrimSpace(os.Getenv("HOMELAB_HUB_URL"))
+	}
+	if hub == "" {
+		mcpURL := strings.TrimSpace(os.Getenv("HOMELAB_MCP_URL"))
+		if mcpURL == "" {
+			mcpURL = readEnvFileValue(envPath, "HOMELAB_MCP_URL")
+		}
+		hub = strings.TrimSuffix(strings.TrimSuffix(mcpURL, "/"), "/mcp")
+	}
+	tok := strings.TrimSpace(os.Getenv("HOMELAB_API_TOKEN"))
+	if tok == "" {
+		tok = readEnvFileValue(envPath, "HOMELAB_API_TOKEN")
+	}
+	if hub == "" || tok == "" {
+		return spokeConfig{}, errors.New("HOMELAB_HUB_URL/HOMELAB_MCP_URL and HOMELAB_API_TOKEN are required")
+	}
+	id := strings.TrimSpace(idFlag)
+	if id == "" {
+		if h, err := os.Hostname(); err == nil {
+			id = strings.Split(h, ".")[0]
+		}
+	}
+	if id == "" {
+		id = "mac-spoke"
+	}
+	if intervalSec < 30 {
+		intervalSec = 60
+	}
+	profiles := []string{"ha500", "gen8"}
+	if rawP := strings.TrimSpace(os.Getenv("HOMELAB_FNOS_PROFILES")); rawP != "" {
+		profiles = nil
+		for _, p := range strings.Split(rawP, ",") {
+			if v := strings.TrimSpace(p); v != "" {
+				profiles = append(profiles, v)
+			}
+		}
+	}
+	return spokeConfig{
+		HubURL:   strings.TrimSuffix(hub, "/"),
+		Token:    tok,
+		SpokeID:  id,
+		Interval: time.Duration(intervalSec) * time.Second,
+		Profiles: profiles,
+		Caps:     detectCapabilities(),
+	}, nil
+}
+
+func detectCapabilities() []string {
+	var caps []string
+	if findFnosCLI() != "" {
+		caps = append(caps, "fnos")
+	}
+	if findKubectl() != "" {
+		caps = append(caps, "k3s")
+	}
+	if findHomeTool(".local/bin/fleet-thermal") != "" {
+		caps = append(caps, "thermal")
+	}
+	if findHomeTool("bin/homelab-status") != "" || findHomeTool("bin/fleet-ego") != "" {
+		caps = append(caps, "ops")
+	}
+	return caps
+}
+
+func (c spokeConfig) doJSON(ctx context.Context, client *http.Client, method, path string, body any) (int, []byte, error) {
+	var r io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		r = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.HubURL+path, r)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+	return resp.StatusCode, out, err
+}
+
+func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
+	var wg sync.WaitGroup
+	var nas []model.SpokeNASSnapshot
+	var k3s *model.SpokeK3sSnapshot
+	var thermal []model.SpokeThermalHost
+	var ops []model.SpokeOpsHost
+
+	wg.Add(4)
+	go func() {
+		defer recoverTask("collect.nas")
+		defer wg.Done()
+		nas = collectAllNAS(ctx, c.Profiles)
+	}()
+	go func() {
+		defer recoverTask("collect.k3s")
+		defer wg.Done()
+		k3s = collectK3sOverview(ctx)
+	}()
+	go func() {
+		defer recoverTask("collect.thermal")
+		defer wg.Done()
+		thermal = collectThermal(ctx)
+	}()
+	go func() {
+		defer recoverTask("collect.ops")
+		defer wg.Done()
+		ops = collectOps(ctx)
+	}()
+	wg.Wait()
+
+	return model.SpokeSnapshot{
+		Source:        c.SpokeID,
+		UpdatedAt:     time.Now().UnixMilli(),
+		StaleAfterSec: max(180, int(c.Interval.Seconds())*3),
+		NAS:           nas,
+		K3s:           k3s,
+		Thermal:       thermal,
+		Ops:           ops,
+	}
+}
+
+func (c spokeConfig) pushSnapshot(ctx context.Context, client *http.Client) error {
+	snap := c.buildSnapshot(ctx)
+	code, body, err := c.doJSON(ctx, client, http.MethodPost, "/api/v1/spokes/ingest", snap)
+	if err != nil {
+		return err
+	}
+	if code >= 400 {
+		return fmt.Errorf("ingest HTTP %d: %s", code, strings.TrimSpace(string(body)))
+	}
+	log.Printf("[spoke] telemetry synced: nas=%d k3s=%v thermal=%d ops=%d", len(snap.NAS), snap.K3s != nil && snap.K3s.Online, len(snap.Thermal), len(snap.Ops))
+	return nil
+}
+
+func (c spokeConfig) pollLoop(ctx context.Context, client *http.Client) {
+	defer recoverTask("pollLoop")
+	pollPath := fmt.Sprintf("/api/v2/spokes/poll?spokeId=%s&caps=%s&wait=20",
+		url.QueryEscape(c.SpokeID), url.QueryEscape(strings.Join(c.Caps, ",")))
+	backoff := 2 * time.Second
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		code, body, err := c.doJSON(ctx, client, http.MethodGet, pollPath, nil)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Printf("[spoke] poll error: %v (retry %v)", err, backoff)
+			select {
+			case <-time.After(backoff):
+			case <-ctx.Done():
+				return
+			}
+			backoff = min(backoff*2, 15*time.Second)
+			continue
+		}
+		backoff = 2 * time.Second
+		if code == http.StatusNoContent || len(bytes.TrimSpace(body)) == 0 {
+			continue
+		}
+		if code >= 400 {
+			log.Printf("[spoke] poll HTTP %d: %s", code, strings.TrimSpace(string(body)))
+			select {
+			case <-time.After(5 * time.Second):
+			case <-ctx.Done():
+				return
+			}
+			continue
+		}
+		var job cp.ActionJob
+		if err := json.Unmarshal(body, &job); err != nil || job.ID == "" {
+			continue
+		}
+		go c.executeAndReply(ctx, client, job)
+	}
+}
+
+func (c spokeConfig) executeAndReply(ctx context.Context, client *http.Client, job cp.ActionJob) {
+	defer recoverTask("execute." + job.Action)
+	execCtx, cancel := context.WithTimeout(ctx, 28*time.Second)
+	defer cancel()
+	res, err := c.executeAction(execCtx, job.Action, job.Args)
+	payload := map[string]any{
+		"jobId":   job.ID,
+		"spokeId": c.SpokeID,
+		"ok":      err == nil,
+	}
+	if err != nil {
+		payload["error"] = err.Error()
+	} else {
+		raw, _ := json.Marshal(res)
+		payload["result"] = json.RawMessage(raw)
+	}
+	code, body, postErr := c.doJSON(ctx, client, http.MethodPost, "/api/v2/spokes/result", payload)
+	if postErr != nil || code >= 400 {
+		log.Printf("[spoke] result post failed for %s: err=%v code=%d body=%s", job.ID, postErr, code, string(body))
+	} else {
+		log.Printf("[spoke] completed action %s (%s) ok=%v", job.Action, job.ID, err == nil)
+	}
+}
+
+func recoverTask(name string) {
+	if r := recover(); r != nil {
+		log.Printf("[spoke] recovered panic in %s: %v", name, r)
+	}
+}
+
+func main() {
+	hubFlag := flag.String("hub", "", "Hub base URL (defaults to HOMELAB_MCP_URL from ~/.config/homelab-os/mcp.env)")
+	idFlag := flag.String("spoke-id", "", "Spoke ID (defaults to local hostname)")
+	intervalSec := flag.Int("interval", 60, "Telemetry sync interval seconds")
+	once := flag.Bool("once", false, "Push telemetry once and exit")
+	flag.Parse()
+
+	cfg, err := loadConfig(*hubFlag, *idFlag, *intervalSec)
+	if err != nil {
+		log.Fatalf("[spoke] config error: %v", err)
+	}
+	log.Printf("[spoke] starting id=%s hub=%s caps=%v", cfg.SpokeID, cfg.HubURL, cfg.Caps)
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	client := &http.Client{Timeout: 35 * time.Second}
+
+	if *once {
+		if err := cfg.pushSnapshot(ctx, client); err != nil {
+			log.Fatalf("[spoke] sync failed: %v", err)
+		}
+		return
+	}
+
+	go cfg.pollLoop(ctx, client)
+
+	if err := cfg.pushSnapshot(ctx, client); err != nil {
+		log.Printf("[spoke] initial sync error: %v", err)
+	}
+	ticker := time.NewTicker(cfg.Interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if err := cfg.pushSnapshot(ctx, client); err != nil {
+				log.Printf("[spoke] sync error: %v", err)
+			}
+		case <-ctx.Done():
+			log.Printf("[spoke] shutting down")
+			return
+		}
+	}
+}

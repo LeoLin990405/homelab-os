@@ -225,8 +225,13 @@ func tokenCanUseScope(tok *auth.TokenInfo, scope string) bool {
 }
 
 func listToolsForToken(tok *auth.TokenInfo) []toolDef {
-	out := make([]toolDef, 0, len(allTools))
+	out := make([]toolDef, 0, len(allTools)+len(spokeTools))
 	for _, entry := range allTools {
+		if tokenCanUseScope(tok, entry.scope) {
+			out = append(out, entry.def)
+		}
+	}
+	for _, entry := range spokeTools {
 		if tokenCanUseScope(tok, entry.scope) {
 			out = append(out, entry.def)
 		}
@@ -490,6 +495,9 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 		return s.handleOpsToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	default:
+		if st, ok := findSpokeTool(params.Name); ok {
+			return s.handleSpokeToolCall(ctx, req.ID, st, args, tok, actor, modern)
+		}
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
 }

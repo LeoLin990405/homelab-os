@@ -856,4 +856,8 @@ export const SERVER_EN: Record<string, string> = {
   "请提供 mac、ip 或 gateway=true": "Provide mac, ip, or gateway=true",
   "未找到匹配设备": "Matching device not found",
   "Spoke 遥测接入已同步": "Spoke telemetry synced",
+  "控制面动作执行": "Control-plane action executed",
+  "Spoke 动作回执异常": "Spoke action completion error",
+  "MCP 控制面动作未执行": "MCP control-plane action was not applied",
+  "MCP 执行控制面动作 {0}": "MCP executed control-plane action {0}",
 };

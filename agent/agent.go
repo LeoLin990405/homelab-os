@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"homelab-agent/internal/config"
+	cp "homelab-agent/internal/controlplane"
 	gw "homelab-agent/internal/gateway"
 	"homelab-agent/internal/guardian"
 	"homelab-agent/internal/model"
@@ -114,6 +115,8 @@ type agentSubsystems struct {
 	presence     haPresenceCache
 	auth         *AuthManager
 	services     *registry.Store
+	cpOnce       sync.Once
+	cp           *cp.ActionBus
 }
 
 // agentRateState holds CPU/RAPL/port/WAN rate samples and WAN probe health.

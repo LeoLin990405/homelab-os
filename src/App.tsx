@@ -40,6 +40,7 @@ import type { ThemePreference } from "./utils/theme";
 
 // Route-level code splitting for every heavy console module
 const loadOverview = () => import("./components/v5/OverviewV5");
+const loadMachines = () => import("./features/machines/MachinesView");
 const loadTopology = () => import("./components/v5/TopologyV5");
 const loadClients = () => import("./components/v5/ClientsV5");
 const loadHardware = () => import("./components/v5/HardwareRadioV5");
@@ -50,10 +51,12 @@ const loadConsole = () => import("./components/v5/MobileConsoleV6");
 const loadSpeed = () => import("./components/v5/SpeedV5");
 const loadDocker = () => import("./features/docker/DockerView");
 const loadDrive = () => import("./features/drive/DriveView");
+const loadAI = () => import("./features/ai/AIControlCenterView");
 const loadSettings = () => import("./components/v5/SettingsV5");
 
 const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
   overview: loadOverview,
+  machines: loadMachines,
   topology: loadTopology,
   clients: loadClients,
   hardware: loadHardware,
@@ -64,10 +67,12 @@ const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
   speed: loadSpeed,
   docker: loadDocker,
   drive: loadDrive,
+  ai: loadAI,
   settings: loadSettings,
 };
 
 const OverviewV5 = lazy(() => loadOverview().then((m) => ({ default: m.OverviewV5 })));
+const MachinesView = lazy(() => loadMachines().then((m) => ({ default: m.MachinesView })));
 const TopologyV5 = lazy(() => loadTopology().then((m) => ({ default: m.TopologyV5 })));
 const ClientsV5 = lazy(() => loadClients().then((m) => ({ default: m.ClientsV5 })));
 const HardwareRadioV5 = lazy(() => loadHardware().then((m) => ({ default: m.HardwareRadioV5 })));
@@ -78,13 +83,16 @@ const MobileConsoleV6 = lazy(() => loadConsole().then((m) => ({ default: m.Mobil
 const SpeedV5 = lazy(() => loadSpeed().then((m) => ({ default: m.SpeedV5 })));
 const DockerV5 = lazy(() => loadDocker().then((m) => ({ default: m.DockerV5 })));
 const DriveV5 = lazy(() => loadDrive().then((m) => ({ default: m.DriveV5 })));
+const AIControlCenterView = lazy(() => loadAI().then((m) => ({ default: m.AIControlCenterView })));
 const SettingsV5 = lazy(() => loadSettings().then((m) => ({ default: m.SettingsV5 })));
 
 const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   overview: [
-    { id: "dashboard", label: tr("网络概览") },
+    { id: "command", label: tr("整机总控") },
+    { id: "dashboard", label: tr("网关概览") },
     { id: "fleet", label: tr("全网集群") },
   ],
+  machines: [{ id: "main", label: tr("机器矩阵") }],
   topology: [
     { id: "flow", label: tr("拓扑图") },
     { id: "floorplan", label: tr("户型图") },
@@ -110,8 +118,9 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   ],
   console: [{ id: "main", label: tr("控制台") }],
   speed: [{ id: "main", label: tr("即时测速") }],
-  docker: [{ id: "main", label: tr("容器服务") }],
-  drive: [{ id: "usage", label: tr("共享存储") }],
+  docker: [{ id: "main", label: tr("K3s 与容器") }],
+  drive: [{ id: "usage", label: tr("NAS 与存储") }],
+  ai: [{ id: "main", label: tr("AI 控制面") }],
   settings: [{ id: "main", label: tr("网关设置") }],
 };
 
@@ -171,6 +180,8 @@ const ActiveModuleView = memo(function ActiveModuleView({
       return (
         <OverviewV5
           tab={route.tab}
+          onOpenMachines={() => onSelectModule("machines")}
+          onOpenAI={() => onSelectModule("ai")}
           onOpenClients={() => onSelectModule("clients")}
           onOpenClientDetail={onOpenClient}
           onOpenTopology={() => onSelectModule("topology", "flow")}
@@ -185,6 +196,10 @@ const ActiveModuleView = memo(function ActiveModuleView({
           onOpenEvents={() => onOpenTimeline()}
         />
       );
+    case "machines":
+      return <MachinesView compact={false} />;
+    case "ai":
+      return <AIControlCenterView />;
     case "topology":
       return (
         <TopologyV5

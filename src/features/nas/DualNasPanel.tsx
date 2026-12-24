@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { FleetNode, SpokeNASSnapshot, SpokeSnapshot } from "../../types/network";
+import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 
 function fmtSize(gb: number): string {
   return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
@@ -19,6 +21,12 @@ export function DualNasPanel({
   spoke?: SpokeSnapshot;
   fleetNodes?: FleetNode[];
 }) {
+  const [inspectTitle, setInspectTitle] = useState("");
+  const [inspectBody, setInspectBody] = useState("");
+  const [inspectErr, setInspectErr] = useState("");
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [fileQuery, setFileQuery] = useState("");
+
   const spokeNas = spoke?.nas ?? [];
   const fleetNas = (fleetNodes ?? []).filter(
     (n) => (n.tags ?? []).includes("nas") || (n.group ?? "").includes("NAS"),
@@ -26,6 +34,40 @@ export function DualNasPanel({
   if (spokeNas.length === 0 && fleetNas.length === 0) return null;
 
   const fleetById = new Map(fleetNas.map((n) => [n.id.toLowerCase(), n]));
+
+  const inspectDisk = async (profile: string, disk: string) => {
+    const key = `${profile}:${disk}`;
+    setBusyKey(key);
+    setInspectErr("");
+    setInspectBody("");
+    try {
+      const rec = await runControlPlaneAction("nas.storage", { profile, disk, smart: false });
+      setInspectTitle(`${profile.toUpperCase()} / ${disk}`);
+      setInspectBody(JSON.stringify(rec.result ?? rec, null, 2));
+    } catch (err) {
+      setInspectErr(err instanceof Error ? err.message : tr("操作失败"));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const searchFiles = async (profile: string) => {
+    const q = fileQuery.trim();
+    if (!q) return;
+    const key = `search:${profile}`;
+    setBusyKey(key);
+    setInspectErr("");
+    setInspectBody("");
+    try {
+      const rec = await runControlPlaneAction("nas.files", { profile, query: q });
+      setInspectTitle(`${profile.toUpperCase()} · ${tr("文件检索")} "${q}"`);
+      setInspectBody(JSON.stringify(rec.result ?? rec, null, 2));
+    } catch (err) {
+      setInspectErr(err instanceof Error ? err.message : tr("操作失败"));
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   return (
     <section className="flex flex-col gap-3.5">
@@ -35,21 +77,49 @@ export function DualNasPanel({
             {tr("双 NAS 存储中心")}
           </span>
           {spoke && (
-            <span
-              className={`u5-mono text-[length:var(--u5-fs-xs)] ${
-                spoke.stale ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"
-              }`}
-            >
+            <span className={`u5-mono text-[length:var(--u5-fs-xs)] ${spoke.stale ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"}`}>
               {spoke.stale
                 ? tr("fnos-cli 缓存陈旧 · {0}", formatAge(spoke.ageSec))
                 : tr("fnos-cli 实时 · {0}", formatAge(spoke.ageSec))}
             </span>
           )}
         </div>
-        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          {tr("Prometheus 多卷 24×7 兜底")}
-        </span>
+        <div className="flex items-center gap-2">
+          <input
+            type="search"
+            value={fileQuery}
+            onChange={(e) => setFileQuery(e.target.value)}
+            placeholder={tr("跨 NAS 只读搜文件")}
+            className="h-[28px] w-[170px] rounded-[6px] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none"
+          />
+          {spokeNas.map((n) => (
+            <button
+              key={`srch-${n.profile}`}
+              type="button"
+              disabled={busyKey !== null || !fileQuery.trim()}
+              onClick={() => void searchFiles(n.profile)}
+              className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-40"
+            >
+              {n.profile.toUpperCase()}
+            </button>
+          ))}
+        </div>
       </div>
+
+      {inspectErr && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{inspectErr}</div>}
+      {inspectBody && (
+        <div className="u5-m-card flex flex-col gap-2 border border-[var(--u5-blue)]/40 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="u5-mono text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">{inspectTitle}</span>
+            <button type="button" onClick={() => setInspectBody("")} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
+              {tr("关闭")}
+            </button>
+          </div>
+          <pre className="max-h-[220px] overflow-auto rounded-[6px] bg-[var(--u5-subtle)] p-2.5 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
+            {inspectBody}
+          </pre>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {(spokeNas.length > 0
@@ -69,8 +139,8 @@ export function DualNasPanel({
         ).map((nas) => {
           const prom = fleetById.get(nas.profile.toLowerCase());
           const volumes = prom?.volumes ?? [];
-          const arrays = "arrays" in nas ? nas.arrays ?? [] : [];
-          const disks = "disks" in nas ? nas.disks ?? [] : [];
+          const arrays = nas.arrays ?? [];
+          const disks = nas.disks ?? [];
           const webHref = prom?.webUrl && /^https?:\/\//i.test(prom.webUrl) ? prom.webUrl : undefined;
 
           return (
@@ -84,40 +154,25 @@ export function DualNasPanel({
                 </div>
                 <div className="flex items-center gap-2.5">
                   {typeof nas.tempC === "number" && (
-                    <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                      {Math.round(nas.tempC)}°C
-                    </span>
+                    <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{Math.round(nas.tempC)}°C</span>
                   )}
                   {webHref && (
-                    <a
-                      href={webHref}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
-                    >
+                    <a href={webHref} target="_blank" rel="noreferrer" className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
                       fnOS
                     </a>
                   )}
                 </div>
               </div>
 
-              {"cpuModel" in nas && nas.cpuModel && (
-                <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                  {nas.cpuModel}
-                </span>
-              )}
+              {nas.cpuModel && <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{nas.cpuModel}</span>}
 
               <div className="flex flex-wrap gap-x-4 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                 {typeof nas.load1 === "number" && <span>{tr("负载")} {nas.load1.toFixed(2)}</span>}
                 {typeof nas.memUsedGb === "number" && typeof nas.memTotalGb === "number" && (
                   <span>{tr("内存")} {nas.memUsedGb.toFixed(1)}/{nas.memTotalGb.toFixed(1)}G</span>
                 )}
-                {"dockerAvailable" in nas && nas.dockerAvailable && (
-                  <span className="text-[var(--u5-ok)]">
-                    Docker {nas.dockerRunning ?? 0}/{nas.dockerTotal ?? 0}
-                  </span>
-                )}
-                {"appsTotal" in nas && typeof nas.appsTotal === "number" && (
+                {nas.dockerAvailable && <span className="text-[var(--u5-ok)]">Docker {nas.dockerRunning ?? 0}/{nas.dockerTotal ?? 0}</span>}
+                {typeof nas.appsTotal === "number" && (
                   <span>
                     {tr("应用")} {nas.appsTotal}
                     {(nas.appsUpgradeable ?? 0) > 0 ? ` (${tr("可更新")} ${nas.appsUpgradeable})` : ""}
@@ -127,17 +182,10 @@ export function DualNasPanel({
 
               {arrays.length > 0 && (
                 <div className="flex flex-col gap-2">
-                  <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-                    {tr("fnOS 存储池 / RAID")}
-                  </span>
+                  <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("fnOS 存储池 / RAID")}</span>
                   {arrays.map((arr) => {
                     const mdState = (arr.md ?? []).map((m) => `${m.name}:${m.state}`).join(", ");
-                    const barColor =
-                      arr.usedPct >= 92
-                        ? "bg-[var(--u5-bad)]"
-                        : arr.usedPct >= 85
-                          ? "bg-[var(--u5-warn)]"
-                          : "bg-[var(--u5-blue)]";
+                    const barColor = arr.usedPct >= 92 ? "bg-[var(--u5-bad)]" : arr.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]";
                     return (
                       <div key={arr.name} className="flex flex-col gap-1">
                         <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)]">
@@ -161,16 +209,9 @@ export function DualNasPanel({
 
               {volumes.length > 0 && (
                 <div className="flex flex-col gap-1.5">
-                  <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-                    {tr("实时挂载卷")}
-                  </span>
+                  <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("实时挂载卷")}</span>
                   {volumes.map((v) => {
-                    const barColor =
-                      v.usedPct >= 92
-                        ? "bg-[var(--u5-bad)]"
-                        : v.usedPct >= 85
-                          ? "bg-[var(--u5-warn)]"
-                          : "bg-[var(--u5-ok)]";
+                    const barColor = v.usedPct >= 92 ? "bg-[var(--u5-bad)]" : v.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]";
                     return (
                       <div key={v.mount} className="flex flex-col gap-1">
                         <div className="flex items-center justify-between gap-2 u5-mono text-[length:var(--u5-fs-xs)]">
@@ -194,19 +235,24 @@ export function DualNasPanel({
                     {tr("物理磁盘")} ({disks.length})
                   </span>
                   <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                    {disks.slice(0, 8).map((d) => (
-                      <div
-                        key={d.name}
-                        className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--u5-hairline)] px-2.5 py-1.5 text-[length:var(--u5-fs-xs)]"
-                      >
-                        <span className="truncate u5-mono text-[var(--u5-ink)]">
-                          {d.name}{d.model ? ` · ${d.model}` : ""}
-                        </span>
-                        <span className="u5-mono shrink-0 text-[var(--u5-ink-3)]">
-                          {typeof d.sizeGb === "number" ? fmtSize(d.sizeGb) : d.group || ""}
-                        </span>
-                      </div>
-                    ))}
+                    {disks.slice(0, 8).map((d) => {
+                      const dKey = `${nas.profile}:${d.name}`;
+                      return (
+                        <div key={d.name} className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--u5-hairline)] px-2.5 py-1.5 text-[length:var(--u5-fs-xs)]">
+                          <span className="truncate u5-mono text-[var(--u5-ink)]">
+                            {d.name}{d.model ? ` · ${d.model}` : ""}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() => void inspectDisk(nas.profile, d.name)}
+                            className="shrink-0 text-[var(--u5-blue)] hover:underline disabled:opacity-40"
+                          >
+                            {busyKey === dKey ? "…" : tr("查健康")}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

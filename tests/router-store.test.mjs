@@ -52,7 +52,7 @@ test("URL router round-trips every module, sub-tab, client detail, policy MAC an
   assert.equal(parseRouteFromUrl("/", "", "#speed")?.module, "speed");
   assert.equal(parseRouteFromUrl("/", "", "#/hardware")?.module, "hardware");
   assert.equal(parseRouteFromUrl("/", "", "#network")?.module, "overview");
-  assert.equal(buildRouteUrl({ module: "overview", tab: "dashboard", clientId: null, policyMac: "" }), "/");
+  assert.equal(buildRouteUrl({ module: "overview", tab: "command", clientId: null, policyMac: "" }), "/");
 });
 
 test("a reload, such as a language switch, stays on the open settings or storage section", async () => {
