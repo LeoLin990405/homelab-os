@@ -868,4 +868,9 @@ export const SERVER_EN: Record<string, string> = {
   "VPS 代理出口 (Auto)": "VPS Proxy (Auto)",
   "AI 住宅专线 (:7899)": "Residential AI (:7899)",
   "国内家宽直连": "CN Home Direct",
+  "节点告警": "Fleet node alert",
+  "节点恢复": "Fleet node recovered",
+  "Qdrant 向量库": "Qdrant Vector DB",
+  "Ollama 嵌入模型": "Ollama Embeddings",
+  "QMD 知识检索 MCP": "QMD Knowledge MCP",
 };

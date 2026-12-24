@@ -3,6 +3,7 @@ import { tr } from "../../i18n/index.ts";
 import type { SpokeSnapshot } from "../../types/network";
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
+import { K3sStorageWorkloadsSection } from "./K3sStorageWorkloadsSection";
 
 function safeUrl(raw?: string): string | undefined {
   if (!raw) return undefined;
@@ -254,6 +255,8 @@ export function K3sClusterPanel({
               </div>
             </section>
           )}
+
+          <K3sStorageWorkloadsSection k3s={k3s} selectedNs={selectedNs} onMessage={setActionMsg} />
 
           {(k3s.devUrls?.length ?? 0) > 0 && (
             <section className="flex flex-col gap-2">

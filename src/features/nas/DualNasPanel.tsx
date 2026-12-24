@@ -180,6 +180,30 @@ export function DualNasPanel({
                 )}
               </div>
 
+              {(nas.services?.length ?? 0) > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
+                    {tr("AI 记忆与核心服务探活")}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {nas.services!.map((svc) => (
+                      <span
+                        key={`${nas.profile}-${svc.name}`}
+                        className={`inline-flex items-center gap-1.5 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] px-2 py-1 u5-mono text-[length:var(--u5-fs-xs)] ${
+                          svc.online ? "text-[var(--u5-ink)]" : "text-[var(--u5-bad)]"
+                        }`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${svc.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+                        <span>{svc.name}</span>
+                        {typeof svc.latencyMs === "number" && (
+                          <span className="text-[var(--u5-ink-3)]">{Math.round(svc.latencyMs)}ms</span>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {arrays.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("fnOS 存储池 / RAID")}</span>
@@ -239,9 +263,22 @@ export function DualNasPanel({
                       const dKey = `${nas.profile}:${d.name}`;
                       return (
                         <div key={d.name} className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--u5-hairline)] px-2.5 py-1.5 text-[length:var(--u5-fs-xs)]">
-                          <span className="truncate u5-mono text-[var(--u5-ink)]">
-                            {d.name}{d.model ? ` · ${d.model}` : ""}
-                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate u5-mono text-[var(--u5-ink)]">
+                              {d.name}{d.model ? ` · ${d.model}` : ""}
+                            </div>
+                            {(typeof d.tempC === "number" || d.health || typeof d.powerOnHours === "number") && (
+                              <div className="u5-mono text-[var(--u5-ink-3)]">
+                                {d.health && (
+                                  <span className={d.health === "PASSED" ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
+                                    {d.health}{" "}
+                                  </span>
+                                )}
+                                {typeof d.tempC === "number" ? `${Math.round(d.tempC)}°C ` : ""}
+                                {typeof d.powerOnHours === "number" ? tr("通电 {0}h", d.powerOnHours) : ""}
+                              </div>
+                            )}
+                          </div>
                           <button
                             type="button"
                             disabled={busyKey !== null}

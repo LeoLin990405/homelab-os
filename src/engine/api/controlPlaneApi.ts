@@ -3,8 +3,22 @@ import { httpGet, httpPost } from "../../lib/http";
 export interface SpokePresence {
   id: string;
   capabilities: string[];
+  priority?: number;
   lastSeen: number;
   online: boolean;
+}
+
+export interface FleetHistorySample {
+  at: number;
+  online: boolean;
+  tempC?: number;
+  latencyMs?: number;
+}
+
+export interface FleetHistoryResponse {
+  windowHours: number;
+  stepSec: number;
+  nodes: Record<string, FleetHistorySample[]>;
 }
 
 export interface ActionSpecItem {
@@ -93,6 +107,16 @@ export function fetchEgressAudit(refresh = false, signal?: AbortSignal): Promise
 
 export function fetchV2Actions(signal?: AbortSignal): Promise<V2ActionsPayload> {
   return httpGet<V2ActionsPayload>("/api/v2/actions", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 8000,
+  });
+}
+
+export function fetchFleetHistory(nodeId?: string, signal?: AbortSignal): Promise<FleetHistoryResponse> {
+  const qs = nodeId ? `?nodeId=${encodeURIComponent(nodeId)}` : "";
+  return httpGet<FleetHistoryResponse>(`/api/v2/fleet/history${qs}`, {
     signal,
     cache: "no-store",
     credentials: "same-origin",

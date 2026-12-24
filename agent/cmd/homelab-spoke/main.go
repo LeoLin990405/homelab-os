@@ -24,12 +24,14 @@ import (
 )
 
 type spokeConfig struct {
-	HubURL   string
-	Token    string
-	SpokeID  string
-	Interval time.Duration
-	Profiles []string
-	Caps     []string
+	HubURL    string
+	Token     string
+	SpokeID   string
+	Priority  int
+	Interval  time.Duration
+	Profiles  []string
+	Caps      []string
+	NASProbes []nasHTTPProbeDef
 }
 
 func readEnvFileValue(path, key string) string {
@@ -47,7 +49,7 @@ func readEnvFileValue(path, key string) string {
 	return ""
 }
 
-func loadConfig(hubFlag, idFlag string, intervalSec int) (spokeConfig, error) {
+func loadConfig(hubFlag, idFlag string, priority, intervalSec int) (spokeConfig, error) {
 	home, _ := os.UserHomeDir()
 	envPath := filepath.Join(home, ".config", "homelab-os", "mcp.env")
 	hub := strings.TrimSpace(hubFlag)
@@ -89,13 +91,22 @@ func loadConfig(hubFlag, idFlag string, intervalSec int) (spokeConfig, error) {
 			}
 		}
 	}
+	rawProbes := strings.TrimSpace(os.Getenv("HOMELAB_NAS_PROBES"))
+	if rawProbes == "" {
+		rawProbes = readEnvFileValue(envPath, "HOMELAB_NAS_PROBES")
+	}
+	if priority <= 0 {
+		priority = 50
+	}
 	return spokeConfig{
-		HubURL:   strings.TrimSuffix(hub, "/"),
-		Token:    tok,
-		SpokeID:  id,
-		Interval: time.Duration(intervalSec) * time.Second,
-		Profiles: profiles,
-		Caps:     detectCapabilities(),
+		HubURL:    strings.TrimSuffix(hub, "/"),
+		Token:     tok,
+		SpokeID:   id,
+		Priority:  priority,
+		Interval:  time.Duration(intervalSec) * time.Second,
+		Profiles:  profiles,
+		Caps:      detectCapabilities(),
+		NASProbes: parseNASProbeDefs(rawProbes),
 	}, nil
 }
 
@@ -153,7 +164,7 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 	go func() {
 		defer recoverTask("collect.nas")
 		defer wg.Done()
-		nas = collectAllNAS(ctx, c.Profiles)
+		nas = collectAllNAS(ctx, c.Profiles, c.NASProbes)
 	}()
 	go func() {
 		defer recoverTask("collect.k3s")
@@ -198,8 +209,8 @@ func (c spokeConfig) pushSnapshot(ctx context.Context, client *http.Client) erro
 
 func (c spokeConfig) pollLoop(ctx context.Context, client *http.Client) {
 	defer recoverTask("pollLoop")
-	pollPath := fmt.Sprintf("/api/v2/spokes/poll?spokeId=%s&caps=%s&wait=20",
-		url.QueryEscape(c.SpokeID), url.QueryEscape(strings.Join(c.Caps, ",")))
+	pollPath := fmt.Sprintf("/api/v2/spokes/poll?spokeId=%s&caps=%s&priority=%d&wait=20",
+		url.QueryEscape(c.SpokeID), url.QueryEscape(strings.Join(c.Caps, ",")), c.Priority)
 	backoff := 2 * time.Second
 	for {
 		if ctx.Err() != nil {
@@ -273,15 +284,16 @@ func recoverTask(name string) {
 func main() {
 	hubFlag := flag.String("hub", "", "Hub base URL (defaults to HOMELAB_MCP_URL from ~/.config/homelab-os/mcp.env)")
 	idFlag := flag.String("spoke-id", "", "Spoke ID (defaults to local hostname)")
+	priorityFlag := flag.Int("priority", 50, "Spoke routing priority (lower = preferred, e.g. 10 for 24x7 primary)")
 	intervalSec := flag.Int("interval", 60, "Telemetry sync interval seconds")
 	once := flag.Bool("once", false, "Push telemetry once and exit")
 	flag.Parse()
 
-	cfg, err := loadConfig(*hubFlag, *idFlag, *intervalSec)
+	cfg, err := loadConfig(*hubFlag, *idFlag, *priorityFlag, *intervalSec)
 	if err != nil {
 		log.Fatalf("[spoke] config error: %v", err)
 	}
-	log.Printf("[spoke] starting id=%s hub=%s caps=%v", cfg.SpokeID, cfg.HubURL, cfg.Caps)
+	log.Printf("[spoke] starting id=%s priority=%d hub=%s caps=%v", cfg.SpokeID, cfg.Priority, cfg.HubURL, cfg.Caps)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

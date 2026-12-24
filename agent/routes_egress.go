@@ -179,8 +179,54 @@ func probeLaneIPWho(ctx context.Context, id, label, proxyURL, localIP string) mc
 	if probeIPInfoFallback(ctx, client, id, start, &out) {
 		return out
 	}
-	out.Error = "ipwho/ipinfo lookup unavailable"
+	if probeIPAPIFallback(ctx, client, id, start, &out) {
+		return out
+	}
+	out.Error = "ipwho/ipinfo/ip-api lookup unavailable"
 	return out
+}
+
+func probeIPAPIFallback(ctx context.Context, client *http.Client, id string, start time.Time, out *mcp.EgressLaneResult) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://ip-api.com/json/?fields=status,country,countryCode,city,isp,org,as,query", nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", "HomeLabOS/3")
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16384))
+	if err != nil {
+		return false
+	}
+	var doc struct {
+		Status      string `json:"status"`
+		Query       string `json:"query"`
+		Country     string `json:"country"`
+		CountryCode string `json:"countryCode"`
+		City        string `json:"city"`
+		ISP         string `json:"isp"`
+		Org         string `json:"org"`
+		AS          string `json:"as"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || doc.Status != "success" || doc.Query == "" {
+		return false
+	}
+	asn, _ := parseIPInfoOrg(doc.AS)
+	out.Online = true
+	out.IP = doc.Query
+	out.Country = doc.Country
+	out.CountryCode = doc.CountryCode
+	out.City = doc.City
+	out.ASN = asn
+	out.Org = doc.Org
+	out.ISP = doc.ISP
+	out.LatencyMs = round1(float64(time.Since(start).Milliseconds()))
+	out.IPType, out.PurityScore, out.Grade = classifyIPType(id, out.Org, out.ISP, "")
+	out.Colo = fetchCFColo(ctx, client)
+	return true
 }
 
 func parseIPInfoOrg(raw string) (int, string) {

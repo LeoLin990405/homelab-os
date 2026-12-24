@@ -146,7 +146,7 @@ func parseFnosStorageRaw(raw map[string]any) ([]model.SpokeNASArray, []model.Spo
 	return arrays, disks
 }
 
-func collectSingleNAS(ctx context.Context, profile string, profiles []string) model.SpokeNASSnapshot {
+func collectSingleNAS(ctx context.Context, profile string, profiles []string, probeDefs []nasHTTPProbeDef) model.SpokeNASSnapshot {
 	snap := model.SpokeNASSnapshot{Profile: profile, Name: strings.ToUpper(profile)}
 	raw, err := runFnosJSON(ctx, profile, profiles, "+status")
 	if err != nil {
@@ -193,6 +193,7 @@ func collectSingleNAS(ctx context.Context, profile string, profiles []string) mo
 	}
 	if st, ok := plan["storage"].(map[string]any); ok {
 		snap.Arrays, snap.Disks = parseFnosStorageRaw(st)
+		enrichNASDiskHealth(ctx, profile, profiles, snap.Disks)
 	}
 	if dk, err := execFnosDockerLs(ctx, profile, profiles); err == nil && dk.Available {
 		snap.DockerAvailable = true
@@ -200,6 +201,7 @@ func collectSingleNAS(ctx context.Context, profile string, profiles []string) mo
 		snap.DockerTotal = dk.Total
 		snap.Containers = dk.Containers
 	}
+	snap.Services = collectNASServiceProbes(ctx, profile, snap.Containers, probeDefs)
 	if appsRaw, err := runFnosJSON(ctx, profile, profiles, "app", "list"); err == nil {
 		var aDoc struct {
 			List []struct {
@@ -220,7 +222,7 @@ func collectSingleNAS(ctx context.Context, profile string, profiles []string) mo
 	return snap
 }
 
-func collectAllNAS(ctx context.Context, profiles []string) []model.SpokeNASSnapshot {
+func collectAllNAS(ctx context.Context, profiles []string, probeDefs []nasHTTPProbeDef) []model.SpokeNASSnapshot {
 	if len(profiles) == 0 || findFnosCLI() == "" {
 		return nil
 	}
@@ -231,7 +233,7 @@ func collectAllNAS(ctx context.Context, profiles []string) []model.SpokeNASSnaps
 		go func(idx int, prof string) {
 			defer recoverTask("nas." + prof)
 			defer wg.Done()
-			out[idx] = collectSingleNAS(ctx, prof, profiles)
+			out[idx] = collectSingleNAS(ctx, prof, profiles, probeDefs)
 		}(i, p)
 	}
 	wg.Wait()

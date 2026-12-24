@@ -175,9 +175,13 @@ type FleetNodeSummary struct {
 	Group       string               `json:"group,omitempty"`
 	Tags        []string             `json:"tags,omitempty"`
 	Host        string               `json:"host"`
-	MAC         string               `json:"mac,omitempty"`
-	PowerMode   string               `json:"powerMode,omitempty"`
-	WebURL      string               `json:"webUrl,omitempty"`
+	MAC          string               `json:"mac,omitempty"`
+	PowerMode    string               `json:"powerMode,omitempty"`
+	CrossDeskID  string               `json:"crossdeskId,omitempty"`
+	Provider     string               `json:"provider,omitempty"`
+	RenewalDate  string               `json:"renewalDate,omitempty"`
+	BillingCycle string               `json:"billingCycle,omitempty"`
+	WebURL       string               `json:"webUrl,omitempty"`
 	Online      bool                 `json:"online"`
 	LatencyMs   *float64             `json:"latencyMs,omitempty"`
 	Load1       *float64             `json:"load1,omitempty"`

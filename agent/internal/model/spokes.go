@@ -22,13 +22,24 @@ type SpokeNASArray struct {
 }
 
 type SpokeNASDisk struct {
-	Name     string   `json:"name"`
-	Model    string   `json:"model,omitempty"`
-	Group    string   `json:"group,omitempty"`
-	Firmware string   `json:"firmware,omitempty"`
-	SizeGB   *float64 `json:"sizeGb,omitempty"`
-	TempC    *float64 `json:"tempC,omitempty"`
-	Health   string   `json:"health,omitempty"`
+	Name         string   `json:"name"`
+	Model        string   `json:"model,omitempty"`
+	Group        string   `json:"group,omitempty"`
+	Firmware     string   `json:"firmware,omitempty"`
+	SizeGB       *float64 `json:"sizeGb,omitempty"`
+	TempC        *float64 `json:"tempC,omitempty"`
+	Health       string   `json:"health,omitempty"`
+	PowerOnHours *int     `json:"powerOnHours,omitempty"`
+	PowerCycles  *int     `json:"powerCycles,omitempty"`
+}
+
+type SpokeServiceProbe struct {
+	Name      string   `json:"name"`
+	Target    string   `json:"target,omitempty"`
+	Kind      string   `json:"kind,omitempty"`
+	Online    bool     `json:"online"`
+	Status    string   `json:"status,omitempty"`
+	LatencyMs *float64 `json:"latencyMs,omitempty"`
 }
 
 type SpokeNASContainer struct {
@@ -60,6 +71,7 @@ type SpokeNASSnapshot struct {
 	DockerRunning   int                 `json:"dockerRunning,omitempty"`
 	DockerTotal     int                 `json:"dockerTotal,omitempty"`
 	Containers      []SpokeNASContainer `json:"containers,omitempty"`
+	Services        []SpokeServiceProbe `json:"services,omitempty"`
 	AppsTotal       int                 `json:"appsTotal,omitempty"`
 	AppsUpgradeable int                 `json:"appsUpgradeable,omitempty"`
 }
@@ -95,18 +107,63 @@ type SpokeDevURL struct {
 	URL  string `json:"url"`
 }
 
+type SpokeLonghornVolume struct {
+	Name       string  `json:"name"`
+	PVC        string  `json:"pvc,omitempty"`
+	Namespace  string  `json:"namespace,omitempty"`
+	State      string  `json:"state"`
+	Robustness string  `json:"robustness"`
+	Node       string  `json:"node,omitempty"`
+	SizeGB     float64 `json:"sizeGb,omitempty"`
+	ActualGB   float64 `json:"actualGb,omitempty"`
+}
+
+type SpokeVeleroBSL struct {
+	Name    string `json:"name"`
+	Phase   string `json:"phase"`
+	Bucket  string `json:"bucket,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+type SpokeVeleroBackup struct {
+	Name      string `json:"name"`
+	Phase     string `json:"phase"`
+	Errors    int    `json:"errors,omitempty"`
+	Warnings  int    `json:"warnings,omitempty"`
+	StartedAt string `json:"startedAt,omitempty"`
+}
+
+type SpokeVeleroStatus struct {
+	HealthyBSLs   int                 `json:"healthyBsls"`
+	TotalBSLs     int                 `json:"totalBsls"`
+	BSLs          []SpokeVeleroBSL    `json:"bsls,omitempty"`
+	RecentBackups []SpokeVeleroBackup `json:"recentBackups,omitempty"`
+}
+
+type SpokeK3sWorkload struct {
+	Kind      string `json:"kind"` // Deployment | StatefulSet
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Ready     int    `json:"ready"`
+	Desired   int    `json:"desired"`
+	Protected bool   `json:"protected,omitempty"`
+}
+
 type SpokeK3sSnapshot struct {
-	Online         bool                `json:"online"`
-	Error          string              `json:"error,omitempty"`
-	NodeCount      int                 `json:"nodeCount"`
-	ReadyNodes     int                 `json:"readyNodes"`
-	TotalPods      int                 `json:"totalPods"`
-	RunningPods    int                 `json:"runningPods"`
-	UnhealthyCount int                 `json:"unhealthyCount"`
-	Nodes          []SpokeK3sNode      `json:"nodes,omitempty"`
-	Namespaces     []SpokeK3sNamespace `json:"namespaces,omitempty"`
-	UnhealthyPods  []SpokeK3sPod       `json:"unhealthyPods,omitempty"`
-	DevURLs        []SpokeDevURL       `json:"devUrls,omitempty"`
+	Online         bool                    `json:"online"`
+	Error          string                  `json:"error,omitempty"`
+	NodeCount      int                     `json:"nodeCount"`
+	ReadyNodes     int                     `json:"readyNodes"`
+	TotalPods      int                     `json:"totalPods"`
+	RunningPods    int                     `json:"runningPods"`
+	UnhealthyCount int                     `json:"unhealthyCount"`
+	Nodes          []SpokeK3sNode          `json:"nodes,omitempty"`
+	Namespaces     []SpokeK3sNamespace     `json:"namespaces,omitempty"`
+	UnhealthyPods  []SpokeK3sPod           `json:"unhealthyPods,omitempty"`
+	DevURLs        []SpokeDevURL           `json:"devUrls,omitempty"`
+	Longhorn       []SpokeLonghornVolume   `json:"longhorn,omitempty"`
+	Velero         *SpokeVeleroStatus      `json:"velero,omitempty"`
+	Workloads      []SpokeK3sWorkload      `json:"workloads,omitempty"`
 }
 
 type SpokeThermalHost struct {

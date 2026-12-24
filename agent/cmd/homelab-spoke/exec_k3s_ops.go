@@ -188,6 +188,9 @@ func collectK3sOverview(ctx context.Context) *model.SpokeK3sSnapshot {
 	for _, k := range nsNames {
 		snap.Namespaces = append(snap.Namespaces, *nsMap[k])
 	}
+	snap.Longhorn = collectLonghornVolumes(ctx, kb)
+	snap.Velero = collectVeleroStatus(ctx, kb)
+	snap.Workloads = collectK3sWorkloads(ctx, kb, "")
 	return snap
 }
 
@@ -340,7 +343,7 @@ func (c spokeConfig) execNASAction(ctx context.Context, action string, args map[
 	profile := strField(args, "profile")
 	switch action {
 	case "nas.status":
-		return collectSingleNAS(ctx, profile, c.Profiles), nil
+		return collectSingleNAS(ctx, profile, c.Profiles, c.NASProbes), nil
 	case "nas.storage":
 		if disk := strField(args, "disk"); disk != "" {
 			sub := "health"
@@ -510,16 +513,9 @@ func (c spokeConfig) execComputeAction(ctx context.Context, action string, args 
 			})
 		}
 		return map[string]any{"total": len(evs), "events": evs}, nil
-	case "compute.k3s_rollout_restart":
-		ns, dep := strField(args, "namespace"), strField(args, "deployment")
-		if slices.Contains([]string{"kube-system", "longhorn-system", "cert-manager", "kube-public", "kube-node-lease"}, ns) {
-			return nil, errors.New("protected namespace")
-		}
-		raw, err := runCmd(ctx, kb, "rollout", "restart", "deployment/"+dep, "-n", ns)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": true, "namespace": ns, "deployment": dep, "message": strings.TrimSpace(string(raw))}, nil
+	case "compute.k3s_rollout_restart", "compute.longhorn_status", "compute.velero_status", "compute.workloads":
+		res, _, err := execK3sExtraAction(ctx, kb, action, args)
+		return res, err
 	}
 	return nil, errors.New("unknown compute action")
 }

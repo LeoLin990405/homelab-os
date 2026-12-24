@@ -225,12 +225,33 @@ func computeSpecs() []ActionSpec {
 			},
 		},
 		{
+			Name: "compute.longhorn_status", Tier: "L0", Scope: auth.ScopeRead, Capability: "k3s",
+			Description: "Inspect K3s Longhorn distributed volumes health, state, and attached nodes", TimeoutSec: 20,
+		},
+		{
+			Name: "compute.velero_status", Tier: "L0", Scope: auth.ScopeRead, Capability: "k3s",
+			Description: "Inspect Velero BackupStorageLocations and recent cluster backup status", TimeoutSec: 20,
+		},
+		{
+			Name: "compute.workloads", Tier: "L0", Scope: auth.ScopeRead, Capability: "k3s",
+			Description: "List K3s Deployments and StatefulSets with ready/desired replicas", TimeoutSec: 20,
+			validate: func(args map[string]any) error {
+				if ns := strArg(args, "namespace"); ns != "" && !safeK8sRe.MatchString(ns) {
+					return errors.New("invalid namespace")
+				}
+				return nil
+			},
+		},
+		{
 			Name: "compute.k3s_rollout_restart", Tier: "L1", Scope: auth.ScopeOps, Capability: "k3s",
-			Description: "Controlled rollout restart of a K3s Deployment in non-system namespaces", TimeoutSec: 25,
+			Description: "Controlled rollout restart of a K3s Deployment or StatefulSet in non-system namespaces", TimeoutSec: 25,
 			validate: func(args map[string]any) error {
 				ns, dep := strArg(args, "namespace"), strArg(args, "deployment")
 				if !safeK8sRe.MatchString(ns) || !safeK8sRe.MatchString(dep) {
 					return errors.New("valid namespace and deployment are required")
+				}
+				if kind := strings.ToLower(strArg(args, "kind")); kind != "" && kind != "deployment" && kind != "statefulset" {
+					return errors.New("kind must be deployment or statefulset")
 				}
 				if slices.Contains(protectedK8sNS, ns) {
 					return fmt.Errorf("namespace %q is protected", ns)

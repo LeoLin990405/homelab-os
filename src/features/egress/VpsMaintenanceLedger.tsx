@@ -11,6 +11,13 @@ function fmtDisk(used?: number, total?: number): string {
   return `${Math.round((used / total) * 100)}%`;
 }
 
+function daysUntilRenewal(isoDate?: string): number | null {
+  if (!isoDate) return null;
+  const ts = Date.parse(isoDate);
+  if (!Number.isFinite(ts)) return null;
+  return Math.ceil((ts - Date.now()) / 86400000);
+}
+
 export function VpsMaintenanceLedger({
   router,
   wanOnline,
@@ -93,15 +100,26 @@ export function VpsMaintenanceLedger({
                 <th className="px-3 py-2.5 font-medium">{tr("负载")}</th>
                 <th className="px-3 py-2.5 font-medium">{tr("内存")}</th>
                 <th className="px-3 py-2.5 font-medium">{tr("磁盘")}</th>
+                <th className="px-3 py-2.5 font-medium">{tr("续费")}</th>
                 <th className="px-4 py-2.5 text-right font-medium">{tr("健康")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--u5-hairline)]">
-              {vpsNodes.map((v) => (
+              {vpsNodes.map((v) => {
+                const daysLeft = daysUntilRenewal(v.renewalDate);
+                const renewTone =
+                  daysLeft !== null && daysLeft <= 7
+                    ? "text-[var(--u5-bad)]"
+                    : daysLeft !== null && daysLeft <= 30
+                      ? "text-[var(--u5-warn)]"
+                      : "text-[var(--u5-ink-3)]";
+                return (
                 <tr key={v.id} className="hover:bg-[var(--u5-hover)]">
                   <td className="px-4 py-2.5">
                     <div className="font-medium text-[var(--u5-ink)]">{v.name}</div>
-                    <div className="u5-mono text-[var(--u5-ink-3)]">{v.role || v.host}</div>
+                    <div className="u5-mono text-[var(--u5-ink-3)]">
+                      {[v.provider, v.role || v.host].filter(Boolean).join(" · ")}
+                    </div>
                   </td>
                   <td className="u5-mono px-3 py-2.5 text-[var(--u5-ink-2)]">
                     {v.online && typeof v.latencyMs === "number" ? `${Math.round(v.latencyMs)}ms` : "-"}
@@ -111,6 +129,22 @@ export function VpsMaintenanceLedger({
                   </td>
                   <td className="u5-mono px-3 py-2.5 text-[var(--u5-ink-2)]">{fmtMem(v.memUsedGb, v.memTotalGb)}</td>
                   <td className="u5-mono px-3 py-2.5 text-[var(--u5-ink-2)]">{fmtDisk(v.diskUsedGb, v.diskTotalGb)}</td>
+                  <td className="u5-mono px-3 py-2.5">
+                    {v.renewalDate ? (
+                      <div className="flex flex-col">
+                        <span className={renewTone}>
+                          {daysLeft !== null && daysLeft <= 0
+                            ? tr("已到期")
+                            : daysLeft !== null && daysLeft <= 30
+                              ? tr("剩 {0} 天", daysLeft)
+                              : v.renewalDate}
+                        </span>
+                        {v.billingCycle && <span className="text-[var(--u5-ink-3)]">{v.billingCycle}</span>}
+                      </div>
+                    ) : (
+                      <span className="text-[var(--u5-ink-3)]">-</span>
+                    )}
+                  </td>
                   <td className="u5-mono px-4 py-2.5 text-right">
                     {!v.online ? (
                       <span className="text-[var(--u5-bad)]">{tr("离线")}</span>
@@ -121,7 +155,8 @@ export function VpsMaintenanceLedger({
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

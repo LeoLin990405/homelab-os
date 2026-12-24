@@ -439,6 +439,10 @@ export interface FleetNode {
   host: string;
   mac?: string;
   powerMode?: string;
+  crossdeskId?: string;
+  provider?: string;
+  renewalDate?: string;
+  billingCycle?: string;
   webUrl?: string;
   online: boolean;
   latencyMs?: number;
@@ -484,6 +488,17 @@ export interface SpokeNASDisk {
   sizeGb?: number;
   tempC?: number;
   health?: string;
+  powerOnHours?: number;
+  powerCycles?: number;
+}
+
+export interface SpokeServiceProbe {
+  name: string;
+  target?: string;
+  kind?: string;
+  online: boolean;
+  status?: string;
+  latencyMs?: number;
 }
 
 export interface SpokeNASContainer {
@@ -515,6 +530,7 @@ export interface SpokeNASSnapshot {
   dockerRunning?: number;
   dockerTotal?: number;
   containers?: SpokeNASContainer[];
+  services?: SpokeServiceProbe[];
   appsTotal?: number;
   appsUpgradeable?: number;
 }
@@ -550,6 +566,48 @@ export interface SpokeDevURL {
   url: string;
 }
 
+export interface SpokeLonghornVolume {
+  name: string;
+  pvc?: string;
+  namespace?: string;
+  state: string;
+  robustness: string;
+  node?: string;
+  sizeGb?: number;
+  actualGb?: number;
+}
+
+export interface SpokeVeleroBSL {
+  name: string;
+  phase: string;
+  bucket?: string;
+  message?: string;
+}
+
+export interface SpokeVeleroBackup {
+  name: string;
+  phase: string;
+  errors?: number;
+  warnings?: number;
+  startedAt?: string;
+}
+
+export interface SpokeVeleroStatus {
+  healthyBsls: number;
+  totalBsls: number;
+  bsls?: SpokeVeleroBSL[];
+  recentBackups?: SpokeVeleroBackup[];
+}
+
+export interface SpokeK3sWorkload {
+  kind: string;
+  namespace: string;
+  name: string;
+  ready: number;
+  desired: number;
+  protected?: boolean;
+}
+
 export interface SpokeK3sSnapshot {
   online: boolean;
   error?: string;
@@ -562,6 +620,9 @@ export interface SpokeK3sSnapshot {
   namespaces?: SpokeK3sNamespace[];
   unhealthyPods?: SpokeK3sPod[];
   devUrls?: SpokeDevURL[];
+  longhorn?: SpokeLonghornVolume[];
+  velero?: SpokeVeleroStatus;
+  workloads?: SpokeK3sWorkload[];
 }
 
 export interface SpokeThermalHost {

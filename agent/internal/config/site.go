@@ -73,9 +73,13 @@ type FleetNodeConfig struct {
 	URL        string   `json:"url,omitempty"`
 	MetricsURL string   `json:"metricsUrl,omitempty"`
 	WebURL     string   `json:"webUrl,omitempty"`
-	MAC        string   `json:"mac,omitempty"`
-	PowerMode  string   `json:"powerMode,omitempty"` // "always-on" (default) | "on-demand"
-	Volumes    []string `json:"volumes,omitempty"`
+	MAC          string   `json:"mac,omitempty"`
+	PowerMode    string   `json:"powerMode,omitempty"` // "always-on" (default) | "on-demand"
+	CrossDeskID  string   `json:"crossdeskId,omitempty"`
+	Provider     string   `json:"provider,omitempty"`
+	RenewalDate  string   `json:"renewalDate,omitempty"`
+	BillingCycle string   `json:"billingCycle,omitempty"`
+	Volumes      []string `json:"volumes,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 }
 

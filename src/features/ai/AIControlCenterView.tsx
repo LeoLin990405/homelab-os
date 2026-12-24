@@ -83,6 +83,9 @@ export function AIControlCenterView() {
                   <div className="flex items-center gap-2">
                     <span className={`h-2 w-2 rounded-full ${sp.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
                     <span className="u5-mono text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">{sp.id}</span>
+                    {typeof sp.priority === "number" && (
+                      <span className="u5-mono u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">P{sp.priority}</span>
+                    )}
                   </div>
                   <span className={`u5-mono text-[length:var(--u5-fs-xs)] ${sp.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
                     {sp.online ? tr("在线") : tr("离线")}

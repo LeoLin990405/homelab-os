@@ -81,3 +81,40 @@ func TestActionBusRoundtripAndGuardrails(t *testing.T) {
 		t.Fatalf("unexpected history: %+v", hist)
 	}
 }
+
+func TestActionBusPriorityAndFailover(t *testing.T) {
+	bus := NewActionBus()
+	bus.HeartbeatWithPriority("m4a", []string{"fnos", "k3s", "thermal", "ops"}, 10)
+	bus.HeartbeatWithPriority("m5", []string{"fnos", "k3s", "thermal", "ops"}, 20)
+
+	spokes := bus.Spokes()
+	if len(spokes) != 2 || spokes[0].ID != "m4a" || spokes[1].ID != "m5" {
+		t.Fatalf("expected spokes ordered by priority [m4a, m5], got %+v", spokes)
+	}
+
+	// Host-targeted thermal action prefers matching spoke (m5)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	done := make(chan ActionRecord, 1)
+	go func() {
+		rec, err := bus.Dispatch(ctx, "thermal.status", map[string]any{"host": "m5"}, "admin")
+		if err == nil {
+			done <- rec
+		}
+	}()
+	// m4a polls briefly first; should NOT steal m5's job during grace window
+	if j := bus.PollWithPriority(ctx, "m4a", []string{"thermal"}, 10, 120*time.Millisecond); j != nil {
+		t.Fatalf("m4a should not steal m5-preferred job during grace window, got %+v", j)
+	}
+	j5 := bus.PollWithPriority(ctx, "m5", []string{"thermal"}, 20, 1*time.Second)
+	if j5 == nil {
+		t.Fatal("expected m5 to claim m5-preferred job")
+	}
+	if err := bus.Complete(j5.ID, "m5", true, json.RawMessage(`{"ok":true}`), ""); err != nil {
+		t.Fatalf("complete failed: %v", err)
+	}
+	rec := <-done
+	if rec.SpokeID != "m5" {
+		t.Fatalf("expected spokeId=m5, got %s", rec.SpokeID)
+	}
+}

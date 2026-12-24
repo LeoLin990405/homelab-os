@@ -529,9 +529,11 @@ func (a *Agent) refreshAsyncMetrics() {
 	}
 	if fleetOK {
 		a.cache.mu.Lock()
-		a.cache.fleetNodes = a.debounceFleetNodesLocked(fleet)
+		debounced := a.debounceFleetNodesLocked(fleet)
+		a.cache.fleetNodes = debounced
 		a.cache.fleetChecked = time.Now()
 		a.cache.mu.Unlock()
+		a.recordFleetHistoryAndNotify(debounced)
 	}
 	if mihomoOK {
 		a.mihomo.mu.Lock()

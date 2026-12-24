@@ -310,9 +310,13 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 		Group:     strings.TrimSpace(node.Group),
 		Tags:      append([]string(nil), node.Tags...),
 		Host:      host,
-		MAC:       strings.ToUpper(strings.TrimSpace(node.MAC)),
-		PowerMode: strings.ToLower(strings.TrimSpace(node.PowerMode)),
-		WebURL:    sanitizeHTTPURL(node.WebURL),
+		MAC:          strings.ToUpper(strings.TrimSpace(node.MAC)),
+		PowerMode:    strings.ToLower(strings.TrimSpace(node.PowerMode)),
+		CrossDeskID:  strings.TrimSpace(node.CrossDeskID),
+		Provider:     strings.TrimSpace(node.Provider),
+		RenewalDate:  strings.TrimSpace(node.RenewalDate),
+		BillingCycle: strings.TrimSpace(node.BillingCycle),
+		WebURL:       sanitizeHTTPURL(node.WebURL),
 		CheckedAt: time.Now().UnixMilli(),
 	}
 

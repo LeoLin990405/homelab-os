@@ -117,11 +117,38 @@ var spokeTools = []spokeToolEntry{
 		},
 	},
 	{
+		scope: auth.ScopeRead, action: "compute.longhorn_status", tier: "L0",
+		def: toolDef{
+			Name:        "compute_longhorn_status",
+			Description: "Inspect K3s Longhorn distributed storage volumes health, state, and attached nodes.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "compute.velero_status", tier: "L0",
+		def: toolDef{
+			Name:        "compute_velero_status",
+			Description: "Inspect Velero BackupStorageLocations and recent K3s cluster backup runs.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "compute.workloads", tier: "L0",
+		def: toolDef{
+			Name:        "compute_workloads",
+			Description: "List K3s Deployments and StatefulSets with ready/desired replicas.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"namespace": map[string]any{"type": "string", "maxLength": 64}}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
 		scope: auth.ScopeOps, action: "compute.k3s_rollout_restart", tier: "L1",
 		def: toolDef{
 			Name:        "compute_k3s_rollout_restart",
-			Description: "Trigger a controlled rollout restart of a K3s Deployment in non-system namespaces.",
-			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"namespace": map[string]any{"type": "string", "maxLength": 64}, "deployment": map[string]any{"type": "string", "maxLength": 128}}, "required": []string{"namespace", "deployment"}, "additionalProperties": false},
+			Description: "Trigger a controlled rollout restart of a K3s Deployment or StatefulSet in non-system namespaces.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"namespace": map[string]any{"type": "string", "maxLength": 64}, "deployment": map[string]any{"type": "string", "maxLength": 128}, "kind": map[string]any{"type": "string", "enum": []string{"deployment", "statefulset"}}}, "required": []string{"namespace", "deployment"}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},

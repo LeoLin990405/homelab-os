@@ -30,6 +30,7 @@ func (h servicesRoutes) registerV2(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v2/actions", h.handleV2Actions)
 	mux.HandleFunc("/api/v2/actions/run", h.handleV2ActionRun)
 	mux.HandleFunc("/api/v2/egress/audit", h.handleV2EgressAudit)
+	mux.HandleFunc("/api/v2/fleet/history", h.handleV2FleetHistory)
 	mux.HandleFunc("/api/v2/spokes/poll", h.handleV2SpokePoll)
 	mux.HandleFunc("/api/v2/spokes/result", h.handleV2SpokeResult)
 }
@@ -230,7 +231,8 @@ func (h servicesRoutes) handleV2SpokePoll(w http.ResponseWriter, r *http.Request
 	if waitSec <= 0 || waitSec > 25 {
 		waitSec = 20
 	}
-	job := h.a.actionBus().Poll(r.Context(), spokeID, caps, time.Duration(waitSec)*time.Second)
+	priority, _ := strconv.Atoi(q.Get("priority"))
+	job := h.a.actionBus().PollWithPriority(r.Context(), spokeID, caps, priority, time.Duration(waitSec)*time.Second)
 	if job == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return

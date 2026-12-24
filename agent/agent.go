@@ -181,6 +181,8 @@ type agentTelemetryCaches struct {
 	fleetChecked    time.Time
 	fleetFailStreak map[string]int
 	fleetEverOnline map[string]bool
+	fleetHistory    map[string][]FleetHistorySample
+	fleetAlertState map[string]bool
 	spoke           *model.SpokeSnapshot
 	egressAudit     *mcp.EgressAuditResult
 	egressChecked   time.Time

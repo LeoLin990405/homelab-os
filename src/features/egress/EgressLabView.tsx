@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { fetchEgressAudit, type EgressAuditResult } from "../../engine/api/controlPlaneApi";
+import { InlineProxySwitcher } from "./InlineProxySwitcher";
 import { VpsMaintenanceLedger } from "./VpsMaintenanceLedger";
 
 const selectEgressSlice = (s: TelemetryState) => ({
@@ -170,6 +171,8 @@ export function EgressLabView({
           {errMsg}
         </div>
       )}
+
+      <InlineProxySwitcher groups={activeProxySummary} onSwitched={() => loadAudit(true)} />
 
       {/* Coffee IP Three-Lane Egress Portrait */}
       <section className="flex flex-col gap-3">
