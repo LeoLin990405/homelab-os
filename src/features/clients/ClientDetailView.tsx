@@ -19,6 +19,7 @@ import { fmtBytes } from "../../lib/format";
 import { wifiSignalTextClass } from "../../lib/signalTone";
 import { ClientDetailMobileShell } from "./ClientDetailMobileShell";
 import { ClientDetailDesktopShell } from "./ClientDetailDesktopShell";
+import { HostServicesCard } from "../../components/services/HostServicesCard";
 import { formatBandLabel, formatPolicyLabel } from "./useClientsHistory";
 import type { AuditWindow } from "./useClientLogs";
 
@@ -513,6 +514,15 @@ export function ClientDetailView({
             onToggleFixedIp={onToggleFixedIp}
             onOpenTimeline={() => onModalTabChange("timeline")}
           />
+
+          {client.mac && (
+            <HostServicesCard
+              hostKind="device"
+              mac={client.mac}
+              defaultIp={client.ip}
+              compact={compact}
+            />
+          )}
         </div>
       )}
     </div>

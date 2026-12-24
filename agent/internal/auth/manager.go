@@ -90,26 +90,39 @@ type rateBucket struct {
 }
 
 type Manager struct {
-	path            string
-	mu              sync.Mutex
-	lastChecked     time.Time
-	lastModTime     time.Time
-	lastSize        int64
-	hasFile         bool
-	missingReported bool
-	onAuthMissing   func(path string)
-	cfg             *ParsedConfig
-	rateBuckets     map[string]*rateBucket
-	loginSem        chan struct{}
+	path             string
+	tokenPath        string
+	mu               sync.Mutex
+	lastChecked      time.Time
+	lastModTime      time.Time
+	lastSize         int64
+	hasFile          bool
+	missingReported  bool
+	onAuthMissing    func(path string)
+	cfg              *ParsedConfig
+	rateBuckets      map[string]*rateBucket
+	loginSem         chan struct{}
+	tokenMu          sync.Mutex
+	tokenChecked     time.Time
+	tokenModTime     time.Time
+	tokenSize        int64
+	tokenHasFile     bool
+	tokenCorrupt     bool
+	tokenCfg         TokenStoreConfig
+	tokenLastUsed    map[string]int64
+	tokenRateBuckets map[string]*rateBucket
 }
 
 func NewManager(dataDir string) *Manager {
 	m := &Manager{
-		rateBuckets: make(map[string]*rateBucket),
-		loginSem:    make(chan struct{}, 2),
+		rateBuckets:      make(map[string]*rateBucket),
+		loginSem:         make(chan struct{}, 2),
+		tokenLastUsed:    make(map[string]int64),
+		tokenRateBuckets: make(map[string]*rateBucket),
 	}
 	if strings.TrimSpace(dataDir) != "" {
 		m.path = filepath.Join(dataDir, "auth.json")
+		m.tokenPath = filepath.Join(dataDir, "api-tokens.json")
 	}
 	return m
 }
@@ -189,6 +202,17 @@ func (c *ParsedConfig) EffectiveSessionTTL(whitelisted bool) time.Duration {
 		return c.sessionTTL
 	}
 	return SessionTTL
+}
+
+// AuthEpoch returns a short deterministic fingerprint of the active admin
+// session secret. Running --init-auth replaces sessionSecretHex and therefore
+// automatically invalidates previously issued machine tokens.
+func (c *ParsedConfig) AuthEpoch() string {
+	if c == nil || !c.enabled || c.failClosed || len(c.sessionSecret) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(c.sessionSecret)
+	return hex.EncodeToString(sum[:8])
 }
 
 func ParseConfigBytes(raw []byte) (*ParsedConfig, error) {

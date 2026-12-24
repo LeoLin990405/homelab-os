@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bufio"
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -36,6 +37,60 @@ type Decision struct {
 	AuthEnabled   bool
 	Method        string
 	Label         string
+	Token         *TokenInfo
+	RateLimited   bool
+	RetryAfterSec int
+}
+
+type decisionContextKey struct{}
+
+// WithDecision attaches an evaluated auth Decision to a request context.
+func WithDecision(ctx context.Context, dec Decision) context.Context {
+	return context.WithValue(ctx, decisionContextKey{}, dec)
+}
+
+// DecisionFromContext retrieves the evaluated auth Decision from a request context.
+func DecisionFromContext(ctx context.Context) (Decision, bool) {
+	dec, ok := ctx.Value(decisionContextKey{}).(Decision)
+	return dec, ok
+}
+
+// ExtractBearerToken parses an HTTP Authorization Bearer token if present.
+func ExtractBearerToken(r *http.Request) (token string, hasAuthHeader bool) {
+	raw := strings.TrimSpace(r.Header.Get("Authorization"))
+	if raw == "" {
+		return "", false
+	}
+	scheme, rest, ok := strings.Cut(raw, " ")
+	if !ok || !strings.EqualFold(strings.TrimSpace(scheme), "Bearer") {
+		return "", true
+	}
+	return strings.TrimSpace(rest), true
+}
+
+// IsManagedPath reports whether p is a protected API or MCP endpoint.
+func IsManagedPath(p string) bool {
+	return strings.HasPrefix(p, "/api/") || p == "/mcp"
+}
+
+// TokenRouteAllowed enforces a strict deny-by-default allowlist for machine Bearer tokens.
+func TokenRouteAllowed(method, p string, tok *TokenInfo) bool {
+	if tok == nil {
+		return false
+	}
+	if p == "/mcp" {
+		return true
+	}
+	switch {
+	case method == http.MethodGet && p == "/api/v1/services":
+		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeRegistryWrite)
+	case method == http.MethodPost && p == "/api/v1/services":
+		return tok.HasScope(ScopeRegistryWrite)
+	case method == http.MethodGet && (p == "/api/v1/ai/overview" || p == "/api/v1/ai/devices"):
+		return tok.HasScope(ScopeRead)
+	default:
+		return false
+	}
 }
 
 func (d Deps) site() *config.SiteConfig {
@@ -239,10 +294,34 @@ func (m *Manager) matchWhitelist(cfg *ParsedConfig, r *http.Request, deps Deps) 
 
 func (m *Manager) Evaluate(r *http.Request, deps Deps) Decision {
 	if m == nil {
+		if r.URL.Path == "/mcp" {
+			return Decision{Authenticated: false, AuthEnabled: false, Method: "none"}
+		}
 		return Decision{Authenticated: true, AuthEnabled: false, Method: "disabled"}
 	}
 	now := time.Now()
 	cfg := m.CurrentConfig(now)
+	bearerTok, hasAuthHeader := ExtractBearerToken(r)
+	if hasAuthHeader {
+		// Confused-deputy guard: an Authorization header never falls back to cookie or whitelist.
+		if cfg == nil || !cfg.enabled || cfg.failClosed {
+			return Decision{Authenticated: false, AuthEnabled: cfg != nil && cfg.enabled, Method: "none"}
+		}
+		clientKey := m.RateLimitClientKey(cfg, r)
+		if blocked, retryAfter := m.checkTokenRateLimit(clientKey, now); blocked {
+			return Decision{Authenticated: false, AuthEnabled: true, Method: "none", RateLimited: true, RetryAfterSec: retryAfter}
+		}
+		if info, ok := m.VerifyBearerToken(cfg, bearerTok, now); ok {
+			m.clearTokenFailures(clientKey)
+			return Decision{Authenticated: true, AuthEnabled: true, Method: "token", Label: info.Name, Token: info}
+		}
+		m.recordTokenFailure(clientKey, now)
+		return Decision{Authenticated: false, AuthEnabled: true, Method: "none"}
+	}
+	if r.URL.Path == "/mcp" {
+		// MCP always requires an explicit machine Bearer token, never browser cookie or whitelist.
+		return Decision{Authenticated: false, AuthEnabled: cfg != nil && cfg.enabled, Method: "none"}
+	}
 	if cfg == nil || !cfg.enabled {
 		return Decision{Authenticated: true, AuthEnabled: false, Method: "disabled"}
 	}
@@ -259,7 +338,7 @@ func (m *Manager) Evaluate(r *http.Request, deps Deps) Decision {
 }
 
 func IsExemptPath(p string) bool {
-	if !strings.HasPrefix(p, "/api/") {
+	if !IsManagedPath(p) {
 		return true
 	}
 	switch p {
@@ -297,6 +376,16 @@ func (m *Manager) Middleware(next http.Handler, deps Deps) http.Handler {
 		}
 		dec := m.Evaluate(r, deps)
 		if !dec.Authenticated {
+			if dec.RateLimited {
+				w.Header().Set("Retry-After", strconv.Itoa(dec.RetryAfterSec))
+				httpx.WriteJSONStatus(w, http.StatusTooManyRequests, map[string]any{
+					"ok":            false,
+					"code":          httpx.CodeRateLimited,
+					"error":         fmt.Sprintf("令牌验证失败过多，请 %d 秒后再试", dec.RetryAfterSec),
+					"retryAfterSec": dec.RetryAfterSec,
+				})
+				return
+			}
 			httpx.WriteJSONStatus(w, http.StatusUnauthorized, map[string]any{
 				"ok":           false,
 				"error":        "unauthorized",
@@ -304,7 +393,11 @@ func (m *Manager) Middleware(next http.Handler, deps Deps) http.Handler {
 			})
 			return
 		}
-		next.ServeHTTP(w, r)
+		if dec.Method == "token" && !TokenRouteAllowed(r.Method, r.URL.Path, dec.Token) {
+			httpx.WriteAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "令牌无权访问此接口")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(WithDecision(r.Context(), dec)))
 	})
 }
 
@@ -321,6 +414,7 @@ func (m *Manager) RegisterRoutes(mux *http.ServeMux, deps Deps) {
 	mux.HandleFunc("/api/v1/auth/password", func(w http.ResponseWriter, r *http.Request) {
 		m.HandlePassword(w, r, deps)
 	})
+	m.RegisterTokenRoutes(mux, deps)
 }
 
 func (m *Manager) HandleStatus(w http.ResponseWriter, r *http.Request, deps Deps) {

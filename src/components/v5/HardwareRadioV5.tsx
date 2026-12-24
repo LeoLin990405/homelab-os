@@ -23,6 +23,7 @@ import {
 import { HardwareThermalSection } from "../../features/hardware/HardwareThermalSection";
 import { HardwareSpecsCard } from "../../features/hardware/HardwareSpecsCard";
 import { HardwareRadioSection } from "../../features/hardware/HardwareRadioSection";
+import { HostServicesCard } from "../services/HostServicesCard";
 
 export { portDirections };
 
@@ -169,6 +170,13 @@ export function HardwareRadioV5({
         </div>
 
         <HardwareSpecsCard snap={snap} fan={fan} nvmeDrive={nvmeDrive} compact={compact} />
+
+        <HostServicesCard
+          hostKind="gateway"
+          defaultIp={snap.router.gatewayIp}
+          compact={compact}
+          clients={snap.clients}
+        />
       </div>
     </div>
   );

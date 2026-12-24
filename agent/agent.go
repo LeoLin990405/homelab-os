@@ -15,6 +15,7 @@ import (
 	"homelab-agent/internal/config"
 	gw "homelab-agent/internal/gateway"
 	"homelab-agent/internal/guardian"
+	"homelab-agent/internal/registry"
 	"homelab-agent/internal/store"
 )
 
@@ -111,6 +112,7 @@ type agentSubsystems struct {
 	policy6      *policy6State
 	presence     haPresenceCache
 	auth         *AuthManager
+	services     *registry.Store
 }
 
 // agentRateState holds CPU/RAPL/port/WAN rate samples and WAN probe health.
@@ -125,6 +127,7 @@ type agentRateState struct {
 	prevRaplTime    time.Time
 	prevPortSamples map[string]prevPortState
 	wanRates        []RateSample
+	wanRatePending  bool
 	wanHours        []WANHour
 	wanAddress      atomic.Pointer[wanAddressSummary]
 	wanLatencyMs    float64
@@ -149,6 +152,7 @@ type agentClientIdentity struct {
 	ipToName         map[string]string
 	ipToMac          map[string]string
 	macToIPv4        map[string]string
+	ipConflicts      map[string]bool
 	clientSparklines map[string]store.ClientSparkline
 	lastIPv6OK       time.Time
 }
@@ -275,15 +279,17 @@ func NewAgent(cfg Config) *Agent {
 			autopilot:    NewProxyAutopilot(cfg.DataDir, site.Autopilot),
 			fan:          NewFanController(cfg.DataDir),
 			auth:         newAuthManager(cfg.DataDir),
+			services:     registry.NewStore(cfg.DataDir),
 		},
 		rates: agentRateState{
 			prevPortSamples: make(map[string]prevPortState),
 		},
 		clients: agentClientIdentity{
-			aliases:   make(map[string]string),
-			ipToName:  make(map[string]string),
-			ipToMac:   make(map[string]string),
-			macToIPv4: make(map[string]string),
+			aliases:     make(map[string]string),
+			ipToName:    make(map[string]string),
+			ipToMac:     make(map[string]string),
+			macToIPv4:   make(map[string]string),
+			ipConflicts: make(map[string]bool),
 		},
 		cache: agentTelemetryCaches{
 			dockerStats:    make(map[string]dockerStatSample),

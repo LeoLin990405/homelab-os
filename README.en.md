@@ -15,6 +15,7 @@ A self-hosted console for a home gateway running OpenWrt. See what every device 
 - **Proxy**: Mihomo groups, node tests, traffic by device and country, optional automatic exit switching
 - **Speed tests**: internet, LAN and proxy, with history
 - **Storage and containers**: disk health, files, Samba, Docker
+- **Host services and AI access**: register LAN services under each device or gateway, with scoped API tokens, an opt-in stateless MCP endpoint (`/mcp`), and standard Agent Skills (see [`docs/AI_ADAPTATION.md`](docs/AI_ADAPTATION.md))
 - **Safe changes**: every network change is backed up first. A separate guard process rolls it back unless you confirm, and `:4443` stays open as a rescue page
 
 It works on phones and desktops, in English and Chinese, light and dark.
@@ -74,7 +75,7 @@ Install HomeLab OS on my router: https://github.com/imetn/homelab-os
 7. Finish with a table showing whether each module works, lacks hardware or a service, or was not verified. Don't call anything working if you didn't test it. Then tell me how to open the console, update it and uninstall it.
 ```
 
-To do it yourself, see the [install steps](docs/INSTALL.en.md).
+To do it yourself, see the [install steps](docs/INSTALL.en.md). Reusable Agent Skills for installation, host service syncing, and read-only troubleshooting live under [`skills/`](skills/), documented in [AI integration & hardware adaptation](docs/AI_ADAPTATION.md).
 
 The console runs as root. Keep it on your LAN or a trusted VPN, never on the public internet. See [SECURITY.md](SECURITY.md).
 

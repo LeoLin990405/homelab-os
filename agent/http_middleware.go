@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"homelab-agent/internal/auth"
 	"homelab-agent/internal/config"
 	"homelab-agent/internal/httpx"
 )
@@ -83,6 +84,9 @@ func isSameOrigin(rawOrigin string, r *http.Request) bool {
 }
 
 func isSpeedHostAllowed(method, p string) bool {
+	if p == "/mcp" {
+		return false
+	}
 	if !strings.HasPrefix(p, "/api/") {
 		return method == http.MethodGet || method == http.MethodHead
 	}
@@ -193,8 +197,9 @@ func securityMiddleware(next http.Handler) http.Handler {
 			writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "access restricted to home LAN and Tailscale")
 			return
 		}
-		// 1b. Fail closed when site.json is corrupt: refuse all /api/v1/ management requests except GET/HEAD /api/v1/health.
-		if siteConfigCorrupt(site) && strings.HasPrefix(r.URL.Path, "/api/v1/") {
+		isManaged := auth.IsManagedPath(r.URL.Path)
+		// 1b. Fail closed when site.json is corrupt: refuse all /api/v1/ and /mcp management requests except GET/HEAD /api/v1/health.
+		if siteConfigCorrupt(site) && (strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/mcp") {
 			if r.URL.Path == "/api/v1/health" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 				next.ServeHTTP(w, r)
 				return
@@ -202,13 +207,15 @@ func securityMiddleware(next http.Handler) http.Handler {
 			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeSiteConfigCorrupt, "站点配置文件损坏，已拒绝访问")
 			return
 		}
-		// Bound non-upload mutating request bodies to 4 MiB to protect router RAM
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/v1/lan-speed/up" && r.URL.Path != "/api/v1/files/upload" &&
+		// Bound non-upload mutating request bodies to protect router RAM.
+		if r.URL.Path == "/mcp" && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
+			r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+		} else if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/v1/lan-speed/up" && r.URL.Path != "/api/v1/files/upload" &&
 			(r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
 			r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 		}
 
-		// 2. Scope speedtest hosts strictly to LAN speedtest + read-only history (zero admin, write-history, or proxy-mutating surface)
+		// 2. Scope speedtest hosts strictly to LAN speedtest + read-only history (zero admin, write-history, MCP, or proxy-mutating surface)
 		host := strings.ToLower(r.Host)
 		if h, _, e := net.SplitHostPort(host); e == nil {
 			host = h
@@ -223,17 +230,22 @@ func securityMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// 3. Exact same-origin CSRF protection for all mutating API requests AND side-effecting SSE triggers
-		isSideEffect := strings.HasPrefix(r.URL.Path, "/api/") && (r.Method != http.MethodGet && r.Method != http.MethodHead || strings.HasSuffix(r.URL.Path, "/stream"))
+		// 3. Exact same-origin CSRF protection for all mutating API/MCP requests AND side-effecting SSE triggers.
+		// Pure non-browser Bearer clients (no Origin and no Sec-Fetch-Site) pass to auth.Middleware,
+		// which strictly enforces Bearer verification and never falls back to cookie or whitelist.
+		isSideEffect := isManaged && (r.Method != http.MethodGet && r.Method != http.MethodHead || strings.HasSuffix(r.URL.Path, "/stream"))
 		if isSideEffect {
 			origin := r.Header.Get("Origin")
-			if !(origin == "" && r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Site") == "same-origin") && !isSameOrigin(origin, r) {
-				writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "cross-origin request blocked")
-				return
-			}
 			secFetch := r.Header.Get("Sec-Fetch-Site")
 			if secFetch != "" && secFetch != "same-origin" && secFetch != "none" {
 				writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "cross-site request blocked")
+				return
+			}
+			_, hasBearerAuth := auth.ExtractBearerToken(r)
+			nonBrowserBearer := origin == "" && secFetch == "" && hasBearerAuth
+			sameOriginSSE := origin == "" && r.Method == http.MethodGet && secFetch == "same-origin"
+			if !nonBrowserBearer && !sameOriginSSE && !isSameOrigin(origin, r) {
+				writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "cross-origin request blocked")
 				return
 			}
 		}

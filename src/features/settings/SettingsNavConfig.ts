@@ -4,6 +4,7 @@ import {
   IconActivity as Activity,
   IconArrowUpRight as ArrowUpRight,
   IconClock as Clock,
+  IconCode as Code,
   IconGlobe as Globe,
   IconLock as Lock,
   IconNetwork as Network,
@@ -23,6 +24,7 @@ export type SettingKey =
   | "vpn"
   | "sqm"
   | "crontab"
+  | "ai"
   | "system";
 
 export interface SettingsNavItem {
@@ -50,13 +52,14 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   { id: "vpn", label: "VPN / Tailscale", icon: KeyRound },
   { id: "sqm", label: tr("SQM 流量整形"), icon: Activity },
   { id: "crontab", label: tr("定时任务"), icon: Clock },
+  { id: "ai", label: tr("AI 与接口"), icon: Code },
   { id: "system", label: tr("系统与固件"), icon: Server },
 ];
 
 export const MOBILE_SETTING_GROUPS: Array<{ label: string; ids: SettingKey[] }> = [
   { label: tr("网络与接入"), ids: ["wan", "lan", "dns", "vpn"] },
   { label: tr("安全与转发"), ids: ["firewall", "portforward", "ddns", "sqm"] },
-  { label: tr("运维与系统"), ids: ["crontab", "system"] },
+  { label: tr("运维与系统"), ids: ["crontab", "ai", "system"] },
 ];
 
 export function fmtKernel(v?: string): string {

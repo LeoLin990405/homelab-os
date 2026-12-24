@@ -1,0 +1,466 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"homelab-agent/internal/auth"
+	"homelab-agent/internal/registry"
+)
+
+type fakeBackend struct {
+	enabled  bool
+	upserts  int
+	services []registry.ResolvedService
+}
+
+func (f *fakeBackend) MCPEnabled(time.Time) bool { return f.enabled }
+func (f *fakeBackend) Overview(context.Context) OverviewSummary {
+	return OverviewSummary{Host: "HomeLab Gateway", WANOnline: true, OnlineDevices: 3, TotalDevices: 5}
+}
+func (f *fakeBackend) ListDevices(context.Context, DeviceListRequest, registry.Actor) DeviceListResult {
+	return DeviceListResult{Total: 1, Limit: 30, Devices: []DeviceSummary{{MAC: "02:00:00:00:01:11", IP: "192.0.2.50", Name: "Lab Host", Online: true}}}
+}
+func (f *fakeBackend) GetDevice(_ context.Context, req DeviceGetRequest, _ registry.Actor) (DeviceDetailResult, error) {
+	svcs := f.services
+	if svcs == nil {
+		svcs = []registry.ResolvedService{}
+	}
+	return DeviceDetailResult{
+		Kind:          registry.HostKindDevice,
+		Device:        &DeviceSummary{MAC: req.MAC, IP: "192.0.2.50", Name: "Lab Host", ServiceCount: len(svcs)},
+		ServicesTotal: len(svcs),
+		Services:      svcs,
+	}, nil
+}
+func (f *fakeBackend) ListServices(context.Context, registry.ListFilter, registry.Actor) ([]registry.ResolvedService, error) {
+	if f.services != nil {
+		return f.services, nil
+	}
+	return []registry.ResolvedService{}, nil
+}
+func (f *fakeBackend) UpsertService(_ context.Context, in registry.UpsertInput, actor registry.Actor) (registry.ResolvedService, string, error) {
+	f.upserts++
+	return registry.ResolvedService{
+		RegisteredService: registry.RegisteredService{
+			ID: "svc_1", Host: registry.HostRef{Kind: registry.HostKindDevice, MAC: "02:00:00:00:01:11"},
+			IP: in.IP, Port: in.Port, Proto: in.Proto, Name: in.Name, Source: registry.SourceAgent, UpdatedBy: actor.Label, Revision: 1,
+		},
+	}, registry.OutcomeCreated, nil
+}
+
+func callMCP(srv *Server, tok *auth.TokenInfo, method string, headers map[string]string, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, "/mcp", bytes.NewBufferString(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	if tok != nil {
+		req = req.WithContext(auth.WithDecision(req.Context(), auth.Decision{
+			Authenticated: true, AuthEnabled: true, Method: "token", Label: tok.Name, Token: tok,
+		}))
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestMCPDualGenerationProtocolAndAudit(t *testing.T) {
+	var audits []AuditEvent
+	fb := &fakeBackend{enabled: true}
+	srv := &Server{
+		Version: "1.0.0",
+		Backend: fb,
+		Audit:   func(ev AuditEvent) { audits = append(audits, ev) },
+	}
+	readTok := &auth.TokenInfo{ID: "tok_read", Name: "Reader", Scopes: []string{auth.ScopeRead}}
+	writeTok := &auth.TokenInfo{ID: "tok_write", Name: "SyncAgent", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite}}
+
+	// 1. Disabled MCP returns 404.
+	fb.enabled = false
+	rec := callMCP(srv, readTok, http.MethodPost, nil, `{"jsonrpc":"2.0","id":1,"method":"ping"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled MCP want 404, got %d", rec.Code)
+	}
+	fb.enabled = true
+
+	// 2. GET and DELETE return 405 with Allow: POST.
+	for _, m := range []string{http.MethodGet, http.MethodDelete} {
+		rec = callMCP(srv, readTok, m, nil, "")
+		if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != http.MethodPost {
+			t.Fatalf("%s /mcp want 405 Allow: POST, got %d allow=%q", m, rec.Code, rec.Header().Get("Allow"))
+		}
+	}
+
+	const modernMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
+
+	// 3. 2026-07-28 server/discover, tools/list, tools/call all include resultType="complete".
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"Accept":               "application/json, text/event-stream",
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "server/discover",
+	}, `{"jsonrpc":"2.0","id":"d1","method":"server/discover","params":{`+modernMeta+`}}`)
+	if rec.Code != http.StatusOK || rec.Header().Get("MCP-Protocol-Version") != ModernProtocolVersion {
+		t.Fatalf("server/discover failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/list",
+	}, `{"jsonrpc":"2.0","id":"l1","method":"tools/list","params":{`+modernMeta+`}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("modern tools/list want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var modernList struct {
+		Result struct {
+			ResultType string `json:"resultType"`
+			CacheScope string `json:"cacheScope"`
+			Tools      []any  `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &modernList); err != nil || modernList.Result.ResultType != "complete" || modernList.Result.CacheScope != "private" {
+		t.Fatalf("modern tools/list missing resultType/cacheScope: %s", rec.Body.String())
+	}
+
+	// Percent-encoded and official Base64 sentinel Mcp-Name must both decode before comparison.
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/call",
+		"Mcp-Name":             "homelab%5Foverview",
+	}, `{"jsonrpc":"2.0","id":"c1","method":"tools/call","params":{`+modernMeta+`,"name":"homelab_overview","arguments":{}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("modern tools/call with percent-encoded Mcp-Name want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	b64Overview := "=?base64?" + base64.StdEncoding.EncodeToString([]byte("homelab_overview")) + "?="
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/call",
+		"Mcp-Name":             b64Overview,
+	}, `{"jsonrpc":"2.0","id":"c1b","method":"tools/call","params":{`+modernMeta+`,"name":"homelab_overview","arguments":{}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("modern tools/call with Base64 sentinel Mcp-Name want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var modernCall struct {
+		Result struct {
+			ResultType string `json:"resultType"`
+			Content    []any  `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &modernCall); err != nil || modernCall.Result.ResultType != "complete" {
+		t.Fatalf("modern tools/call missing resultType: %s", rec.Body.String())
+	}
+
+	// 4. 2026-07-28 missing required routing headers or malformed/mismatched Base64/percent Mcp-Name returns 400 + -32020.
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+	}, `{"jsonrpc":"2.0","id":"m0","method":"tools/list","params":{`+modernMeta+`}}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing Mcp-Method on 2026-07-28 want 400, got %d", rec.Code)
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/call",
+	}, `{"jsonrpc":"2.0","id":"m2","method":"tools/call","params":{`+modernMeta+`,"name":"homelab_overview","arguments":{}}}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing Mcp-Name on 2026-07-28 tools/call want 400, got %d", rec.Code)
+	}
+	var errResp rpcResponse
+	for _, badName := range []string{
+		"bad%ZZ",
+		"=?base64?truncated",
+		"=?base64?!!!?=",
+		"=?base64?/w==?=",
+		"=?base64?" + base64.StdEncoding.EncodeToString([]byte("other_tool")) + "?=",
+	} {
+		rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+			"MCP-Protocol-Version": ModernProtocolVersion,
+			"Mcp-Method":           "tools/call",
+			"Mcp-Name":             badName,
+		}, `{"jsonrpc":"2.0","id":"m3","method":"tools/call","params":{`+modernMeta+`,"name":"homelab_overview","arguments":{}}}`)
+		errResp = rpcResponse{}
+		if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &errResp) != nil || errResp.Error == nil || errResp.Error.Code != errCodeHeaderMatch {
+			t.Fatalf("bad Mcp-Name %q want 400 -32020, got %d %s", badName, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 4b. 2026-07-28 missing _meta.clientCapabilities or _meta.protocolVersion returns 400 + -32602.
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/list",
+	}, `{"jsonrpc":"2.0","id":"meta1","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`)
+	errResp = rpcResponse{}
+	if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &errResp) != nil || errResp.Error == nil || errResp.Error.Code != errCodeInvalidArg {
+		t.Fatalf("missing _meta.clientCapabilities want 400 -32602, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/list",
+	}, `{"jsonrpc":"2.0","id":"meta2","method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/clientCapabilities":{}}}}`)
+	errResp = rpcResponse{}
+	if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &errResp) != nil || errResp.Error == nil || errResp.Error.Code != errCodeInvalidArg {
+		t.Fatalf("missing _meta.protocolVersion want 400 -32602, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 5. 2026-07-28 unknown/removed method returns HTTP 404 + -32601.
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "unknown/method",
+	}, `{"jsonrpc":"2.0","id":"u1","method":"unknown/method","params":{`+modernMeta+`}}`)
+	errResp = rpcResponse{}
+	if rec.Code != http.StatusNotFound || json.Unmarshal(rec.Body.Bytes(), &errResp) != nil || errResp.Error == nil || errResp.Error.Code != errCodeMethodNF {
+		t.Fatalf("modern unknown method want 404 -32601, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 6. Header mismatch returns 400 + -32020.
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/list",
+	}, `{"jsonrpc":"2.0","id":"m1","method":"ping","params":{`+modernMeta+`}}`)
+	errResp = rpcResponse{}
+	if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &errResp) != nil || errResp.Error == nil || errResp.Error.Code != errCodeHeaderMatch {
+		t.Fatalf("want 400 -32020 HeaderMismatch, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Unsupported protocol version returns 400 + -32022 with data.supported and data.requested.
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": "2099-01-01",
+	}, `{"jsonrpc":"2.0","id":"v1","method":"ping"}`)
+	var badVerResp struct {
+		Error struct {
+			Code int `json:"code"`
+			Data struct {
+				Supported []string `json:"supported"`
+				Requested string   `json:"requested"`
+			} `json:"data"`
+		} `json:"error"`
+	}
+	if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &badVerResp) != nil ||
+		badVerResp.Error.Code != errCodeBadVersion || badVerResp.Error.Data.Requested != "2099-01-01" || len(badVerResp.Error.Data.Supported) == 0 {
+		t.Fatalf("want 400 -32022 with supported & requested, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 8. 2025-11-25 initialize + notifications/initialized -> 202 Accepted + ping + legacy unknown method HTTP 200.
+	rec = callMCP(srv, readTok, http.MethodPost, nil, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
+	if rec.Code != http.StatusOK || rec.Header().Get("MCP-Protocol-Version") != "2025-11-25" {
+		t.Fatalf("initialize failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{"MCP-Protocol-Version": "2025-11-25"}, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	if rec.Code != http.StatusAccepted || rec.Body.Len() != 0 {
+		t.Fatalf("notification want 202 empty, got %d body=%q", rec.Code, rec.Body.String())
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{"MCP-Protocol-Version": "2025-11-25"}, `{"jsonrpc":"2.0","id":9,"method":"ping"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("legacy ping want 200, got %d", rec.Code)
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{"MCP-Protocol-Version": "2025-11-25"}, `{"jsonrpc":"2.0","id":10,"method":"unknown/legacy"}`)
+	errResp = rpcResponse{}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &errResp) != nil || errResp.Error == nil || errResp.Error.Code != errCodeMethodNF {
+		t.Fatalf("legacy unknown method want 200 -32601, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 9. Read-only token does not see upsert in tools/list and is denied on direct tools/call (with resultType on 2026-07-28).
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{"MCP-Protocol-Version": "2025-11-25"}, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte("homelab_upsert_service")) || bytes.Contains(rec.Body.Bytes(), []byte(`"resultType"`)) {
+		t.Fatalf("legacy read-only tools/list invalid: %s", rec.Body.String())
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/call",
+		"Mcp-Name":             "homelab_upsert_service",
+	}, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{`+modernMeta+`,"name":"homelab_upsert_service","arguments":{"ip":"192.0.2.50","port":8080,"proto":"http","name":"Demo"}}}`)
+	if rec.Code != http.StatusOK || fb.upserts != 0 || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"resultType":"complete"`)) {
+		t.Fatalf("read-only token should be denied write with resultType: %s", rec.Body.String())
+	}
+
+	// 10. Write token executes upsert and emits business audit event.
+	rec = callMCP(srv, writeTok, http.MethodPost, map[string]string{
+		"MCP-Protocol-Version": ModernProtocolVersion,
+		"Mcp-Method":           "tools/call",
+		"Mcp-Name":             "homelab_upsert_service",
+	}, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{`+modernMeta+`,"name":"homelab_upsert_service","arguments":{"ip":"192.0.2.50","port":8080,"proto":"http","name":"Demo"}}}`)
+	if rec.Code != http.StatusOK || fb.upserts != 1 {
+		t.Fatalf("write upsert failed: %d upserts=%d %s", rec.Code, fb.upserts, rec.Body.String())
+	}
+	if len(audits) < 2 || audits[len(audits)-1].TokenID != "tok_write" || audits[len(audits)-1].ServiceID != "svc_1" || audits[len(audits)-1].Result != registry.OutcomeCreated {
+		t.Fatalf("expected structured business audit, got %+v", audits)
+	}
+}
+
+func TestMCPListServicesFullCapacityPagination(t *testing.T) {
+	// Populate a real registry.Store with 256 max-length Unicode + JSON-escaped records, reload it,
+	// and paginate through all 256 via MCP with limit=50 while staying strictly under MaxResponseBytes.
+	dir := t.TempDir()
+	store := registry.NewStore(dir)
+	ipToMAC := make(map[string]string, 8)
+	macToIP := make(map[string]string, 8)
+	for h := 0; h < 8; h++ {
+		mac := fmt.Sprintf("02:00:00:00:02:%02X", h+1)
+		ip := fmt.Sprintf("192.0.2.%d", 10+h)
+		ipToMAC[ip] = mac
+		macToIP[mac] = ip
+	}
+	hc := registry.HostContext{
+		GatewayIP:   "192.0.2.1",
+		GatewayName: "Lab Gateway",
+		IsLANHostIP: func(ip net.IP) bool { return ip != nil && strings.HasPrefix(ip.String(), "192.0.2.") },
+		LookupMACByIP: func(ip string) (string, bool) {
+			return ipToMAC[ip], false
+		},
+		LookupIPByMAC: func(mac string) string { return macToIP[mac] },
+		LookupNameByMAC: func(mac string) string {
+			return strings.Repeat("<", 40) + "-" + mac[len(mac)-2:]
+		},
+	}
+	admin := registry.Actor{IsAdmin: true, Label: strings.Repeat("<", 48)}
+	now := time.Unix(1700000000, 0)
+
+	nameBase := strings.Repeat("<", registry.MaxNameLen-6)
+	noteBase := strings.Repeat("<", registry.MaxNoteLen-4)
+	pathBase := "/" + strings.Repeat("&", registry.MaxPathLen-5)
+	for h := 0; h < 8; h++ {
+		mac := fmt.Sprintf("02:00:00:00:02:%02X", h+1)
+		ip := fmt.Sprintf("192.0.2.%d", 10+h)
+		for p := 0; p < registry.MaxServicesPerHost; p++ {
+			if _, _, err := store.Upsert(registry.UpsertInput{
+				ExternalKey: fmt.Sprintf("app:%02d-%02d:%s", h, p, strings.Repeat("x", registry.MaxExternalKeyLen-10)),
+				MAC:         mac,
+				IP:          ip,
+				Port:        8000 + p,
+				Proto:       "https",
+				Path:        fmt.Sprintf("%s/%02d", pathBase, p),
+				Name:        fmt.Sprintf("%s-%02d-%02d", nameBase, h, p),
+				Note:        fmt.Sprintf("%s-%02d", noteBase, p),
+			}, admin, hc, now); err != nil {
+				t.Fatalf("seed h=%d p=%d failed: %v", h, p, err)
+			}
+		}
+	}
+
+	reloaded := registry.NewStore(dir)
+	all, corrupt, err := reloaded.List(registry.ListFilter{}, admin, hc)
+	if err != nil || corrupt || len(all) != registry.MaxServicesTotal {
+		t.Fatalf("reloaded store invalid: len=%d corrupt=%v err=%v", len(all), corrupt, err)
+	}
+
+	srv := &Server{Version: "1.0.0", Backend: &fakeBackend{enabled: true, services: all}}
+	tok := &auth.TokenInfo{ID: "tok_read", Name: "Reader", Scopes: []string{auth.ScopeRead}}
+
+	const modernMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
+	seenIDs := make(map[string]bool, registry.MaxServicesTotal)
+	offset := 0
+	pages := 0
+	trimmed := false
+	for {
+		pages++
+		if pages > registry.MaxServicesTotal {
+			t.Fatalf("pagination did not terminate")
+		}
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":"p%d","method":"tools/call","params":{%s,"name":"homelab_list_services","arguments":{"limit":50,"offset":%d}}}`, offset, modernMeta, offset)
+		rec := callMCP(srv, tok, http.MethodPost, map[string]string{
+			"MCP-Protocol-Version": ModernProtocolVersion,
+			"Mcp-Method":           "tools/call",
+			"Mcp-Name":             "homelab_list_services",
+		}, body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("page offset=%d failed: %d %s", offset, rec.Code, rec.Body.String())
+		}
+		if rec.Body.Len() > MaxResponseBytes {
+			t.Fatalf("page offset=%d exceeded MaxResponseBytes: %d > %d", offset, rec.Body.Len(), MaxResponseBytes)
+		}
+		var env struct {
+			Result struct {
+				ResultType string `json:"resultType"`
+				Content    []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || env.Result.ResultType != "complete" || len(env.Result.Content) != 1 {
+			t.Fatalf("bad page envelope: %s", rec.Body.String())
+		}
+		var page struct {
+			Total      int                        `json:"total"`
+			Count      int                        `json:"count"`
+			HasMore    bool                       `json:"hasMore"`
+			NextOffset int                        `json:"nextOffset"`
+			Services   []registry.ResolvedService `json:"services"`
+		}
+		if err := json.Unmarshal([]byte(env.Result.Content[0].Text), &page); err != nil {
+			t.Fatalf("bad page payload: %v", err)
+		}
+		if page.Total != registry.MaxServicesTotal || page.Count != len(page.Services) || page.Count == 0 {
+			t.Fatalf("unexpected page counts: %+v", page)
+		}
+		if page.HasMore && page.Count < 50 {
+			trimmed = true
+		}
+		for _, svc := range page.Services {
+			if seenIDs[svc.ID] {
+				t.Fatalf("duplicate service ID %s across pages", svc.ID)
+			}
+			seenIDs[svc.ID] = true
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.NextOffset != offset+page.Count {
+			t.Fatalf("nextOffset=%d want %d", page.NextOffset, offset+page.Count)
+		}
+		offset = page.NextOffset
+	}
+	if len(seenIDs) != registry.MaxServicesTotal {
+		t.Fatalf("paginated read saw %d unique services, want %d", len(seenIDs), registry.MaxServicesTotal)
+	}
+	if !trimmed {
+		t.Fatalf("expected budget trimming to shrink at least one 50-item max-field page")
+	}
+
+	// Also verify homelab_get_device trims a single device's 32 max-field services within MaxResponseBytes across all 4 supported versions.
+	hostSvcs := all[:registry.MaxServicesPerHost]
+	devSrv := &Server{Version: "1.0.0", Backend: &fakeBackend{enabled: true, services: hostSvcs}}
+	for _, ver := range SupportedVersions {
+		hdrs := map[string]string{"MCP-Protocol-Version": ver}
+		body := `{"jsonrpc":"2.0","id":"gd","method":"tools/call","params":{"name":"homelab_get_device","arguments":{"mac":"02:00:00:00:02:01"}}}`
+		if isModernVersion(ver) {
+			hdrs["Mcp-Method"] = "tools/call"
+			hdrs["Mcp-Name"] = "homelab_get_device"
+			body = `{"jsonrpc":"2.0","id":"gd","method":"tools/call","params":{` + modernMeta + `,"name":"homelab_get_device","arguments":{"mac":"02:00:00:00:02:01"}}}`
+		}
+		rec := callMCP(devSrv, tok, http.MethodPost, hdrs, body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("version %s homelab_get_device want 200, got %d: %s", ver, rec.Code, rec.Body.String())
+		}
+		if rec.Body.Len() > MaxResponseBytes {
+			t.Fatalf("version %s homelab_get_device exceeded budget: %d > %d", ver, rec.Body.Len(), MaxResponseBytes)
+		}
+		var env struct {
+			Result struct {
+				ResultType string `json:"resultType"`
+				Content    []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil || len(env.Result.Content) != 1 {
+			t.Fatalf("version %s bad envelope: %s", ver, rec.Body.String())
+		}
+		if isModernVersion(ver) && env.Result.ResultType != "complete" {
+			t.Fatalf("modern get_device missing resultType: %s", rec.Body.String())
+		}
+		var detail DeviceDetailResult
+		if err := json.Unmarshal([]byte(env.Result.Content[0].Text), &detail); err != nil {
+			t.Fatalf("version %s bad detail payload: %v", ver, err)
+		}
+		if detail.ServicesTotal != registry.MaxServicesPerHost || !detail.ServicesTruncated || len(detail.Services) == 0 || len(detail.Services) >= registry.MaxServicesPerHost {
+			t.Fatalf("version %s expected truncated detail: total=%d truncated=%v returned=%d", ver, detail.ServicesTotal, detail.ServicesTruncated, len(detail.Services))
+		}
+	}
+}

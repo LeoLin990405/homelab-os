@@ -118,7 +118,7 @@ test -d /lib/upgrade/keep.d/
 test -s "$stage/deploy/homelab-guardian.init"
 sh -n "$stage/deploy/homelab-guardian.init"
 chmod 700 "$stage"
-for cfg in aliases.json client-models.json; do
+for cfg in aliases.json client-models.json api-tokens.json host-services.json; do
   if [ -f "$cfg" ]; then cp -p "$cfg" "$stage/$cfg"; fi
 done
 # A failed update goes back to the previous version. That needs a complete one. An

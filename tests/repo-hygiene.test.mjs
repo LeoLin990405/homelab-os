@@ -51,7 +51,7 @@ test("the vendor table only lists globally assigned prefixes", () => {
 });
 
 test("private site files stay out of git", () => {
-  for (const name of ["site.json", "agent/site.json", "auth.json", "aliases.json", "client-models.json", "floorplan-layout.json", "deploy/.env", "marketing/x"]) {
+  for (const name of ["site.json", "agent/site.json", "auth.json", "api-tokens.json", "host-services.json", "aliases.json", "client-models.json", "floorplan-layout.json", "deploy/.env", "marketing/x"]) {
     execFileSync("git", ["check-ignore", "-q", "--no-index", name], { cwd: root });
   }
 });

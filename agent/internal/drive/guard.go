@@ -45,7 +45,8 @@ func (r Root) dataRel() string {
 // secret filename, key material, database file, or private state directory.
 func isProtectedSegment(seg string) bool {
 	switch seg {
-	case ".storage", "auth.json", "config.json", "caddyfile", "site.json",
+	case ".storage", "auth.json", "api-tokens.json", "host-services.json",
+		"config.json", "caddyfile", "site.json",
 		"aliases.json", "notify.json", ".env",
 		"id_rsa", "id_ed25519", "authorized_keys", "known_hosts":
 		return true

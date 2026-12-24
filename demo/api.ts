@@ -147,6 +147,262 @@ const frequency = (): Record<string, unknown> => ({ ...cpufreq, curMhz: cpufreq.
 const ota = { currentVersion: "OpenWrt 25.12.7", status: "idle" };
 let pingCount = 0;
 
+interface DemoHostService {
+  id: string;
+  externalKey?: string;
+  host: { kind: "device" | "gateway" | "unassigned"; mac?: string };
+  ip: string;
+  port: number;
+  proto: string;
+  name: string;
+  path?: string;
+  note?: string;
+  source: "manual" | "agent";
+  updatedBy: string;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+const demoServices: DemoHostService[] = [
+  {
+    id: "svc_demo_gw_ha",
+    host: { kind: "gateway" },
+    ip: "10.0.0.1",
+    port: 8123,
+    proto: "http",
+    name: "Home Assistant",
+    note: t("全屋自动化中枢", "Smart home hub"),
+    source: "manual",
+    updatedBy: "console",
+    revision: 1,
+    createdAt: sec(T0) - 86400 * 5,
+    updatedAt: sec(T0) - 3600 * 4,
+  },
+  {
+    id: "svc_demo_studio_code",
+    host: { kind: "device", mac: "02:4C:AB:00:00:0A" },
+    ip: "10.0.0.10",
+    port: 3773,
+    proto: "http",
+    name: "Code Server",
+    note: t("由 Agent 部署后自动登记", "Registered by agent after deploy"),
+    source: "agent",
+    updatedBy: "Studio Agent",
+    revision: 2,
+    createdAt: sec(T0) - 86400 * 2,
+    updatedAt: sec(T0) - 1800,
+  },
+  {
+    id: "svc_demo_nas_jf",
+    host: { kind: "device", mac: "02:4C:AB:00:00:0C" },
+    ip: "10.0.0.12",
+    port: 8096,
+    proto: "http",
+    name: "Jellyfin",
+    source: "agent",
+    updatedBy: "NAS Agent",
+    revision: 1,
+    createdAt: sec(T0) - 86400 * 4,
+    updatedAt: sec(T0) - 7200,
+  },
+];
+
+function resolveDemoService(s: DemoHostService): Record<string, unknown> {
+  const dev = s.host.kind === "device" ? byMac(s.host.mac) : undefined;
+  const resolvedIp = s.host.kind === "gateway" ? "10.0.0.1" : dev?.ip ?? s.ip;
+  const openUrl = s.proto === "http" || s.proto === "https" ? `${s.proto}://${resolvedIp}:${s.port}${s.path ?? ""}` : "";
+  const duplicateCandidate = demoServices.some(
+    (other) =>
+      other.id !== s.id &&
+      sameDemoHostIdentity(other.host, other.ip, s.host, s.ip) &&
+      other.proto === s.proto &&
+      other.port === s.port,
+  );
+  return {
+    ...s,
+    resolvedIp,
+    hostName: s.host.kind === "gateway" ? "HomeLab Gateway" : dev?.name ?? "",
+    ipDrifted: Boolean(dev && dev.ip !== s.ip),
+    openUrl,
+    ...(duplicateCandidate ? { duplicateCandidate: true } : {}),
+  };
+}
+
+function listDemoServices({ q }: Call): Record<string, unknown> {
+  const hostKind = q.get("hostKind") ?? "";
+  const mac = (q.get("mac") ?? "").toUpperCase();
+  const ip = q.get("ip") ?? "";
+  const query = (q.get("q") ?? "").toLowerCase();
+  const list = demoServices
+    .filter((s) => {
+      if (hostKind && s.host.kind !== hostKind) return false;
+      if (mac && (s.host.kind !== "device" || s.host.mac !== mac)) return false;
+      if (ip && s.ip !== ip) return false;
+      if (query && !`${s.name} ${s.proto} ${s.ip} ${s.note ?? ""}`.toLowerCase().includes(query)) return false;
+      return true;
+    })
+    .map(resolveDemoService);
+  const total = list.length;
+  const rawLimit = (q.get("limit") ?? "").trim();
+  if (rawLimit !== "") {
+    let limit = Number.parseInt(rawLimit, 10);
+    if (!Number.isFinite(limit) || limit <= 0) limit = 30;
+    if (limit > 100) limit = 100;
+    let offset = Number.parseInt(q.get("offset") ?? "0", 10);
+    if (!Number.isFinite(offset) || offset < 0) offset = 0;
+    if (offset > total) offset = total;
+    const end = Math.min(offset + limit, total);
+    const page = list.slice(offset, end);
+    return {
+      ok: true,
+      corrupt: false,
+      total,
+      offset,
+      limit,
+      count: page.length,
+      hasMore: end < total,
+      ...(end < total ? { nextOffset: end } : {}),
+      services: page,
+    };
+  }
+  return { ok: true, corrupt: false, total, count: list.length, services: list };
+}
+
+function sameDemoHostIdentity(
+  a: DemoHostService["host"],
+  ipA: string,
+  b: DemoHostService["host"],
+  ipB: string,
+): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "gateway") return true;
+  if (a.kind === "device") return (a.mac ?? "") === (b.mac ?? "");
+  return ipA === ipB;
+}
+
+function upsertDemoService({ body }: Call): Record<string, unknown> | Response {
+  const nowSec = sec(Date.now());
+  const hostKind: "device" | "gateway" | "unassigned" =
+    body.hostKind === "gateway" ? "gateway" : body.mac ? "device" : "unassigned";
+  const mac = hostKind === "device" ? String(body.mac).toUpperCase() : undefined;
+  const nextHost: DemoHostService["host"] = mac ? { kind: "device", mac } : { kind: hostKind };
+  const nextIp = String(body.ip || (hostKind === "gateway" ? "10.0.0.1" : byMac(mac)?.ip || "10.0.0.10")).trim();
+  const nextProto = String(body.proto || "http").toLowerCase();
+  const nextPort = Number(body.port) || 8080;
+  const nextPath = body.path ? String(body.path).trim() : undefined;
+  const nextNote = body.note ? String(body.note).trim() : undefined;
+  const nextName = String(body.name || "Service").trim();
+  const nextExtKey = body.externalKey ? String(body.externalKey).trim() : undefined;
+
+  let existing = body.id ? demoServices.find((x) => x.id === body.id) : undefined;
+  if (body.id && !existing) {
+    return reply({ ok: false, code: "not_found", error: "服务记录不存在" }, 404);
+  }
+  if (!existing && !body.id) {
+    if (nextExtKey) {
+      existing = demoServices.find(
+        (x) => sameDemoHostIdentity(x.host, x.ip, nextHost, nextIp) && x.externalKey === nextExtKey,
+      );
+    }
+    if (!existing) {
+      existing = demoServices.find(
+        (x) =>
+          sameDemoHostIdentity(x.host, x.ip, nextHost, nextIp) &&
+          x.proto === nextProto &&
+          x.port === nextPort &&
+          (x.path ?? "") === (nextPath ?? "") &&
+          x.name.toLowerCase() === nextName.toLowerCase(),
+      );
+    }
+  }
+  if (existing) {
+    const expRev = Number(body.expectedRevision ?? 0);
+    if (expRev > 0 && expRev !== existing.revision) {
+      return reply({ ok: false, code: "conflict", error: "服务记录已被更新，请刷新后重试" }, 409);
+    }
+    const finalName = body.name ? nextName : existing.name;
+    const finalPort = body.port ? nextPort : existing.port;
+    const finalProto = body.proto ? nextProto : existing.proto;
+    const finalHost = body.hostKind || body.mac ? nextHost : existing.host;
+    const finalIp = body.ip ? nextIp : existing.ip;
+    const finalExtKey = nextExtKey || existing.externalKey;
+    const unchanged =
+      sameDemoHostIdentity(existing.host, existing.ip, finalHost, finalIp) &&
+      existing.ip === finalIp &&
+      (!nextExtKey || existing.externalKey === nextExtKey) &&
+      existing.name === finalName &&
+      existing.port === finalPort &&
+      existing.proto === finalProto &&
+      existing.path === nextPath &&
+      existing.note === nextNote;
+    if (unchanged) {
+      return { ok: true, outcome: "unchanged", unchanged: true, service: resolveDemoService(existing) };
+    }
+    existing.host = finalHost;
+    existing.ip = finalIp;
+    existing.externalKey = finalExtKey;
+    existing.name = finalName;
+    existing.port = finalPort;
+    existing.proto = finalProto;
+    existing.path = nextPath;
+    existing.note = nextNote;
+    existing.updatedAt = nowSec;
+    existing.revision += 1;
+    return { ok: true, outcome: "updated", unchanged: false, service: resolveDemoService(existing) };
+  }
+  const next: DemoHostService = {
+    id: `svc_demo_${Date.now().toString(36)}_${demoServices.length + 1}`,
+    externalKey: nextExtKey,
+    host: nextHost,
+    ip: nextIp,
+    port: nextPort,
+    proto: nextProto,
+    name: nextName,
+    path: nextPath,
+    note: nextNote,
+    source: "manual",
+    updatedBy: "console",
+    revision: 1,
+    createdAt: nowSec,
+    updatedAt: nowSec,
+  };
+  demoServices.push(next);
+  return { ok: true, outcome: "created", unchanged: false, service: resolveDemoService(next) };
+}
+
+function demoTokensSnapshot(): Record<string, unknown> {
+  const nowSec = sec(T0);
+  return {
+    ok: true,
+    authEnabled: true,
+    authLocked: false,
+    mcpEnabled: true,
+    corrupt: false,
+    tokens: [
+      {
+        id: "tok_demo_codex",
+        name: "Codex",
+        prefix: "hlos_tok_demo01...",
+        scopes: ["read"],
+        createdAt: nowSec - 86400 * 6,
+        expiresAt: nowSec + 86400 * 84,
+        lastUsedAt: nowSec - 900,
+      },
+      {
+        id: "tok_demo_studio",
+        name: "Studio Agent",
+        prefix: "hlos_tok_demo02...",
+        scopes: ["read", "registry:write"],
+        allowedHosts: ["02:4C:AB:00:00:0A"],
+        createdAt: nowSec - 86400 * 3,
+        expiresAt: nowSec + 86400 * 27,
+        lastUsedAt: nowSec - 1800,
+      },
+    ],
+  };
+}
+
 const GET: Record<string, Handler> = {
   "auth/status": () => ({ ok: true, authEnabled: true, authenticated: true, label: OPERATOR.name, method: "whitelist" }),
   telemetry: ({ q }) => telemetry(q),
@@ -211,6 +467,11 @@ const GET: Record<string, Handler> = {
   "tools/storage/smart": ({ q }) => tools.smart(q.get("disk")),
   "tools/storage/usage": ({ q }) => ({ cached: true, result: tools.usage(q.get("root"), q.get("path")) }),
   "tools/storage/wake": () => tools.wakes,
+  services: listDemoServices,
+  tokens: demoTokensSnapshot,
+  "mcp/config": () => ({ ok: true, authEnabled: true, authLocked: false, mcpEnabled: true, corrupt: false }),
+  "ai/overview": () => ({ ok: true, overview: { host: "HomeLab Demo", wanOnline: true, onlineDevices: devices.length, totalDevices: devices.length, registeredServices: demoServices.length } }),
+  "ai/devices": () => ({ ok: true, total: devices.length, offset: 0, limit: 30, devices: devices.map((d) => ({ mac: d.mac, ip: d.ip, name: d.name, model: d.model, online: true, fixedIp: d.fixed, band: d.band })) }),
 };
 
 // Only what is listed here works. Every other change is refused.
@@ -244,6 +505,19 @@ const POST: Record<string, Handler> = {
   "system/fan": ({ body }) => { for (const k of Object.keys(fan)) if (body[k] !== undefined) Object.assign(fan, { [k]: body[k] }); return { ok: true, fan: fanState(Date.now()) }; },
   "system/cpufreq": ({ body }) => { cpufreq.governor = String(body.governor); return { ok: true, cpufreq: frequency() }; },
   "tools/storage/usage": ({ body }) => sleepThen(1200, { result: { ...tools.usage(body.root, body.path), scannedAt: Date.now() } }),
+  services: upsertDemoService,
+  "services/delete": ({ body }) => {
+    const idx = demoServices.findIndex((x) => x.id === body.id);
+    if (idx >= 0) demoServices.splice(idx, 1);
+    return { ok: true };
+  },
+  "services/bind": ({ body }) => {
+    const item = demoServices.find((x) => x.id === body.id);
+    if (!item) return refuse();
+    item.host = body.hostKind === "gateway" ? { kind: "gateway" } : { kind: "device", mac: String(body.mac).toUpperCase() };
+    item.revision += 1;
+    return { ok: true, service: resolveDemoService(item) };
+  },
 };
 const DELETE: Record<string, Handler> = { "speed-history": ({ q }) => clearSpeedRuns(q) };
 
@@ -264,6 +538,7 @@ function dockerCall(path: string, method: string): unknown {
 export const routes = { GET, POST, DELETE };
 
 export async function api(url: URL, init: RequestInit = {}): Promise<Response> {
+  if (url.pathname === "/mcp") return refuse();
   const path = url.pathname.replace(/^\/api\/v1\//, ""), method = (init.method ?? "GET").toUpperCase();
   let body: Record<string, any> = {};
   if (typeof init.body === "string" && init.body.startsWith("{")) body = JSON.parse(init.body);

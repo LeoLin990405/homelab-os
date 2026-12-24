@@ -48,6 +48,8 @@ func (a *Agent) registerRoutes(mux *http.ServeMux) {
 	(hwBridge{a}).registerBluetooth(mux)
 	(policy6Routes{deps: agentPolicyDeps{a}}).register(mux)
 	(floorplanRoutes{a}).register(mux)
+	(servicesRoutes{a}).register(mux)
+	(mcpRoutes{a}).register(mux)
 	(dbBridge{a}).registerDBRoutes(mux)
 	(staticRoutes{a}).register(mux)
 }
@@ -57,12 +59,13 @@ func (a *Agent) routes() http.Handler {
 	wrapped := (opsBridge{a}).networkChanges(gzipMiddleware(mux))
 	// Never let slow readers queue unbounded disk work or starve telemetry.
 	historySlots, listSlots := make(chan struct{}, 2), make(chan struct{}, 2)
-	gatewaySlots := make(chan struct{}, 3)
+	gatewaySlots, mcpSlots := make(chan struct{}, 3), make(chan struct{}, 4)
 	return securityMiddleware((authBridge{a}).middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Context().Err() != nil {
 			return
 		}
 		var slots chan struct{}
+		deadline := 60 * time.Second
 		switch r.URL.Path {
 		case "/api/v1/telemetry":
 			a.life.lastUIHit.Store(time.Now().UnixMilli())
@@ -72,6 +75,9 @@ func (a *Agent) routes() http.Handler {
 			slots = historySlots
 		case "/api/v1/files/list":
 			slots = listSlots
+		case "/mcp":
+			slots = mcpSlots
+			deadline = 20 * time.Second
 		}
 		if slots != nil {
 			select {
@@ -83,7 +89,7 @@ func (a *Agent) routes() http.Handler {
 				return
 			}
 			rc := http.NewResponseController(w)
-			_ = rc.SetWriteDeadline(time.Now().Add(60 * time.Second))
+			_ = rc.SetWriteDeadline(time.Now().Add(deadline))
 			defer rc.SetWriteDeadline(time.Time{})
 		}
 		wrapped.ServeHTTP(w, r)

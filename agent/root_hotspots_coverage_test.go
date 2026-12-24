@@ -2531,7 +2531,7 @@ fi
 		"02:00:00:00:00:63": {UplinkNode: "ap-main", Band: "2.4g", SSID: "Lab-2.4G", Hostname: "IoT-Sensor", Online: false},
 	}
 	conns := map[string]int{"192.0.2.60": 5}
-	reach, failed := mergeIPv4Neighbors(byMAC, staticMACs, apSnap, conns, activeSite())
+	reach, failed, ipClaims := mergeIPv4Neighbors(byMAC, staticMACs, apSnap, conns, activeSite())
 	if !reach["02:00:00:00:00:60"] || !failed["02:00:00:00:00:61"] || byMAC["02:00:00:00:00:62"].Online || byMAC["02:00:00:00:00:63"] == nil {
 		t.Fatalf("mergeIPv4Neighbors: reach=%v failed=%v byMAC=%v", reach, failed, byMAC)
 	}
@@ -2544,7 +2544,10 @@ fi
 	a.clients.clientSparklines[store.CanonicalClientKey("02:00:00:00:00:60", "192.0.2.60")] = store.ClientSparkline{Rx: []float64{1.2}, Tx: []float64{0.4}}
 	list, ipNames, ipMacs, macV4 := buildClientsAndIPv4Maps(a, byMAC, best, apSnap, reach)
 	populateRouterLocalIPs(ipNames, "Lab Router")
-	applyIPv6NeighborsAndSwap(a, byMAC, ipNames, ipMacs, macV4)
+	applyIPv6NeighborsAndSwap(a, byMAC, ipNames, ipMacs, macV4, detectIPConflicts(byMAC, ipClaims))
+	if !a.clients.ipConflicts["192.0.2.60"] {
+		t.Fatalf("expected IP conflict detected for 192.0.2.60: %+v", a.clients.ipConflicts)
+	}
 	if len(list) == 0 || a.clients.ipToName["2001:db8::60"] != "MyNAS" {
 		t.Fatalf("buildClients/IPv6 swap: list=%d ip6=%q", len(list), a.clients.ipToName["2001:db8::60"])
 	}

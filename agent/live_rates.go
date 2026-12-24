@@ -148,6 +148,7 @@ func (a *Agent) restoreRates() {
 		return samples
 	}
 	a.rates.wanRates = restore(saved.WAN)
+	a.rates.wanRatePending = len(a.rates.wanRates) > 0
 	// Called before starting the sampler goroutines.
 	summary := a.sub.traffic.LatestSummary()
 	summary.Rates = restore(saved.Mihomo)

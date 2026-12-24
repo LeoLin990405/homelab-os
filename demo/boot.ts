@@ -6,7 +6,8 @@ import { playSpeedTest } from "./speed.ts";
 import { containers } from "./telemetry.ts";
 import { logLine } from "./tools.ts";
 
-const isApi = (url: URL): boolean => url.origin === location.origin && url.pathname.startsWith("/api/");
+const isApi = (url: URL): boolean =>
+  url.origin === location.origin && (url.pathname.startsWith("/api/") || url.pathname === "/mcp");
 
 const realFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {

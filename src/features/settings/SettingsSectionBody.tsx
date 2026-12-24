@@ -26,6 +26,7 @@ import { errorText, getJSON, postJSON } from "../../components/tools/toolsApi";
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { PRODUCT } from "../../lib/version";
 import { LanguageSetting } from "./LanguageSetting";
+import { AiAccessPanel } from "../../components/settings/AiAccessPanel";
 import { fmtKernel, type OtaStatus, type SettingKey } from "./SettingsNavConfig";
 
 interface SettingsSectionBodyProps {
@@ -412,6 +413,8 @@ export function SettingsSectionBody({
   }
 
   if (active === "crontab") return <>{crontabSlot}</>;
+
+  if (active === "ai") return <AiAccessPanel clients={snap.clients} compact={compact} />;
 
   return (
     <div className="flex w-full max-w-[960px] flex-col gap-4 lg:gap-6">

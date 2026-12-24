@@ -49,12 +49,13 @@ func (a *Agent) readClients(connsByIP map[string]int) []ClientTelemetry {
 	apSnapshot := snapshotAPClients(a)
 
 	byMAC, hasDhcpLease := readDHCPLeases(staticMACs, apSnapshot, connsByIP)
-	neighReachable, neighFailed := mergeIPv4Neighbors(byMAC, staticMACs, apSnapshot, connsByIP, a.siteConfig())
+	neighReachable, neighFailed, ipClaims := mergeIPv4Neighbors(byMAC, staticMACs, apSnapshot, connsByIP, a.siteConfig())
+	nextIPConflicts := detectIPConflicts(byMAC, ipClaims)
 	bestByIP := selectBestClientsByIP(byMAC, apSnapshot, hasDhcpLease, neighReachable, neighFailed)
 
 	list, nextIPToName, nextIPToMac, nextMacToIPv4 := buildClientsAndIPv4Maps(a, byMAC, bestByIP, apSnapshot, neighReachable)
 	populateRouterLocalIPs(nextIPToName, a.siteConfig().RouterDisplayName())
-	applyIPv6NeighborsAndSwap(a, byMAC, nextIPToName, nextIPToMac, nextMacToIPv4)
+	applyIPv6NeighborsAndSwap(a, byMAC, nextIPToName, nextIPToMac, nextMacToIPv4, nextIPConflicts)
 
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].Online != list[j].Online {
@@ -128,22 +129,59 @@ func readDHCPLeases(
 	return byMAC, hasDhcpLease
 }
 
+func addIPClaim(claims map[string]map[string]struct{}, ip, mac string) {
+	ip = strings.TrimSpace(ip)
+	mac = strings.ToUpper(strings.TrimSpace(mac))
+	if ip == "" || mac == "" {
+		return
+	}
+	set := claims[ip]
+	if set == nil {
+		set = make(map[string]struct{}, 2)
+		claims[ip] = set
+	}
+	set[mac] = struct{}{}
+}
+
 func mergeIPv4Neighbors(
 	byMAC map[string]*ClientTelemetry,
 	staticMACs map[string]string,
 	apSnapshot map[string]apClientInfo,
 	connsByIP map[string]int,
 	site *config.SiteConfig,
-) (map[string]bool, map[string]bool) {
+) (map[string]bool, map[string]bool, map[string]map[string]struct{}) {
+	out, err := cmdOutputTimeout(3*time.Second, "ip", "-4", "neigh", "show", "dev", "br-lan")
+	if err != nil {
+		claims := make(map[string]map[string]struct{}, len(byMAC))
+		for mac, c := range byMAC {
+			if c != nil {
+				addIPClaim(claims, c.IP, mac)
+			}
+		}
+		return make(map[string]bool), make(map[string]bool), claims
+	}
+	return mergeIPv4NeighborLines(string(out), byMAC, staticMACs, apSnapshot, connsByIP, site)
+}
+
+func mergeIPv4NeighborLines(
+	out string,
+	byMAC map[string]*ClientTelemetry,
+	staticMACs map[string]string,
+	apSnapshot map[string]apClientInfo,
+	connsByIP map[string]int,
+	site *config.SiteConfig,
+) (map[string]bool, map[string]bool, map[string]map[string]struct{}) {
 	neighReachable := make(map[string]bool)
 	neighFailed := make(map[string]bool)
 	neighFailedIP := make(map[string]bool)
-	out, err := cmdOutputTimeout(3*time.Second, "ip", "-4", "neigh", "show", "dev", "br-lan")
-	if err != nil {
-		return neighReachable, neighFailed
+	ipClaims := make(map[string]map[string]struct{}, len(byMAC))
+	for mac, c := range byMAC {
+		if c != nil {
+			addIPClaim(ipClaims, c.IP, mac)
+		}
 	}
 	leaseless := make(map[string]leaselessNeighbor)
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 2 {
 			continue
@@ -174,6 +212,9 @@ func mergeIPv4Neighbors(
 		}
 		if mac == "" {
 			continue
+		}
+		if isLANClientIP(ip, site) {
+			addIPClaim(ipClaims, ip, mac)
 		}
 		activeReach := state == "REACHABLE" || state == "DELAY" || state == "PROBE"
 		if activeReach {
@@ -211,8 +252,9 @@ func mergeIPv4Neighbors(
 			UplinkNode: "router",
 			Conns:      n.conns,
 		}
+		addIPClaim(ipClaims, n.ip, mac)
 	}
-	return neighReachable, neighFailed
+	return neighReachable, neighFailed, ipClaims
 }
 
 // leaselessNeighbor is a device in the neighbor table without a DHCP lease.
@@ -245,6 +287,31 @@ func (n leaselessNeighbor) betterThan(o leaselessNeighbor) bool {
 		return n.conns > o.conns // a former address only has leftovers
 	}
 	return ipToUint32(n.ip) < ipToUint32(o.ip)
+}
+
+// detectIPConflicts records every IPv4 address claimed by more than one distinct MAC
+// across DHCP leases and IPv4 neighbor observations before selectBestClientsByIP deduplicates for display.
+func detectIPConflicts(byMAC map[string]*ClientTelemetry, extraClaims ...map[string]map[string]struct{}) map[string]bool {
+	claims := make(map[string]map[string]struct{}, len(byMAC))
+	for mac, c := range byMAC {
+		if c != nil {
+			addIPClaim(claims, c.IP, mac)
+		}
+	}
+	for _, group := range extraClaims {
+		for ip, macs := range group {
+			for mac := range macs {
+				addIPClaim(claims, ip, mac)
+			}
+		}
+	}
+	conflicts := make(map[string]bool)
+	for ip, macs := range claims {
+		if len(macs) > 1 {
+			conflicts[ip] = true
+		}
+	}
+	return conflicts
 }
 
 // selectBestClientsByIP deduplicates by IP, prioritizing live reachability & AP association above static reservation.
@@ -380,6 +447,7 @@ func applyIPv6NeighborsAndSwap(
 	a *Agent,
 	byMAC map[string]*ClientTelemetry,
 	nextIPToName, nextIPToMac, nextMacToIPv4 map[string]string,
+	nextIPConflicts map[string]bool,
 ) {
 	n6Out, err := cmdOutputTimeout(3*time.Second, "ip", "-6", "neigh", "show", "dev", "br-lan")
 	a.clients.mu.Lock()
@@ -425,6 +493,7 @@ func applyIPv6NeighborsAndSwap(
 	a.clients.ipToName = nextIPToName
 	a.clients.ipToMac = nextIPToMac
 	a.clients.macToIPv4 = nextMacToIPv4
+	a.clients.ipConflicts = nextIPConflicts
 }
 
 func ipToUint32(s string) uint32 {
