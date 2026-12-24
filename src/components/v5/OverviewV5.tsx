@@ -12,9 +12,11 @@ import { classifyWifiRssi, isWeakWifiRssi, wifiSignalColorVar } from "../../lib/
 import { fmtGb, rateSpanLabel } from "./UniFiPrimitives";
 import { OverviewDesktop } from "../../features/overview/OverviewDesktop";
 import { OverviewMobile } from "../../features/overview/OverviewMobile";
+import { FleetDashboardView } from "../../features/overview/FleetNodesCard";
 
 interface OverviewV5Props {
   snap?: NetworkSnapshot;
+  tab?: string;
   onOpenClients: () => void;
   onOpenClientDetail: (id: string) => void;
   onOpenTopology: () => void;
@@ -238,6 +240,9 @@ export function OverviewV5(props: OverviewV5Props) {
     ...props, snap, pings, activeTiles, upPorts, runningDocker, chartSeries, total24hGb, proxySharePct,
     signalDots, nvmeDrive, sataDrive, usLatency, weakWifiCount: bandWeakCount, clientVolume, volumeText,
   };
+  if (props.tab === "fleet") {
+    return <FleetDashboardView nodes={snap.fleetNodes} compact={compact} />;
+  }
   if (compact) return <OverviewMobile {...shared} onlineCount={onlineClients.length} />;
   return (
     <OverviewDesktop

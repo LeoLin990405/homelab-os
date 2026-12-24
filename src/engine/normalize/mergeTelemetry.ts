@@ -613,11 +613,32 @@ export function mergeLiveTelemetry(
   const nextFleetNodesRaw: FleetNode[] = [];
   for (const fn of rawFleet) {
     if (!fn || typeof fn !== "object" || typeof fn.id !== "string" || !fn.id.trim()) continue;
+    const vols = Array.isArray(fn.volumes)
+      ? fn.volumes
+          .filter(
+            (v) =>
+              v &&
+              typeof v === "object" &&
+              typeof v.mount === "string" &&
+              typeof v.totalGb === "number" &&
+              v.totalGb > 0,
+          )
+          .map((v) => ({
+            mount: v.mount,
+            usedGb: typeof v.usedGb === "number" ? v.usedGb : 0,
+            totalGb: v.totalGb,
+            usedPct: typeof v.usedPct === "number" ? v.usedPct : 0,
+          }))
+      : undefined;
+    const tags = Array.isArray(fn.tags)
+      ? fn.tags.filter((t): t is string => typeof t === "string" && Boolean(t.trim()))
+      : undefined;
     nextFleetNodesRaw.push({
       id: fn.id.trim(),
       name: typeof fn.name === "string" && fn.name.trim() ? fn.name.trim() : fn.id.trim(),
       role: typeof fn.role === "string" && fn.role.trim() ? fn.role.trim() : undefined,
       group: typeof fn.group === "string" && fn.group.trim() ? fn.group.trim() : undefined,
+      tags: tags && tags.length > 0 ? tags : undefined,
       host: typeof fn.host === "string" ? fn.host.trim() : "",
       mac: typeof fn.mac === "string" && fn.mac.trim() ? fn.mac.trim() : undefined,
       webUrl: typeof fn.webUrl === "string" && /^https?:\/\//i.test(fn.webUrl) ? fn.webUrl : undefined,
@@ -628,7 +649,10 @@ export function mergeLiveTelemetry(
       memTotalGb: finiteNum(fn.memTotalGb),
       diskUsedGb: finiteNum(fn.diskUsedGb),
       diskTotalGb: finiteNum(fn.diskTotalGb),
+      volumes: vols && vols.length > 0 ? vols : undefined,
       tempC: finiteNum(fn.tempC),
+      maxTempC: finiteNum(fn.maxTempC),
+      failedUnits: typeof fn.failedUnits === "number" && fn.failedUnits > 0 ? fn.failedUnits : undefined,
       uptimeSec: finiteNum(fn.uptimeSec),
       checkedAt: finiteNum(fn.checkedAt),
     });

@@ -81,7 +81,10 @@ const DriveV5 = lazy(() => loadDrive().then((m) => ({ default: m.DriveV5 })));
 const SettingsV5 = lazy(() => loadSettings().then((m) => ({ default: m.SettingsV5 })));
 
 const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
-  overview: [{ id: "dashboard", label: tr("网络概览") }],
+  overview: [
+    { id: "dashboard", label: tr("网络概览") },
+    { id: "fleet", label: tr("全网集群") },
+  ],
   topology: [
     { id: "flow", label: tr("拓扑图") },
     { id: "floorplan", label: tr("户型图") },
@@ -167,6 +170,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
     case "overview":
       return (
         <OverviewV5
+          tab={route.tab}
           onOpenClients={() => onSelectModule("clients")}
           onOpenClientDetail={onOpenClient}
           onOpenTopology={() => onSelectModule("topology", "flow")}

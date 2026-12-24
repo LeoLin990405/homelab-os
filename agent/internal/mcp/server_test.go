@@ -62,8 +62,18 @@ func (f *fakeBackend) FleetStatus(_ context.Context, _ FleetStatusRequest) Fleet
 	return FleetStatusResult{
 		Total:  1,
 		Online: 1,
+		Alerts: []FleetAlert{},
 		Nodes:  []FleetNodeSummary{{ID: "nas", Name: "NAS", Host: "192.0.2.20", Online: true, LatencyMs: &ms}},
 	}
+}
+func (f *fakeBackend) FleetNode(_ context.Context, req FleetNodeRequest, _ registry.Actor) (FleetNodeDetailResult, error) {
+	return FleetNodeDetailResult{
+		Node:     FleetNodeSummary{ID: req.ID, Name: "NAS", Host: "192.0.2.20", Online: true},
+		Services: []registry.ResolvedService{},
+	}, nil
+}
+func (f *fakeBackend) FleetAlerts(context.Context) FleetAlertsResult {
+	return FleetAlertsResult{TotalNodes: 1, OnlineNodes: 1, Alerts: []FleetAlert{}}
 }
 func (f *fakeBackend) ProxyStatus(context.Context) ProxyStatusResult {
 	return ProxyStatusResult{Online: true, Version: "sing-box 1.12", Mode: "rule", Groups: []ProxyGroupSummary{{Name: "auto", Type: "URLTest", Now: "HK-1"}}}
@@ -501,11 +511,17 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	opsTok := &auth.TokenInfo{ID: "tok_o", Name: "OpsAgent", Scopes: []string{auth.ScopeRead, auth.ScopeOps}}
 	hdrs := map[string]string{"MCP-Protocol-Version": "2025-11-25"}
 
-	// Read-only token can call homelab_fleet_status, homelab_proxy_status, homelab_gateway_services.
-	for _, name := range []string{"homelab_fleet_status", "homelab_proxy_status", "homelab_gateway_services"} {
-		rec := callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, name))
+	// Read-only token can call homelab_fleet_status, homelab_fleet_node, homelab_fleet_alerts, homelab_proxy_status, homelab_gateway_services.
+	for _, tc := range []struct{ name, args string }{
+		{"homelab_fleet_status", "{}"},
+		{"homelab_fleet_node", `{"id":"nas"}`},
+		{"homelab_fleet_alerts", "{}"},
+		{"homelab_proxy_status", "{}"},
+		{"homelab_gateway_services", "{}"},
+	} {
+		rec := callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
-			t.Fatalf("read token calling %s failed: %d %s", name, rec.Code, rec.Body.String())
+			t.Fatalf("read token calling %s failed: %d %s", tc.name, rec.Code, rec.Body.String())
 		}
 	}
 

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +19,109 @@ import (
 	"homelab-agent/internal/registry"
 )
 
+const (
+	fleetAlertDiskWarnPct = 85.0
+	fleetAlertDiskCritPct = 92.0
+	fleetAlertTempWarnC   = 70.0
+	fleetAlertTempCritC   = 80.0
+)
+
+func computeNodeAlerts(fn FleetNodeTelemetry) []mcp.FleetAlert {
+	var alerts []mcp.FleetAlert
+	if !fn.Online {
+		alerts = append(alerts, mcp.FleetAlert{
+			NodeID:   fn.ID,
+			NodeName: fn.Name,
+			Kind:     "offline",
+			Severity: "critical",
+			Detail:   fmt.Sprintf("%s unreachable", fn.Host),
+		})
+		return alerts
+	}
+	for _, v := range fn.Volumes {
+		if v.UsedPct >= fleetAlertDiskCritPct {
+			alerts = append(alerts, mcp.FleetAlert{
+				NodeID:   fn.ID,
+				NodeName: fn.Name,
+				Kind:     "disk_high",
+				Severity: "critical",
+				Detail:   fmt.Sprintf("%s %.1f%% (%.1f/%.1f GB)", v.Mount, v.UsedPct, v.UsedGB, v.TotalGB),
+			})
+		} else if v.UsedPct >= fleetAlertDiskWarnPct {
+			alerts = append(alerts, mcp.FleetAlert{
+				NodeID:   fn.ID,
+				NodeName: fn.Name,
+				Kind:     "disk_high",
+				Severity: "warn",
+				Detail:   fmt.Sprintf("%s %.1f%% (%.1f/%.1f GB)", v.Mount, v.UsedPct, v.UsedGB, v.TotalGB),
+			})
+		}
+	}
+	hot := fn.MaxTempC
+	if hot == nil {
+		hot = fn.TempC
+	}
+	if hot != nil && *hot >= fleetAlertTempWarnC {
+		sev := "warn"
+		if *hot >= fleetAlertTempCritC {
+			sev = "critical"
+		}
+		alerts = append(alerts, mcp.FleetAlert{
+			NodeID:   fn.ID,
+			NodeName: fn.Name,
+			Kind:     "temp_high",
+			Severity: sev,
+			Detail:   fmt.Sprintf("sensor hotspot %.1fC", *hot),
+		})
+	}
+	if fn.FailedUnits > 0 {
+		alerts = append(alerts, mcp.FleetAlert{
+			NodeID:   fn.ID,
+			NodeName: fn.Name,
+			Kind:     "failed_units",
+			Severity: "warn",
+			Detail:   fmt.Sprintf("%d failed systemd unit(s)", fn.FailedUnits),
+		})
+	}
+	return alerts
+}
+
+func toFleetNodeSummary(fn FleetNodeTelemetry) mcp.FleetNodeSummary {
+	var vols []mcp.FleetVolumeSummary
+	for _, v := range fn.Volumes {
+		vols = append(vols, mcp.FleetVolumeSummary{
+			Mount:   v.Mount,
+			UsedGB:  v.UsedGB,
+			TotalGB: v.TotalGB,
+			UsedPct: v.UsedPct,
+		})
+	}
+	return mcp.FleetNodeSummary{
+		ID:          fn.ID,
+		Name:        fn.Name,
+		Role:        fn.Role,
+		Group:       fn.Group,
+		Tags:        append([]string(nil), fn.Tags...),
+		Host:        fn.Host,
+		MAC:         fn.MAC,
+		WebURL:      fn.WebURL,
+		Online:      fn.Online,
+		LatencyMs:   fn.LatencyMs,
+		Load1:       fn.Load1,
+		MemUsedGB:   fn.MemUsedGB,
+		MemTotalGB:  fn.MemTotalGB,
+		DiskUsedGB:  fn.DiskUsedGB,
+		DiskTotalGB: fn.DiskTotalGB,
+		Volumes:     vols,
+		TempC:       fn.TempC,
+		MaxTempC:    fn.MaxTempC,
+		FailedUnits: fn.FailedUnits,
+		UptimeSec:   fn.UptimeSec,
+		CheckedAt:   fn.CheckedAt,
+		Alerts:      computeNodeAlerts(fn),
+	}
+}
+
 func (h servicesRoutes) handleAIFleet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
@@ -26,7 +130,9 @@ func (h servicesRoutes) handleAIFleet(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	res := aiBackend(h).FleetStatus(r.Context(), mcp.FleetStatusRequest{
 		Group:      strings.TrimSpace(q.Get("group")),
+		Tag:        strings.TrimSpace(q.Get("tag")),
 		OnlineOnly: q.Get("onlineOnly") == "1" || strings.EqualFold(q.Get("onlineOnly"), "true"),
+		AlertsOnly: q.Get("alertsOnly") == "1" || strings.EqualFold(q.Get("alertsOnly"), "true"),
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, res)
@@ -39,42 +145,104 @@ func (b aiBackend) FleetStatus(_ context.Context, req mcp.FleetStatusRequest) mc
 	a.cache.mu.RUnlock()
 
 	wantGroup := strings.TrimSpace(req.Group)
+	wantTag := strings.ToLower(strings.TrimSpace(req.Tag))
 	nodes := make([]mcp.FleetNodeSummary, 0, len(fleet))
+	allAlerts := make([]mcp.FleetAlert, 0)
 	online := 0
 	for _, fn := range fleet {
 		if wantGroup != "" && !strings.EqualFold(fn.Group, wantGroup) {
 			continue
 		}
+		if wantTag != "" && !slices.ContainsFunc(fn.Tags, func(t string) bool { return strings.EqualFold(t, wantTag) }) {
+			continue
+		}
 		if req.OnlineOnly && !fn.Online {
 			continue
 		}
-		if fn.Online {
+		summary := toFleetNodeSummary(fn)
+		if req.AlertsOnly && len(summary.Alerts) == 0 {
+			continue
+		}
+		if summary.Online {
 			online++
 		}
-		nodes = append(nodes, mcp.FleetNodeSummary{
-			ID:          fn.ID,
-			Name:        fn.Name,
-			Role:        fn.Role,
-			Group:       fn.Group,
-			Host:        fn.Host,
-			MAC:         fn.MAC,
-			WebURL:      fn.WebURL,
-			Online:      fn.Online,
-			LatencyMs:   fn.LatencyMs,
-			Load1:       fn.Load1,
-			MemUsedGB:   fn.MemUsedGB,
-			MemTotalGB:  fn.MemTotalGB,
-			DiskUsedGB:  fn.DiskUsedGB,
-			DiskTotalGB: fn.DiskTotalGB,
-			TempC:       fn.TempC,
-			UptimeSec:   fn.UptimeSec,
-			CheckedAt:   fn.CheckedAt,
-		})
+		allAlerts = append(allAlerts, summary.Alerts...)
+		nodes = append(nodes, summary)
 	}
 	return mcp.FleetStatusResult{
-		Total:  len(nodes),
-		Online: online,
-		Nodes:  nodes,
+		Total:      len(nodes),
+		Online:     online,
+		AlertCount: len(allAlerts),
+		Alerts:     allAlerts,
+		Nodes:      nodes,
+	}
+}
+
+func (b aiBackend) FleetNode(ctx context.Context, req mcp.FleetNodeRequest, actor registry.Actor) (mcp.FleetNodeDetailResult, error) {
+	wantID := strings.TrimSpace(req.ID)
+	wantName := strings.TrimSpace(req.Name)
+	if wantID == "" && wantName == "" {
+		return mcp.FleetNodeDetailResult{}, errors.New("id or name is required")
+	}
+	a := b.a
+	a.cache.mu.RLock()
+	fleet := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)
+	a.cache.mu.RUnlock()
+
+	var matched *FleetNodeTelemetry
+	for i := range fleet {
+		fn := &fleet[i]
+		if (wantID != "" && strings.EqualFold(fn.ID, wantID)) || (wantName != "" && strings.EqualFold(fn.Name, wantName)) {
+			matched = fn
+			break
+		}
+	}
+	if matched == nil {
+		return mcp.FleetNodeDetailResult{}, errors.New("fleet node not found")
+	}
+
+	res := mcp.FleetNodeDetailResult{
+		Node:     toFleetNodeSummary(*matched),
+		Services: []registry.ResolvedService{},
+	}
+	if matched.MAC != "" {
+		if dev, err := b.GetDevice(ctx, mcp.DeviceGetRequest{MAC: matched.MAC}, actor); err == nil {
+			res.Device = dev.Device
+			res.Services = dev.Services
+		}
+	} else if ipHost, _, err := net.SplitHostPort(matched.Host); err == nil && ipHost != "" {
+		if dev, err := b.GetDevice(ctx, mcp.DeviceGetRequest{IP: ipHost}, actor); err == nil {
+			res.Device = dev.Device
+			res.Services = dev.Services
+		}
+	} else if net.ParseIP(matched.Host) != nil {
+		if dev, err := b.GetDevice(ctx, mcp.DeviceGetRequest{IP: matched.Host}, actor); err == nil {
+			res.Device = dev.Device
+			res.Services = dev.Services
+		}
+	}
+	return res, nil
+}
+
+func (b aiBackend) FleetAlerts(ctx context.Context) mcp.FleetAlertsResult {
+	st := b.FleetStatus(ctx, mcp.FleetStatusRequest{})
+	alerts := append([]mcp.FleetAlert(nil), st.Alerts...)
+	ov := b.Overview(ctx)
+	if !ov.WANOnline {
+		alerts = append(alerts, mcp.FleetAlert{
+			NodeID: "gateway", NodeName: ov.Host, Kind: "gateway", Severity: "critical", Detail: "WAN offline",
+		})
+	}
+	if !ov.MihomoOnline {
+		alerts = append(alerts, mcp.FleetAlert{
+			NodeID: "gateway", NodeName: ov.Host, Kind: "gateway", Severity: "critical", Detail: "proxy core offline",
+		})
+	}
+	return mcp.FleetAlertsResult{
+		TotalNodes:  st.Total,
+		OnlineNodes: st.Online,
+		AlertCount:  len(alerts),
+		Alerts:      alerts,
 	}
 }
 

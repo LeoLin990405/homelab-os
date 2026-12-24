@@ -148,33 +148,75 @@ type GatewaySummary struct {
 
 type FleetStatusRequest struct {
 	Group      string `json:"group,omitempty"`
+	Tag        string `json:"tag,omitempty"`
 	OnlineOnly bool   `json:"onlineOnly,omitempty"`
+	AlertsOnly bool   `json:"alertsOnly,omitempty"`
+}
+
+type FleetVolumeSummary struct {
+	Mount   string  `json:"mount"`
+	UsedGB  float64 `json:"usedGb"`
+	TotalGB float64 `json:"totalGb"`
+	UsedPct float64 `json:"usedPct"`
+}
+
+type FleetAlert struct {
+	NodeID   string `json:"nodeId"`
+	NodeName string `json:"nodeName"`
+	Kind     string `json:"kind"` // offline | disk_high | temp_high | failed_units | gateway
+	Severity string `json:"severity"` // critical | warn
+	Detail   string `json:"detail"`
 }
 
 type FleetNodeSummary struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Role        string   `json:"role,omitempty"`
-	Group       string   `json:"group,omitempty"`
-	Host        string   `json:"host"`
-	MAC         string   `json:"mac,omitempty"`
-	WebURL      string   `json:"webUrl,omitempty"`
-	Online      bool     `json:"online"`
-	LatencyMs   *float64 `json:"latencyMs,omitempty"`
-	Load1       *float64 `json:"load1,omitempty"`
-	MemUsedGB   *float64 `json:"memUsedGb,omitempty"`
-	MemTotalGB  *float64 `json:"memTotalGb,omitempty"`
-	DiskUsedGB  *float64 `json:"diskUsedGb,omitempty"`
-	DiskTotalGB *float64 `json:"diskTotalGb,omitempty"`
-	TempC       *float64 `json:"tempC,omitempty"`
-	UptimeSec   int64    `json:"uptimeSec,omitempty"`
-	CheckedAt   int64    `json:"checkedAt,omitempty"`
+	ID          string               `json:"id"`
+	Name        string               `json:"name"`
+	Role        string               `json:"role,omitempty"`
+	Group       string               `json:"group,omitempty"`
+	Tags        []string             `json:"tags,omitempty"`
+	Host        string               `json:"host"`
+	MAC         string               `json:"mac,omitempty"`
+	WebURL      string               `json:"webUrl,omitempty"`
+	Online      bool                 `json:"online"`
+	LatencyMs   *float64             `json:"latencyMs,omitempty"`
+	Load1       *float64             `json:"load1,omitempty"`
+	MemUsedGB   *float64             `json:"memUsedGb,omitempty"`
+	MemTotalGB  *float64             `json:"memTotalGb,omitempty"`
+	DiskUsedGB  *float64             `json:"diskUsedGb,omitempty"`
+	DiskTotalGB *float64             `json:"diskTotalGb,omitempty"`
+	Volumes     []FleetVolumeSummary `json:"volumes,omitempty"`
+	TempC       *float64             `json:"tempC,omitempty"`
+	MaxTempC    *float64             `json:"maxTempC,omitempty"`
+	FailedUnits int                  `json:"failedUnits,omitempty"`
+	UptimeSec   int64                `json:"uptimeSec,omitempty"`
+	CheckedAt   int64                `json:"checkedAt,omitempty"`
+	Alerts      []FleetAlert         `json:"alerts,omitempty"`
 }
 
 type FleetStatusResult struct {
-	Total  int                `json:"total"`
-	Online int                `json:"online"`
-	Nodes  []FleetNodeSummary `json:"nodes"`
+	Total      int                `json:"total"`
+	Online     int                `json:"online"`
+	AlertCount int                `json:"alertCount"`
+	Alerts     []FleetAlert       `json:"alerts"`
+	Nodes      []FleetNodeSummary `json:"nodes"`
+}
+
+type FleetNodeRequest struct {
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+type FleetNodeDetailResult struct {
+	Node     FleetNodeSummary           `json:"node"`
+	Device   *DeviceSummary             `json:"device,omitempty"`
+	Services []registry.ResolvedService `json:"services"`
+}
+
+type FleetAlertsResult struct {
+	TotalNodes  int          `json:"totalNodes"`
+	OnlineNodes int          `json:"onlineNodes"`
+	AlertCount  int          `json:"alertCount"`
+	Alerts      []FleetAlert `json:"alerts"`
 }
 
 type ProxyGroupSummary struct {
@@ -255,6 +297,8 @@ type Backend interface {
 	ListServices(ctx context.Context, filter registry.ListFilter, actor registry.Actor) ([]registry.ResolvedService, error)
 	UpsertService(ctx context.Context, in registry.UpsertInput, actor registry.Actor) (registry.ResolvedService, string, error)
 	FleetStatus(ctx context.Context, req FleetStatusRequest) FleetStatusResult
+	FleetNode(ctx context.Context, req FleetNodeRequest, actor registry.Actor) (FleetNodeDetailResult, error)
+	FleetAlerts(ctx context.Context) FleetAlertsResult
 	ProxyStatus(ctx context.Context) ProxyStatusResult
 	GatewayServices(ctx context.Context) GatewayServicesResult
 	SelectProxy(ctx context.Context, group, node string, actor registry.Actor) (ProxySelectResult, error)

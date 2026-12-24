@@ -27,11 +27,24 @@ func TestProbeFleetNodesHTTPAndTCP(t *testing.T) {
 		fmt.Fprintf(w, "node_memory_MemAvailable_bytes %d\n", 12*1024*1024*1024)
 		fmt.Fprintf(w, "node_filesystem_size_bytes{device=\"/dev/nvme0n1p2\",fstype=\"ext4\",mountpoint=\"/\"} %d\n", 200*1024*1024*1024)
 		fmt.Fprintf(w, "node_filesystem_avail_bytes{device=\"/dev/nvme0n1p2\",fstype=\"ext4\",mountpoint=\"/\"} %d\n", 150*1024*1024*1024)
-		fmt.Fprintf(w, "node_hwmon_temp_celsius{chip=\"nvme_nvme0\",sensor=\"temp1\"} 32.5\n")
+		fmt.Fprintf(w, "node_filesystem_size_bytes{device=\"/dev/md127\",fstype=\"ext4\",mountpoint=\"/vol1\"} %d\n", 1000*1024*1024*1024)
+		fmt.Fprintf(w, "node_filesystem_avail_bytes{device=\"/dev/md127\",fstype=\"ext4\",mountpoint=\"/vol1\"} %d\n", 100*1024*1024*1024)
+		fmt.Fprintf(w, "node_hwmon_temp_celsius{chip=\"nvme_nvme0\",sensor=\"temp3\"} 76.85\n")
 		fmt.Fprintf(w, "node_hwmon_temp_celsius{chip=\"platform_coretemp_0\",sensor=\"temp1\"} 48.5\n")
+		fmt.Fprintf(w, "node_systemd_unit_state{name=\"demo.service\",state=\"failed\",type=\"simple\"} 1\n")
+		fmt.Fprintf(w, "node_systemd_unit_state{name=\"ok.service\",state=\"failed\",type=\"simple\"} 0\n")
 		fmt.Fprintf(w, "node_boot_time_seconds %d\n", boot)
 	}))
 	defer metricsSrv.Close()
+
+	darwinSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "node_load1 1.25\n")
+		fmt.Fprintf(w, "node_memory_total_bytes %d\n", 16*1024*1024*1024)
+		fmt.Fprintf(w, "node_memory_active_bytes %d\n", 6*1024*1024*1024)
+		fmt.Fprintf(w, "node_memory_wired_bytes %d\n", 2*1024*1024*1024)
+		fmt.Fprintf(w, "node_memory_compressed_bytes %d\n", 1*1024*1024*1024)
+	}))
+	defer darwinSrv.Close()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -62,14 +75,15 @@ func TestProbeFleetNodesHTTPAndTCP(t *testing.T) {
 	_ = closedLn.Close()
 
 	nodes := []config.FleetNodeConfig{
-		{ID: "nas", Name: "NAS", Role: "Storage", Group: "Storage", Host: "127.0.0.1", URL: srv.URL, MetricsURL: metricsSrv.URL, WebURL: srv.URL, MAC: "02:00:00:00:01:99"},
+		{ID: "nas", Name: "NAS", Role: "Storage", Group: "Storage", Host: "127.0.0.1", URL: srv.URL, MetricsURL: metricsSrv.URL, WebURL: srv.URL, MAC: "02:00:00:00:01:99", Volumes: []string{"/", "/vol1"}, Tags: []string{"nas"}},
+		{ID: "mac", Name: "Mac", Role: "Desktop", Group: "Desktop", Host: "127.0.0.1", MetricsURL: darwinSrv.URL},
 		{ID: "srv", Name: "Server", Role: "Compute", Group: "Compute", Host: tcpHost, Port: tcpPort, WebURL: "javascript:alert(1)"},
 		{ID: "down", Name: "Offline", Host: "127.0.0.1", Port: closedPort},
 	}
 
 	got := probeFleetNodes(context.Background(), nodes)
-	if len(got) != 3 {
-		t.Fatalf("expected 3 results, got %d", len(got))
+	if len(got) != 4 {
+		t.Fatalf("expected 4 results, got %d", len(got))
 	}
 	if !got[0].Online || got[0].LatencyMs == nil || got[0].WebURL != srv.URL || got[0].MAC != "02:00:00:00:01:99" {
 		t.Fatalf("expected HTTP auth-protected node online with safe webUrl: %+v", got[0])
@@ -77,16 +91,19 @@ func TestProbeFleetNodesHTTPAndTCP(t *testing.T) {
 	if got[0].Load1 == nil || *got[0].Load1 != 0.42 || got[0].MemTotalGB == nil || *got[0].MemTotalGB != 16 || got[0].MemUsedGB == nil || *got[0].MemUsedGB != 4 {
 		t.Fatalf("unexpected prometheus memory/load metrics: %+v", got[0])
 	}
-	if got[0].DiskTotalGB == nil || *got[0].DiskTotalGB != 200 || got[0].DiskUsedGB == nil || *got[0].DiskUsedGB != 50 {
-		t.Fatalf("unexpected prometheus disk metrics: %+v", got[0])
+	if len(got[0].Volumes) != 2 || got[0].Volumes[1].Mount != "/vol1" || got[0].Volumes[1].UsedPct != 90 {
+		t.Fatalf("unexpected multi-volume metrics: %+v", got[0].Volumes)
 	}
-	if got[0].TempC == nil || *got[0].TempC != 48.5 || got[0].UptimeSec < 3590 {
-		t.Fatalf("expected coretemp preference (48.5C) and uptime >= 3590s, got: %+v", got[0])
+	if got[0].TempC == nil || *got[0].TempC != 48.5 || got[0].MaxTempC == nil || *got[0].MaxTempC != 76.9 || got[0].FailedUnits != 1 || got[0].UptimeSec < 3590 {
+		t.Fatalf("expected coretemp=48.5, maxTemp=76.9, failedUnits=1, got: %+v", got[0])
 	}
-	if !got[1].Online || got[1].LatencyMs == nil || got[1].WebURL != "" {
-		t.Fatalf("expected TCP node online and unsafe webUrl stripped: %+v", got[1])
+	if !got[1].Online || got[1].MemTotalGB == nil || *got[1].MemTotalGB != 16 || got[1].MemUsedGB == nil || *got[1].MemUsedGB != 9 {
+		t.Fatalf("expected Darwin metrics-only node online with 9/16G RAM, got: %+v", got[1])
 	}
-	if got[2].Online || got[2].LatencyMs != nil {
-		t.Fatalf("expected closed port node offline: %+v", got[2])
+	if !got[2].Online || got[2].LatencyMs == nil || got[2].WebURL != "" {
+		t.Fatalf("expected TCP node online and unsafe webUrl stripped: %+v", got[2])
+	}
+	if got[3].Online || got[3].LatencyMs != nil {
+		t.Fatalf("expected closed port node offline: %+v", got[3])
 	}
 }

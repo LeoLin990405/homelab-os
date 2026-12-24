@@ -64,16 +64,18 @@ type HostServiceDef struct {
 
 // FleetNodeConfig describes an external Homelab node probed periodically for the overview fleet card.
 type FleetNodeConfig struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Role       string `json:"role,omitempty"`
-	Group      string `json:"group,omitempty"`
-	Host       string `json:"host"`
-	Port       int    `json:"port,omitempty"`
-	URL        string `json:"url,omitempty"`
-	MetricsURL string `json:"metricsUrl,omitempty"`
-	WebURL     string `json:"webUrl,omitempty"`
-	MAC        string `json:"mac,omitempty"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Role       string   `json:"role,omitempty"`
+	Group      string   `json:"group,omitempty"`
+	Host       string   `json:"host"`
+	Port       int      `json:"port,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	MetricsURL string   `json:"metricsUrl,omitempty"`
+	WebURL     string   `json:"webUrl,omitempty"`
+	MAC        string   `json:"mac,omitempty"`
+	Volumes    []string `json:"volumes,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
 }
 
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.

@@ -423,11 +423,19 @@ export interface ActiveAppsSummary {
   apps: Array<{ id: string; label: string; color: string; conns: number; bytes?: number }>;
 }
 
+export interface FleetVolume {
+  mount: string;
+  usedGb: number;
+  totalGb: number;
+  usedPct: number;
+}
+
 export interface FleetNode {
   id: string;
   name: string;
   role?: string;
   group?: string;
+  tags?: string[];
   host: string;
   mac?: string;
   webUrl?: string;
@@ -438,7 +446,10 @@ export interface FleetNode {
   memTotalGb?: number;
   diskUsedGb?: number;
   diskTotalGb?: number;
+  volumes?: FleetVolume[];
   tempC?: number;
+  maxTempC?: number;
+  failedUnits?: number;
   uptimeSec?: number;
   checkedAt?: number;
 }

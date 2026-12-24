@@ -122,15 +122,42 @@ var allTools = []struct {
 		scope: auth.ScopeRead,
 		def: toolDef{
 			Name:        "homelab_fleet_status",
-			Description: "Return live reachability, latency, role, and Prometheus hardware metrics (load, memory, disk, temperature, uptime) for all configured Homelab fleet nodes.",
+			Description: "Return live reachability, latency, role, tags, multi-volume storage arrays, Prometheus hardware metrics (load, memory, disk, CPU/hotspot temp, failed systemd units, uptime), and active alerts across all Homelab routers, NAS, VPS, K3s, and desktop nodes.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"group":      map[string]any{"type": "string", "maxLength": 64},
+					"tag":        map[string]any{"type": "string", "maxLength": 32},
 					"onlineOnly": map[string]any{"type": "boolean"},
+					"alertsOnly": map[string]any{"type": "boolean"},
 				},
 				"additionalProperties": false,
 			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_fleet_node",
+			Description: "Return deep status for one Homelab/NAS/VPS/K3s/desktop node by id or name, combining live metrics, all monitored storage volumes, active alerts, matched LAN device details, and registered services.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id":   map[string]any{"type": "string", "maxLength": 64},
+					"name": map[string]any{"type": "string", "maxLength": 64},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_fleet_alerts",
+			Description: "Return a consolidated health triage across all routers, NAS arrays, VPS nodes, K3s nodes, and desktops: offline nodes, disks >=85%, thermal hotspots >=70C, failed systemd units, and gateway WAN/proxy issues.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
@@ -456,33 +483,46 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status":
-		if !tok.HasScope(auth.ScopeRead) {
-			return toolTextResult(req.ID, map[string]any{"error": "insufficient scope: read required"}, true, modern)
-		}
-		var in FleetStatusRequest
-		if err := json.Unmarshal(args, &in); err != nil {
-			return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-		}
-		return toolTextResult(req.ID, s.Backend.FleetStatus(ctx, in), false, modern)
-
-	case "homelab_proxy_status":
-		if !tok.HasScope(auth.ScopeRead) {
-			return toolTextResult(req.ID, map[string]any{"error": "insufficient scope: read required"}, true, modern)
-		}
-		return toolTextResult(req.ID, s.Backend.ProxyStatus(ctx), false, modern)
-
-	case "homelab_gateway_services":
-		if !tok.HasScope(auth.ScopeRead) {
-			return toolTextResult(req.ID, map[string]any{"error": "insufficient scope: read required"}, true, modern)
-		}
-		return toolTextResult(req.ID, s.Backend.GatewayServices(ctx), false, modern)
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services":
+		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	case "homelab_proxy_select", "homelab_wake_device":
 		return s.handleOpsToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
+	}
+}
+
+func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMessage, name string, args json.RawMessage, tok *auth.TokenInfo, actor registry.Actor, modern bool) rpcResponse {
+	if !tok.HasScope(auth.ScopeRead) {
+		return toolTextResult(reqID, map[string]any{"error": "insufficient scope: read required"}, true, modern)
+	}
+	switch name {
+	case "homelab_fleet_status":
+		var in FleetStatusRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		return toolTextResult(reqID, s.Backend.FleetStatus(ctx, in), false, modern)
+	case "homelab_fleet_node":
+		var in FleetNodeRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.FleetNode(ctx, in, actor)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
+	case "homelab_fleet_alerts":
+		return toolTextResult(reqID, s.Backend.FleetAlerts(ctx), false, modern)
+	case "homelab_proxy_status":
+		return toolTextResult(reqID, s.Backend.ProxyStatus(ctx), false, modern)
+	case "homelab_gateway_services":
+		return toolTextResult(reqID, s.Backend.GatewayServices(ctx), false, modern)
+	default:
+		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
 }
 

@@ -15,12 +15,13 @@ import (
 	"time"
 
 	"homelab-agent/internal/config"
+	"homelab-agent/internal/model"
 )
 
 const (
-	fleetProbeTimeout    = 2 * time.Second
+	fleetProbeTimeout    = 5 * time.Second
 	fleetProbeInterval   = 30 * time.Second
-	fleetMaxConcurrency  = 6
+	fleetMaxConcurrency  = 10
 	fleetDefaultTCPPort  = 22
 	fleetHTTPClientLimit = 64
 	fleetMetricsMaxBytes = 512 << 10
@@ -69,37 +70,39 @@ func parsePrometheusFloat(line string) (float64, bool) {
 	return v, true
 }
 
-func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, out *FleetNodeTelemetry) {
-	metricsURL := sanitizeHTTPURL(rawURL)
-	if metricsURL == "" {
-		return
+func extractMountpointLabel(line string) string {
+	const key = `mountpoint="`
+	i := strings.Index(line, key)
+	if i < 0 {
+		return ""
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, fleetProbeTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, metricsURL, nil)
-	if err != nil {
-		return
+	rest := line[i+len(key):]
+	end := strings.IndexByte(rest, '"')
+	if end < 0 {
+		return ""
 	}
-	resp, err := fleetHTTPClient.Do(req)
-	if err != nil {
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return
-	}
+	return rest[:end]
+}
 
-	var (
-		hasLoad1            bool
-		load1               float64
-		memTotal, memAvail  float64
-		diskSize, diskAvail float64
-		bootTime            float64
-		tempPrio            int // 3=coretemp, 2=thermal_zone0, 1=other hwmon
-		tempVal             float64
-	)
+type scrapedNodeMetrics struct {
+	hasLoad1                                    bool
+	load1                                       float64
+	memTotal, memAvail                          float64
+	darwinTotal, darwinAct, darwinWir, darwinCp float64
+	bootTime                                    float64
+	tempPrio                                    int
+	tempVal, maxTemp                            float64
+	failedUnits                                 int
+	volSize                                     map[string]float64
+	volAvail                                    map[string]float64
+}
 
-	sc := bufio.NewScanner(io.LimitReader(resp.Body, fleetMetricsMaxBytes))
+func parsePrometheusBody(r io.Reader, wantMounts map[string]bool) scrapedNodeMetrics {
+	m := scrapedNodeMetrics{
+		volSize:  make(map[string]float64, len(wantMounts)),
+		volAvail: make(map[string]float64, len(wantMounts)),
+	}
+	sc := bufio.NewScanner(io.LimitReader(r, fleetMetricsMaxBytes))
 	sc.Buffer(make([]byte, 0, 16*1024), 64*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -109,32 +112,57 @@ func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, out *FleetNod
 		switch {
 		case strings.HasPrefix(line, "node_load1 "):
 			if v, ok := parsePrometheusFloat(line); ok && v >= 0 {
-				load1, hasLoad1 = v, true
+				m.load1, m.hasLoad1 = v, true
 			}
 		case strings.HasPrefix(line, "node_memory_MemTotal_bytes "):
 			if v, ok := parsePrometheusFloat(line); ok && v > 0 {
-				memTotal = v
+				m.memTotal = v
 			}
 		case strings.HasPrefix(line, "node_memory_MemAvailable_bytes "):
 			if v, ok := parsePrometheusFloat(line); ok && v >= 0 {
-				memAvail = v
+				m.memAvail = v
+			}
+		case strings.HasPrefix(line, "node_memory_total_bytes "):
+			if v, ok := parsePrometheusFloat(line); ok && v > 0 {
+				m.darwinTotal = v
+			}
+		case strings.HasPrefix(line, "node_memory_active_bytes "):
+			if v, ok := parsePrometheusFloat(line); ok && v >= 0 {
+				m.darwinAct = v
+			}
+		case strings.HasPrefix(line, "node_memory_wired_bytes "):
+			if v, ok := parsePrometheusFloat(line); ok && v >= 0 {
+				m.darwinWir = v
+			}
+		case strings.HasPrefix(line, "node_memory_compressed_bytes "):
+			if v, ok := parsePrometheusFloat(line); ok && v >= 0 {
+				m.darwinCp = v
 			}
 		case strings.HasPrefix(line, "node_boot_time_seconds "):
 			if v, ok := parsePrometheusFloat(line); ok && v > 0 {
-				bootTime = v
+				m.bootTime = v
 			}
-		case strings.HasPrefix(line, "node_filesystem_size_bytes{") && strings.Contains(line, `mountpoint="/"`):
-			if v, ok := parsePrometheusFloat(line); ok && v > diskSize {
-				diskSize = v
+		case strings.HasPrefix(line, "node_filesystem_size_bytes{"):
+			mp := extractMountpointLabel(line)
+			if wantMounts[mp] {
+				if v, ok := parsePrometheusFloat(line); ok && v > m.volSize[mp] {
+					m.volSize[mp] = v
+				}
 			}
-		case strings.HasPrefix(line, "node_filesystem_avail_bytes{") && strings.Contains(line, `mountpoint="/"`):
-			if v, ok := parsePrometheusFloat(line); ok && v > diskAvail {
-				diskAvail = v
+		case strings.HasPrefix(line, "node_filesystem_avail_bytes{"):
+			mp := extractMountpointLabel(line)
+			if wantMounts[mp] {
+				if v, ok := parsePrometheusFloat(line); ok && v > m.volAvail[mp] {
+					m.volAvail[mp] = v
+				}
 			}
 		case strings.HasPrefix(line, "node_hwmon_temp_celsius{"):
 			v, ok := parsePrometheusFloat(line)
 			if !ok || v <= 0 || v >= 120 {
 				continue
+			}
+			if v > m.maxTemp {
+				m.maxTemp = v
 			}
 			prio := 1
 			if strings.Contains(line, "coretemp") {
@@ -142,42 +170,127 @@ func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, out *FleetNod
 			} else if strings.Contains(line, "thermal_zone0") {
 				prio = 2
 			}
-			if prio > tempPrio {
-				tempPrio = prio
-				tempVal = v
+			if prio > m.tempPrio {
+				m.tempPrio = prio
+				m.tempVal = v
+			}
+		case strings.HasPrefix(line, "node_systemd_unit_state{") && strings.Contains(line, `state="failed"`):
+			if v, ok := parsePrometheusFloat(line); ok && v >= 1 {
+				m.failedUnits++
 			}
 		}
 	}
+	return m
+}
 
-	if hasLoad1 {
-		v := round2(load1)
+func applyScrapedMetrics(m scrapedNodeMetrics, mountOrder []string, out *FleetNodeTelemetry) {
+	if m.hasLoad1 {
+		v := round2(m.load1)
 		out.Load1 = &v
 	}
-	if memTotal > 0 {
-		tot := round1(memTotal / (1024 * 1024 * 1024))
+	if m.memTotal > 0 {
+		tot := round1(m.memTotal / (1024 * 1024 * 1024))
 		out.MemTotalGB = &tot
-		if memAvail > 0 && memAvail <= memTotal {
-			used := round1((memTotal - memAvail) / (1024 * 1024 * 1024))
+		if m.memAvail > 0 && m.memAvail <= m.memTotal {
+			used := round1((m.memTotal - m.memAvail) / (1024 * 1024 * 1024))
+			out.MemUsedGB = &used
+		}
+	} else if m.darwinTotal > 0 {
+		tot := round1(m.darwinTotal / (1024 * 1024 * 1024))
+		out.MemTotalGB = &tot
+		usedBytes := m.darwinAct + m.darwinWir + m.darwinCp
+		if usedBytes > 0 && usedBytes <= m.darwinTotal {
+			used := round1(usedBytes / (1024 * 1024 * 1024))
 			out.MemUsedGB = &used
 		}
 	}
-	if diskSize > 0 {
-		tot := round1(diskSize / (1024 * 1024 * 1024))
+	if sz := m.volSize["/"]; sz > 0 {
+		tot := round1(sz / (1024 * 1024 * 1024))
 		out.DiskTotalGB = &tot
-		if diskAvail >= 0 && diskAvail <= diskSize {
-			used := round1((diskSize - diskAvail) / (1024 * 1024 * 1024))
+		if av := m.volAvail["/"]; av >= 0 && av <= sz {
+			used := round1((sz - av) / (1024 * 1024 * 1024))
 			out.DiskUsedGB = &used
 		}
 	}
-	if tempPrio > 0 {
-		t := round1(tempVal)
+	var vols []model.FleetVolumeTelemetry
+	for _, mp := range mountOrder {
+		sz := m.volSize[mp]
+		if sz <= 0 {
+			continue
+		}
+		av := m.volAvail[mp]
+		if av < 0 || av > sz {
+			av = 0
+		}
+		used := sz - av
+		vols = append(vols, model.FleetVolumeTelemetry{
+			Mount:   mp,
+			UsedGB:  round1(used / (1024 * 1024 * 1024)),
+			TotalGB: round1(sz / (1024 * 1024 * 1024)),
+			UsedPct: round1(used * 100.0 / sz),
+		})
+	}
+	if len(vols) > 0 {
+		out.Volumes = vols
+	}
+	if m.tempPrio > 0 {
+		t := round1(m.tempVal)
 		out.TempC = &t
 	}
-	if bootTime > 0 {
-		if up := int64(time.Now().Unix()) - int64(bootTime); up > 0 {
+	if m.maxTemp > 0 {
+		mt := round1(m.maxTemp)
+		out.MaxTempC = &mt
+	}
+	out.FailedUnits = m.failedUnits
+	if m.bootTime > 0 {
+		if up := int64(time.Now().Unix()) - int64(m.bootTime); up > 0 {
 			out.UptimeSec = up
 		}
 	}
+}
+
+func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, volumes []string, out *FleetNodeTelemetry) bool {
+	metricsURL := sanitizeHTTPURL(rawURL)
+	if metricsURL == "" {
+		return false
+	}
+	mountOrder := make([]string, 0, len(volumes)+1)
+	wantMounts := make(map[string]bool, len(volumes)+1)
+	for _, v := range volumes {
+		mp := strings.TrimSpace(v)
+		if mp != "" && !wantMounts[mp] {
+			wantMounts[mp] = true
+			mountOrder = append(mountOrder, mp)
+		}
+	}
+	if !wantMounts["/"] {
+		wantMounts["/"] = true
+		mountOrder = append([]string{"/"}, mountOrder...)
+	}
+
+	start := time.Now()
+	reqCtx, cancel := context.WithTimeout(ctx, fleetProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, metricsURL, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := fleetHTTPClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	if !out.Online {
+		ms := math.Round(float64(time.Since(start).Microseconds())/100.0) / 10.0
+		out.Online = true
+		out.LatencyMs = &ms
+	}
+	m := parsePrometheusBody(resp.Body, wantMounts)
+	applyScrapedMetrics(m, mountOrder, out)
+	return true
 }
 
 func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) FleetNodeTelemetry {
@@ -195,6 +308,7 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 		Name:      name,
 		Role:      strings.TrimSpace(node.Role),
 		Group:     strings.TrimSpace(node.Group),
+		Tags:      append([]string(nil), node.Tags...),
 		Host:      host,
 		MAC:       strings.ToUpper(strings.TrimSpace(node.MAC)),
 		WebURL:    sanitizeHTTPURL(node.WebURL),
@@ -202,6 +316,7 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 	}
 
 	probeURL := sanitizeHTTPURL(node.URL)
+	metricsURL := sanitizeHTTPURL(node.MetricsURL)
 	if probeURL != "" {
 		start := time.Now()
 		reqCtx, cancel := context.WithTimeout(ctx, fleetProbeTimeout)
@@ -218,7 +333,18 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 				}
 			}
 		}
-	} else if host != "" {
+		if out.Online && metricsURL != "" {
+			scrapeNodeExporterMetrics(ctx, metricsURL, node.Volumes, &out)
+		}
+		return out
+	}
+
+	if metricsURL != "" {
+		scrapeNodeExporterMetrics(ctx, metricsURL, node.Volumes, &out)
+		return out
+	}
+
+	if host != "" {
 		port := node.Port
 		if port <= 0 || port > 65535 {
 			port = fleetDefaultTCPPort
@@ -232,10 +358,6 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 			out.Online = true
 			out.LatencyMs = &ms
 		}
-	}
-
-	if out.Online && strings.TrimSpace(node.MetricsURL) != "" {
-		scrapeNodeExporterMetrics(ctx, node.MetricsURL, &out)
 	}
 	return out
 }

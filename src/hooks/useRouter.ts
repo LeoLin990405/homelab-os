@@ -55,7 +55,7 @@ const DEFAULT_TABS: Record<V5Module, string> = {
 };
 
 const VALID_TABS: Record<V5Module, readonly string[]> = {
-  overview: ["dashboard"],
+  overview: ["dashboard", "fleet"],
   topology: ["flow", "floorplan"] satisfies readonly TopologySubTab[],
   clients: ["list", "bluetooth"] satisfies readonly ClientsSubTab[],
   hardware: ["ports", "radio"] satisfies readonly HardwareSubTab[],
