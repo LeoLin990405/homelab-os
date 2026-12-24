@@ -2515,7 +2515,6 @@ export const EN: Record<string, string> = {
   "接口令牌配置文件损坏，已锁定写入与机器认证": "API token config is corrupt; writes and machine auth are locked",
   // Homelab fleet & dynamic hardware/WAN labels
   "WAN 在线": "WAN online",
-  "WAN 未连接": "WAN disconnected",
   "WAN 已连接 ({0})": "WAN connected ({0})",
   "全网 Homelab 节点": "Homelab fleet nodes",
   "{0}/{1} 在线": "{0}/{1} online",
