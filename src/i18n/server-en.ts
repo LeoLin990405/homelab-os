@@ -6,6 +6,7 @@ export const SERVER_EN: Record<string, string> = {
   "鉴权配置文件缺失，管理功能已锁定": "Auth config is missing. Management is locked.",
   "有线直连 (ETH)": "Wired (ETH)",
   "Tailscale 外网救援": "Tailscale remote rescue",
+  "sing-box 代理核心": "sing-box proxy core",
   "SQM CAKE 防膨胀": "SQM CAKE anti-bufferbloat",
   "Docker 引擎": "Docker engine",
   "LuCI 管理后台": "LuCI admin",

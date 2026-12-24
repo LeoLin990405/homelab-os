@@ -56,29 +56,37 @@ type RoomMapping struct {
 	Order    int    `json:"order,omitempty"`
 }
 
+// HostServiceDef describes an OpenWrt /etc/init.d/<id> service shown in the host services card.
+type HostServiceDef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
 // Loaded from <DataDir>/site.json; defaults are strictly neutral and fail-closed with zero private values.
 type SiteConfig struct {
-	HostName         string                 `json:"hostName,omitempty"`
-	RouterLabel      string                 `json:"routerLabel,omitempty"`
-	GatewayIP        string                 `json:"gatewayIp,omitempty"`
-	LANSubnet        string                 `json:"lanSubnet,omitempty"`
-	ModemIP          string                 `json:"modemIp,omitempty"`
-	RescuePort       int                    `json:"rescuePort,omitempty"`
-	AllowedHosts     []string               `json:"allowedHosts,omitempty"`
-	SpeedHosts       []string               `json:"speedHosts,omitempty"`
-	PrivateDomains   []string               `json:"privateDomains,omitempty"`
-	ProtectedDomains []string               `json:"protectedDomains,omitempty"`
-	APNodes          []APNode               `json:"apNodes,omitempty"`
-	InfraMACs        []string               `json:"infraMacs,omitempty"`
-	InfraMACMasks    [][2]string            `json:"infraMacMasks,omitempty"`
-	RoomPresence     map[string]RoomMapping `json:"roomPresence,omitempty"`
-	DriveRoots       []DriveRoot            `json:"driveRoots,omitempty"`
-	StorageMounts    StorageMountsConfig    `json:"storageMounts,omitempty"`
-	HARecorderDB     string                 `json:"haRecorderDb,omitempty"`
-	HAStorage        string                 `json:"haStorageDir,omitempty"`
-	ProbeTargets     ProbeTargets           `json:"probeTargets,omitempty"`
-	SpeedNodeLabel   string                 `json:"speedNodeLabel,omitempty"`
+	HostName             string                 `json:"hostName,omitempty"`
+	RouterLabel          string                 `json:"routerLabel,omitempty"`
+	GatewayIP            string                 `json:"gatewayIp,omitempty"`
+	LANSubnet            string                 `json:"lanSubnet,omitempty"`
+	ModemIP              string                 `json:"modemIp,omitempty"`
+	RescuePort           int                    `json:"rescuePort,omitempty"`
+	AllowedHosts         []string               `json:"allowedHosts,omitempty"`
+	SpeedHosts           []string               `json:"speedHosts,omitempty"`
+	PrivateDomains       []string               `json:"privateDomains,omitempty"`
+	ProtectedDomains     []string               `json:"protectedDomains,omitempty"`
+	APNodes              []APNode               `json:"apNodes,omitempty"`
+	InfraMACs            []string               `json:"infraMacs,omitempty"`
+	InfraMACMasks        [][2]string            `json:"infraMacMasks,omitempty"`
+	RoomPresence         map[string]RoomMapping `json:"roomPresence,omitempty"`
+	DriveRoots           []DriveRoot            `json:"driveRoots,omitempty"`
+	StorageMounts        StorageMountsConfig    `json:"storageMounts,omitempty"`
+	HARecorderDB         string                 `json:"haRecorderDb,omitempty"`
+	HAStorage            string                 `json:"haStorageDir,omitempty"`
+	ProbeTargets         ProbeTargets           `json:"probeTargets,omitempty"`
+	SpeedNodeLabel       string                 `json:"speedNodeLabel,omitempty"`
+	HostServices         []HostServiceDef       `json:"hostServices,omitempty"`
+	KernelDirectTracking bool                   `json:"kernelDirectTracking,omitempty"`
 
 	// EscapeInterface is an out-of-band management port that device restrictions never cover.
 	EscapeInterface string                   `json:"escapeInterface,omitempty"`

@@ -159,8 +159,17 @@ type DirectGatewayTracker struct {
 	// Lock-free published conntrack summary (eliminates duplicate readConntrackStats scan!)
 	ConntrackSnap atomic.Pointer[ConntrackSnapshot]
 
+	// When true, track SNATed WAN direct flows (replyDst != origSrc) for all LAN devices
+	// in ipToMac, supporting kernel split-route proxy setups (e.g. sing-box TUN + WAN masq).
+	trackAllSNATDirect atomic.Bool
+
 	onPush func()
 	onPull func()
+}
+
+// SetTrackAllSNATDirect enables or disables SNATed WAN direct-flow tracking for all LAN devices.
+func (t *DirectGatewayTracker) SetTrackAllSNATDirect(enabled bool) {
+	t.trackAllSNATDirect.Store(enabled)
 }
 
 func NewDirectGatewayTracker() *DirectGatewayTracker {

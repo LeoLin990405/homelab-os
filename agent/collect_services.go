@@ -53,18 +53,49 @@ func readTailscaleLive() TailscaleTelemetry {
 	return out
 }
 
+func isSafeServiceID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
+			return false
+		}
+	}
+	return id != "." && id != ".."
+}
+
 func readHostServices() []HostServiceTelemetry {
-	defs := []struct {
+	type svcDef struct {
 		id   string
 		name string
-	}{
-		{"dnsmasq", "Dnsmasq DNS / DHCP"},
-		{"nikki", "Mihomo（Nikki）"},
-		{"tailscale", "Tailscale 外网救援"},
-		{"sqm", "SQM CAKE 防膨胀"},
-		{"dockerd", "Docker 引擎"},
-		{"uhttpd", "LuCI 管理后台"},
-		{"dropbear", "Dropbear SSH"},
+	}
+	var defs []svcDef
+	if site := activeSite(); site != nil && len(site.HostServices) > 0 {
+		for _, s := range site.HostServices {
+			id := strings.TrimSpace(s.ID)
+			if !isSafeServiceID(id) {
+				continue
+			}
+			name := strings.TrimSpace(s.Name)
+			if name == "" {
+				name = id
+			}
+			defs = append(defs, svcDef{id: id, name: name})
+		}
+	} else {
+		defs = []svcDef{
+			{"dnsmasq", "Dnsmasq DNS / DHCP"},
+			{"adguardhome", "AdGuardHome DNS"},
+			{"nikki", "Mihomo（Nikki）"},
+			{"sing-box", "sing-box 代理核心"},
+			{"tailscale", "Tailscale 外网救援"},
+			{"sqm", "SQM CAKE 防膨胀"},
+			{"dockerd", "Docker 引擎"},
+			{"uhttpd", "LuCI 管理后台"},
+			{"dropbear", "Dropbear SSH"},
+		}
 	}
 	var res []HostServiceTelemetry
 	for _, d := range defs {

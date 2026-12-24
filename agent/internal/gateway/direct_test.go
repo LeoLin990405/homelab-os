@@ -370,3 +370,55 @@ func TestParserAllocationsAndUDPActivity(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDirectTrackerKernelSNATSplitRoute(t *testing.T) {
+	dir := t.TempDir()
+	g := NewDirectGatewayTracker()
+	g.NikkiConfigPath = filepath.Join(dir, "missing-nikki")
+	g.DNSLogPath = filepath.Join(dir, "dnsmasq.log")
+	g.ConntrackPath = filepath.Join(dir, "nf_conntrack")
+	writeTestFixture(t, g.DNSLogPath, "")
+
+	const clientIP = "192.0.2.135"
+	const clientMAC = "02:00:00:00:02:35"
+	ipToMac := map[string]string{clientIP: clientMAC}
+	now := time.Now()
+
+	// Three flows from the same non-Nikki-bypassed LAN device:
+	// 1. Domestic direct WAN flow: SNATed onto router WAN IP 203.0.113.61 (replyDst != origSrc) -> MUST count
+	// 2. sing-box TUN proxy flow: masq=0 so replyDst == origSrc (192.0.2.135) -> MUST NOT count
+	// 3. Unreplied WAN probe: [UNREPLIED] -> MUST NOT count
+	ctBase := strings.Join([]string{
+		"ipv4     2 tcp      6 7428 ESTABLISHED src=192.0.2.135 dst=198.51.100.112 sport=50100 dport=443 packets=10 bytes=1000 src=198.51.100.112 dst=203.0.113.61 sport=443 dport=50100 packets=20 bytes=5000 [ASSURED] mark=0 zone=0 use=2",
+		"ipv4     2 tcp      6 7428 ESTABLISHED src=192.0.2.135 dst=198.51.100.200 sport=50101 dport=443 packets=30 bytes=3000 src=198.51.100.200 dst=192.0.2.135 sport=443 dport=50101 packets=40 bytes=9000 [ASSURED] mark=0 zone=0 use=2",
+		"ipv4     2 udp      17 30 src=192.0.2.135 dst=198.51.100.201 sport=50102 dport=443 packets=2 bytes=200 [UNREPLIED] src=198.51.100.201 dst=203.0.113.61 sport=443 dport=50102 packets=0 bytes=0 mark=0 zone=0 use=2",
+	}, "\n") + "\n"
+	writeTestFixture(t, g.ConntrackPath, ctBase)
+
+	// Legacy default (disabled): no Nikki bypassed MACs -> zero direct flows tracked.
+	if got := g.PollDirectFlows(ipToMac, nil, now); len(got) != 0 {
+		t.Fatalf("expected 0 flows when kernel SNAT tracking is disabled, got %#v", got)
+	}
+
+	// Enable kernel split-route SNAT tracking. First poll seeds baseline.
+	g.SetTrackAllSNATDirect(true)
+	if got := g.PollDirectFlows(ipToMac, nil, now.Add(time.Second)); len(got) != 0 {
+		t.Fatalf("expected 0 baseline flows on first enabled poll, got %#v", got)
+	}
+
+	// Advance byte counters on all three flows.
+	ctNext := strings.Join([]string{
+		"ipv4     2 tcp      6 7428 ESTABLISHED src=192.0.2.135 dst=198.51.100.112 sport=50100 dport=443 packets=15 bytes=1800 src=198.51.100.112 dst=203.0.113.61 sport=443 dport=50100 packets=30 bytes=12000 [ASSURED] mark=0 zone=0 use=2",
+		"ipv4     2 tcp      6 7428 ESTABLISHED src=192.0.2.135 dst=198.51.100.200 sport=50101 dport=443 packets=60 bytes=8000 src=198.51.100.200 dst=192.0.2.135 sport=443 dport=50101 packets=80 bytes=25000 [ASSURED] mark=0 zone=0 use=2",
+		"ipv4     2 udp      17 30 src=192.0.2.135 dst=198.51.100.201 sport=50102 dport=443 packets=4 bytes=500 [UNREPLIED] src=198.51.100.201 dst=203.0.113.61 sport=443 dport=50102 packets=0 bytes=0 mark=0 zone=0 use=2",
+	}, "\n") + "\n"
+	writeTestFixture(t, g.ConntrackPath, ctNext)
+
+	got := g.PollDirectFlows(ipToMac, nil, now.Add(3*time.Second))
+	if len(got) != 1 {
+		t.Fatalf("expected exactly 1 SNATed WAN direct flow, got %d: %#v", len(got), got)
+	}
+	if got[0].DestinationIP != "198.51.100.112" || got[0].DeltaDown != 7000 || got[0].DeltaUp != 800 || !got[0].IsActive {
+		t.Fatalf("unexpected direct flow delta: %#v", got[0])
+	}
+}

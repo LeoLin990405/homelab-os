@@ -235,9 +235,17 @@ func (a *Agent) recordWAN(t int64, sys SystemTelemetry) []WANHour {
 // /connections may omit memory entirely. Only report the local process RSS
 // when a single matching process can be identified.
 func mihomoRSS() float64 {
-	out, err := cmdOutputTimeout(time.Second, "pidof", "mihomo")
-	ids := strings.Fields(string(out))
-	if err != nil || len(ids) != 1 {
+	var ids []string
+	for _, proc := range []string{"mihomo", "sing-box"} {
+		out, err := cmdOutputTimeout(time.Second, "pidof", proc)
+		if err == nil {
+			if found := strings.Fields(string(out)); len(found) == 1 {
+				ids = found
+				break
+			}
+		}
+	}
+	if len(ids) != 1 {
 		return 0
 	}
 	pid, err := strconv.Atoi(ids[0])

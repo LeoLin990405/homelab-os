@@ -93,6 +93,7 @@ func (t *DirectGatewayTracker) PollDirectFlows(
 func (t *DirectGatewayTracker) buildBypassedAddrMapsLocked(ipToMac map[string]string) (map[netip.Addr]string, map[netip.Addr]string) {
 	ipAddrToStr := make(map[netip.Addr]string, len(ipToMac))
 	bypassedAddrToMAC := make(map[netip.Addr]string, len(ipToMac))
+	trackAll := t.trackAllSNATDirect.Load()
 	for ipStr, rawMAC := range ipToMac {
 		addr, err := netip.ParseAddr(strings.TrimSpace(ipStr))
 		if err != nil {
@@ -102,7 +103,7 @@ func (t *DirectGatewayTracker) buildBypassedAddrMapsLocked(ipToMac map[string]st
 		ipAddrToStr[addr] = ipStr
 		mac := strings.ToUpper(strings.TrimSpace(rawMAC))
 		if mac != "" {
-			if _, ok := t.BypassedMACs[mac]; ok {
+			if _, ok := t.BypassedMACs[mac]; ok || trackAll {
 				bypassedAddrToMAC[addr] = mac
 			}
 		}
@@ -152,10 +153,18 @@ func (t *DirectGatewayTracker) scanConntrackCandidatesLocked(
 			continue
 		}
 
-		// SLOW PATH (~0.7% of lines): full zero-alloc byte parse ONLY for bypassed LAN devices.
+		// SLOW PATH: full zero-alloc byte parse for tracked LAN devices.
 		ct, ok := parseConntrackFlowBytes(line, origSrc, afterSrc)
 		if !ok || ct.mark == 129 { // Nikki TUN
 			continue
+		}
+		if _, explicitBypass := t.BypassedMACs[mac]; !explicitBypass {
+			// In kernel-split-route mode (e.g. sing-box TUN with masq=0 + WAN eth0 masq=1),
+			// only count replied flows SNATed onto WAN (replyDst != origSrc) so un-NATed
+			// proxy TUN flows and unreplied probes are never double-counted as direct.
+			if ct.unreplied || !ct.replyDst.IsValid() || ct.replyDst == ct.origSrc {
+				continue
+			}
 		}
 		if _, isRouterLAN := t.routerLANAddrs[ct.replySrc]; isRouterLAN {
 			if ct.replySport == 7891 || ct.replySport == 7892 || ct.replySport == 1053 || ct.origDport == 53 {

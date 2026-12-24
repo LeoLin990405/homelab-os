@@ -84,6 +84,9 @@ func (tc *TrafficCollector) pollDeps(a *Agent) traffic.PollDeps {
 	}
 	if tc.direct != nil {
 		d.PollDirectFlows = func(ipToMac map[string]string, tuples map[traffic.DirectFlowKey]struct{}, now time.Time) []traffic.DirectFlowEntry {
+			if a != nil {
+				tc.direct.SetTrackAllSNATDirect(a.siteConfig().KernelDirectTracking)
+			}
 			kt := traffic.MapSet(tuples, func(k traffic.DirectFlowKey) directFlowKey {
 				return directFlowKey{Proto: k.Proto, Zone: k.Zone, Src: k.Src, Sport: k.Sport, Dst: k.Dst, Dport: k.Dport}
 			})
