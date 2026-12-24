@@ -196,14 +196,14 @@ export function EgressLabView({
               type="button"
               disabled={loading}
               onClick={() => loadAudit(true)}
-              className="u5-tactile h-[30px] rounded-[var(--u5-r-xs)] bg-[var(--u5-blue)] px-3.5 text-[length:var(--u5-fs-xs)] font-medium text-white hover:bg-[var(--u5-blue-hover)] disabled:opacity-50"
+              className="u5-btn u5-btn-primary h-[30px] min-w-[104px] text-[length:var(--u5-fs-xs)]"
             >
               {loading ? tr("全项探测中…") : tr("重新全项探测")}
             </button>
             <button
               type="button"
               onClick={onOpenProxy}
-              className="u5-tactile h-[30px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-3 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)] hover:bg-[var(--u5-hover)]"
+              className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
             >
               {tr("切换 sing-box 节点")}
             </button>
@@ -246,10 +246,13 @@ export function EgressLabView({
                     <button
                       type="button"
                       onClick={() => copyIP(lane.ip)}
-                      className="u5-tactile mt-1.5 block truncate u5-mono text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)] hover:text-[var(--u5-blue)]"
+                      className="u5-tactile mt-1.5 inline-flex max-w-full items-center gap-2 text-left u5-mono text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)] hover:text-[var(--u5-blue)]"
                       title={lane.ip ? tr("复制 IP") : undefined}
                     >
-                      {copiedIp && copiedIp === lane.ip ? tr("已复制") : lane.ip || (loading ? tr("探测中…") : tr("未获取"))}
+                      <span className="truncate">{lane.ip || (loading ? tr("探测中…") : tr("未获取"))}</span>
+                      {copiedIp && copiedIp === lane.ip && (
+                        <span className="u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">{tr("已复制")}</span>
+                      )}
                     </button>
                   </div>
                   <PurityRing score={lane.purityScore} grade={lane.grade} />
@@ -310,7 +313,7 @@ export function EgressLabView({
                       <div className="u5-meter-track">
                         <div
                           className={`u5-meter-fill ${t.riskFlag ? "bg-[var(--u5-warn)]" : t.reachable ? "bg-[var(--u5-blue)]" : "bg-[var(--u5-bad)]"}`}
-                          style={{ width: `${barPct}%` }}
+                          style={{ transform: `scaleX(${barPct / 100})` }}
                         />
                       </div>
                     </div>

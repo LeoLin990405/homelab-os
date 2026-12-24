@@ -94,7 +94,7 @@ export function AuthGate({ onUnlocked }: AuthGateProps) {
             aria-label={tr("访问密码")}
             autoComplete="current-password"
             enterKeyHint="go"
-            className={`h-12 w-full rounded-full border bg-[var(--u5-surface)] px-5 text-center text-[length:var(--u5-fs-lg)] tracking-[0.14em] text-[var(--u5-ink)] shadow-[0_2px_10px_rgba(15,23,42,0.04)] !outline-none focus:!outline-none focus-visible:!outline-none transition-all placeholder:text-[length:var(--u5-fs-md)] placeholder:tracking-normal placeholder:text-[var(--u5-ink-3)] ${
+            className={`h-12 w-full rounded-full border bg-[var(--u5-surface)] px-5 text-center text-[length:var(--u5-fs-lg)] tracking-[0.14em] text-[var(--u5-ink)] shadow-[0_2px_10px_rgba(15,23,42,0.04)] !outline-none focus:!outline-none focus-visible:!outline-none transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-[length:var(--u5-fs-md)] placeholder:tracking-normal placeholder:text-[var(--u5-ink-3)] ${
               error
                 ? "border-[var(--u5-bad)]/80 focus:border-[var(--u5-bad)] focus:ring-4 focus:ring-[var(--u5-bad)]/12"
                 : "border-[var(--u5-border)] focus:border-[var(--u5-blue)] focus:ring-4 focus:ring-[var(--u5-blue)]/12"

@@ -296,7 +296,7 @@
 .bk-lead[data-plugged="false"] {
   transform: rotateY(var(--facing)) translateZ(calc(var(--socket) + 42px));
   visibility: hidden;
-  transition: transform .2s ease-in, visibility 0s .2s;
+  transition: transform .2s cubic-bezier(0.23, 1, 0.32, 1), visibility 0s .2s;
   pointer-events: none;
 }
 .bk-lead > b,

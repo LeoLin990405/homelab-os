@@ -52,17 +52,17 @@ export function K3sStorageWorkloadsSection({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6 border-t border-[var(--u5-hairline)] pt-5">
       {(velero || volumes.length > 0) && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           {velero && (
-            <section className="u5-m-card flex flex-col gap-2.5 p-4 lg:col-span-5">
+            <section className="flex flex-col gap-2.5 lg:col-span-5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                   {tr("Velero 集群备份")}
                 </span>
                 <span
-                  className={`u5-mono text-[length:var(--u5-fs-xs)] ${
+                  className={`u5-mono whitespace-nowrap text-[length:var(--u5-fs-xs)] ${
                     velero.healthyBsls === velero.totalBsls && velero.totalBsls > 0
                       ? "text-[var(--u5-ok)]"
                       : "text-[var(--u5-warn)]"
@@ -71,16 +71,16 @@ export function K3sStorageWorkloadsSection({
                   BSL {velero.healthyBsls}/{velero.totalBsls}
                 </span>
               </div>
-              <div className="flex flex-col divide-y divide-[var(--u5-hairline)]">
+              <div className="flex flex-col divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
                 {(velero.bsls ?? []).map((b) => {
                   const ok = b.phase.toLowerCase() === "available";
                   return (
-                    <div key={b.name} className="flex flex-col gap-1 py-2 text-[length:var(--u5-fs-xs)]">
+                    <div key={b.name} className="flex flex-col gap-1 py-2.5 text-[length:var(--u5-fs-xs)]">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="u5-mono font-medium text-[var(--u5-ink)]">
+                        <span className="truncate u5-mono font-medium text-[var(--u5-ink)]">
                           {b.name}{b.bucket ? ` (${b.bucket})` : ""}
                         </span>
-                        <span className={`u5-mono ${ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
+                        <span className={`u5-mono shrink-0 whitespace-nowrap ${ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
                           {b.phase}
                         </span>
                       </div>
@@ -89,9 +89,9 @@ export function K3sStorageWorkloadsSection({
                   );
                 })}
                 {(velero.recentBackups ?? []).slice(0, 4).map((bk) => (
-                  <div key={bk.name} className="flex items-center justify-between gap-2 py-1.5 u5-mono text-[length:var(--u5-fs-xs)]">
+                  <div key={bk.name} className="flex items-center justify-between gap-2 py-2 u5-mono text-[length:var(--u5-fs-xs)]">
                     <span className="truncate text-[var(--u5-ink-2)]">{bk.name}</span>
-                    <span className={bk.phase === "Completed" ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}>
+                    <span className={`shrink-0 whitespace-nowrap ${bk.phase === "Completed" ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
                       {bk.phase}
                     </span>
                   </div>
@@ -101,17 +101,17 @@ export function K3sStorageWorkloadsSection({
           )}
 
           {volumes.length > 0 && (
-            <section className={`u5-m-card flex flex-col gap-2.5 p-4 ${velero ? "lg:col-span-7" : "lg:col-span-12"}`}>
+            <section className={`flex flex-col gap-2.5 ${velero ? "lg:col-span-7 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-7" : "lg:col-span-12"}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                   {tr("Longhorn 分布式存储卷")} ({volumes.length})
                 </span>
-                <div className="flex items-center gap-3 u5-mono text-[length:var(--u5-fs-xs)]">
+                <div className="flex shrink-0 items-center gap-3 u5-mono whitespace-nowrap text-[length:var(--u5-fs-xs)]">
                   <span className="text-[var(--u5-ok)]">{tr("已挂载")} {attachedCount}</span>
                   {degradedCount > 0 && <span className="text-[var(--u5-warn)]">{tr("降级")} {degradedCount}</span>}
                 </div>
               </div>
-              <div className="max-h-[220px] divide-y divide-[var(--u5-hairline)] overflow-y-auto">
+              <div className="max-h-[240px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)]">
                 {volumes.slice(0, 24).map((v) => {
                   const robTone =
                     v.robustness === "healthy"
@@ -120,7 +120,7 @@ export function K3sStorageWorkloadsSection({
                         ? "text-[var(--u5-bad)]"
                         : "text-[var(--u5-ink-3)]";
                   return (
-                    <div key={v.name} className="flex items-center justify-between gap-2 py-1.5 text-[length:var(--u5-fs-xs)]">
+                    <div key={v.name} className="flex items-center justify-between gap-2 py-2 text-[length:var(--u5-fs-xs)]">
                       <div className="min-w-0">
                         <div className="truncate u5-mono text-[var(--u5-ink)]">
                           {v.namespace && v.pvc ? `${v.namespace}/${v.pvc}` : v.name}
@@ -129,7 +129,7 @@ export function K3sStorageWorkloadsSection({
                           {v.node || "-"} · {v.actualGb ?? 0}/{v.sizeGb ?? 0} GB
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2 u5-mono">
+                      <div className="flex shrink-0 items-center gap-2.5 u5-mono whitespace-nowrap">
                         <span className="text-[var(--u5-ink-2)]">{v.state}</span>
                         <span className={robTone}>{v.robustness}</span>
                       </div>
@@ -143,7 +143,7 @@ export function K3sStorageWorkloadsSection({
       )}
 
       {workloads.length > 0 && (
-        <section className="u5-m-card flex flex-col gap-2.5 p-4">
+        <section className="flex flex-col gap-2.5 border-t border-[var(--u5-hairline)] pt-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
               {tr("工作负载控制 (Deployment / StatefulSet)")} ({workloads.length})
@@ -152,12 +152,12 @@ export function K3sStorageWorkloadsSection({
               {tr("系统命名空间受白名单保护")}
             </span>
           </div>
-          <div className="grid max-h-[260px] grid-cols-1 gap-2 overflow-y-auto md:grid-cols-2">
+          <div className="grid max-h-[280px] grid-cols-1 gap-x-8 divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)] md:grid-cols-2">
             {workloads.slice(0, 30).map((w) => {
               const key = `${w.kind}:${w.namespace}/${w.name}`;
               const healthy = w.ready >= w.desired;
               return (
-                <div key={key} className="flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] px-3 py-2 text-[length:var(--u5-fs-xs)]">
+                <div key={key} className="flex items-center justify-between gap-3 py-2 text-[length:var(--u5-fs-xs)]">
                   <div className="min-w-0">
                     <div className="truncate u5-mono font-medium text-[var(--u5-ink)]">
                       {w.namespace}/{w.name}
@@ -167,13 +167,13 @@ export function K3sStorageWorkloadsSection({
                     </div>
                   </div>
                   {w.protected ? (
-                    <span className="u5-badge shrink-0 bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">{tr("受保护")}</span>
+                    <span className="u5-badge min-w-[68px] shrink-0 justify-center bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">{tr("受保护")}</span>
                   ) : (
                     <button
                       type="button"
                       disabled={busyKey !== null}
                       onClick={() => void triggerRestart(w.kind, w.namespace, w.name)}
-                      className={`u5-badge shrink-0 disabled:opacity-40 ${
+                      className={`u5-tactile u5-badge min-w-[68px] shrink-0 justify-center disabled:opacity-40 ${
                         armedKey === key
                           ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
                           : "bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"

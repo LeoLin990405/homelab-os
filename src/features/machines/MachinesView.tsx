@@ -207,7 +207,7 @@ export function MachinesView({ compact }: { compact: boolean }) {
                                   <div className="u5-meter-track">
                                     <div
                                       className={`u5-meter-fill ${memPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
-                                      style={{ width: `${Math.max(3, memPct)}%` }}
+                                      style={{ transform: `scaleX(${Math.max(0.03, memPct / 100)})` }}
                                     />
                                   </div>
                                 </div>
@@ -221,7 +221,7 @@ export function MachinesView({ compact }: { compact: boolean }) {
                                   <div className="u5-meter-track">
                                     <div
                                       className={`u5-meter-fill ${topVol.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]"}`}
-                                      style={{ width: `${Math.max(3, Math.min(100, topVol.usedPct))}%` }}
+                                      style={{ transform: `scaleX(${Math.max(0.03, Math.min(1, topVol.usedPct / 100))})` }}
                                     />
                                   </div>
                                 </div>

@@ -28,7 +28,7 @@ function TempSparkline({ samples }: { samples: FleetHistorySample[] }) {
       : "";
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] p-2.5 text-[length:var(--u5-fs-xs)]">
+    <div className="flex flex-col gap-1.5 py-2.5 sm:py-0 sm:pr-4 text-[length:var(--u5-fs-xs)]">
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-[var(--u5-ink)]">{tr("24h 运行趋势")}</span>
         <span className="u5-mono text-[var(--u5-ink-2)]">
@@ -105,7 +105,7 @@ export function MachineDetailPanel({
   };
 
   return (
-    <section className="u5-m-card flex flex-col gap-3.5 border border-[var(--u5-blue)]/40 p-4">
+    <section className="flex flex-col gap-3.5 border-y border-t-2 border-t-[var(--u5-blue)] border-b-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span
@@ -120,7 +120,7 @@ export function MachineDetailPanel({
           <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{node.name}</span>
           <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{node.host}</span>
         </div>
-        <button type="button" onClick={onClose} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
+        <button type="button" onClick={onClose} className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
           {tr("关闭详情")}
         </button>
       </div>
@@ -138,10 +138,10 @@ export function MachineDetailPanel({
         {(node.uptimeSec ?? 0) > 0 && <span>{fmtUptimeZh(node.uptimeSec)}</span>}
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] py-1 sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:py-3">
         <TempSparkline samples={history} />
         {thermal && (
-          <div className="rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] p-2.5 text-[length:var(--u5-fs-xs)]">
+          <div className="py-2.5 sm:px-4 sm:py-0 text-[length:var(--u5-fs-xs)]">
             <div className="font-medium text-[var(--u5-ink)]">{tr("硬件温控")} · {thermal.driver}</div>
             <div className="mt-1 u5-mono text-[var(--u5-ink-2)]">
               {typeof thermal.cpuMaxC === "number" ? `CPU ${Math.round(thermal.cpuMaxC)}°C ` : ""}
@@ -152,7 +152,7 @@ export function MachineDetailPanel({
           </div>
         )}
         {ops && (
-          <div className="rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] p-2.5 text-[length:var(--u5-fs-xs)]">
+          <div className="py-2.5 sm:pl-4 sm:py-0 text-[length:var(--u5-fs-xs)]">
             <div className="font-medium text-[var(--u5-ink)]">{tr("三层运维态")}</div>
             <div className="mt-1 u5-mono text-[var(--u5-ink-2)]">{ops.detail}</div>
           </div>
@@ -165,7 +165,7 @@ export function MachineDetailPanel({
             type="button"
             disabled={busy}
             onClick={() => void execAction("machine.wake", { mac: node.mac, nodeId: node.id })}
-            className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
           >
             {tr("WoL 远程唤醒")}
           </button>
@@ -174,7 +174,7 @@ export function MachineDetailPanel({
           <button
             type="button"
             onClick={copyCrossDesk}
-            className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+            className="u5-tactile u5-badge min-w-[126px] justify-center bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
           >
             {copiedId ? tr("已复制 CrossDesk ID") : tr("复制 CrossDesk ID")}
           </button>
@@ -185,7 +185,7 @@ export function MachineDetailPanel({
               type="button"
               disabled={busy}
               onClick={() => void execAction("thermal.diagnose", { host: thermal.host })}
-              className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
             >
               {tr("实时温控诊断")}
             </button>
@@ -193,7 +193,7 @@ export function MachineDetailPanel({
               type="button"
               disabled={busy}
               onClick={() => void execAction("thermal.set_policy", { host: thermal.host, thermal: "server_balanced", ttl: 120 })}
-              className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
             >
               {tr("温控: 均衡")}
             </button>
@@ -201,7 +201,7 @@ export function MachineDetailPanel({
               type="button"
               disabled={busy}
               onClick={() => void execAction("thermal.set_policy", { host: thermal.host, thermal: "heavy_compute", ttl: 120 })}
-              className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
             >
               {tr("温控: 重算")}
             </button>
@@ -209,7 +209,7 @@ export function MachineDetailPanel({
               type="button"
               disabled={busy}
               onClick={() => void execAction("thermal.set_policy", { host: thermal.host, thermal: "meeting_quiet", ttl: 120 })}
-              className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
             >
               {tr("温控: 静音")}
             </button>
@@ -220,7 +220,7 @@ export function MachineDetailPanel({
             type="button"
             disabled={busy}
             onClick={() => void execAction("ops.tri_layer_status", { only: ops.host })}
-            className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
           >
             {tr("实时三层体检")}
           </button>
@@ -230,7 +230,7 @@ export function MachineDetailPanel({
             href={node.webUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
           >
             {tr("打开 Web 控制台")}
           </a>

@@ -70,7 +70,7 @@ export function AIControlCenterView() {
           <button
             type="button"
             onClick={reload}
-            className="u5-tactile h-[30px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-3 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)] hover:bg-[var(--u5-hover)]"
+            className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
           >
             {tr("刷新状态")}
           </button>
@@ -89,7 +89,7 @@ export function AIControlCenterView() {
                 onClick={() => void runQuick("knowledge.status")}
                 className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
               >
-                {tr("测试 Spoke · 知识库快照")}
+                {tr("测试知识库快照")}
               </button>
               <button
                 type="button"
@@ -97,7 +97,7 @@ export function AIControlCenterView() {
                 onClick={() => void runQuick("ops.ego_route")}
                 className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
               >
-                {tr("测试 Spoke · 浏览器路由表")}
+                {tr("测试浏览器路由")}
               </button>
               <button
                 type="button"
@@ -105,7 +105,7 @@ export function AIControlCenterView() {
                 onClick={() => void runQuick("compute.k3s_events", { warningsOnly: true })}
                 className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
               >
-                {tr("测试 Spoke · K3s 告警事件")}
+                {tr("测试 K3s 告警")}
               </button>
             </div>
           </div>
@@ -115,9 +115,13 @@ export function AIControlCenterView() {
               {loading ? tr("加载中…") : tr("暂无在线 Spoke，请在控制端启动 homelab-spoke。")}
             </div>
           ) : (
-            <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-3">
+            <div
+              className={`grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] sm:divide-x sm:divide-y-0 ${
+                spokes.length === 1 ? "sm:grid-cols-1" : spokes.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3"
+              }`}
+            >
               {spokes.map((sp, idx) => (
-                <div key={sp.id} className={`flex flex-col gap-2 py-4 ${idx > 0 ? "sm:pl-5" : ""} sm:pr-5`}>
+                <div key={sp.id} className={`flex flex-col gap-2 py-4 ${idx > 0 ? "sm:pl-6" : ""} ${idx < spokes.length - 1 ? "sm:pr-6" : ""}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className={`h-2 w-2 rounded-full ${sp.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />

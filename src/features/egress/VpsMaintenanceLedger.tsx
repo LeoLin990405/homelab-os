@@ -45,14 +45,14 @@ export function VpsMaintenanceLedger({
           </span>
         </div>
         <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
-          <div className="flex items-center justify-between gap-2 py-2.5 text-[length:var(--u5-fs-xs)]">
-            <div>
-              <div className="font-semibold text-[var(--u5-ink)]">{router.model}</div>
-              <div className="u5-mono text-[var(--u5-ink-3)]">
+          <div className="flex items-center justify-between gap-3 py-2.5 text-[length:var(--u5-fs-xs)]">
+            <div className="min-w-0">
+              <div className="truncate font-semibold text-[var(--u5-ink)]">{router.model}</div>
+              <div className="truncate u5-mono text-[var(--u5-ink-3)]">
                 {router.gatewayIp} · {router.publicState}
               </div>
             </div>
-            <span className={`u5-mono font-medium ${wanOnline ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
+            <span className={`u5-mono shrink-0 whitespace-nowrap font-medium ${wanOnline ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
               {wanOnline ? tr("主路由在线") : tr("异常")}
             </span>
           </div>
@@ -117,28 +117,28 @@ export function VpsMaintenanceLedger({
                 return (
                   <tr key={v.id} className="border-b border-[var(--u5-hairline)] hover:bg-[var(--u5-hover)]">
                     <td className="px-2.5 py-2.5">
-                      <div className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{v.name}</div>
-                      <div className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                      <div className="whitespace-nowrap text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{v.name}</div>
+                      <div className="max-w-[240px] truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                         {[v.provider, v.role || v.host].filter(Boolean).join(" · ")}
                       </div>
                     </td>
-                    <td className="u5-mono px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                       {v.online && typeof v.latencyMs === "number" ? `${Math.round(v.latencyMs)}ms` : "-"}
                     </td>
-                    <td className="u5-mono px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                       {typeof v.load1 === "number" ? v.load1.toFixed(2) : "-"}
                     </td>
-                    <td className="u5-mono px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                       {fmtMem(v.memUsedGb, v.memTotalGb)}
                     </td>
-                    <td className="u5-mono px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                       {diskPct > 0 ? (
                         <div className="flex w-[64px] flex-col gap-1">
                           <span>{diskPct}%</span>
                           <div className="u5-meter-track">
                             <div
                               className={`u5-meter-fill ${diskPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
-                              style={{ width: `${diskPct}%` }}
+                              style={{ transform: `scaleX(${diskPct / 100})` }}
                             />
                           </div>
                         </div>
@@ -146,7 +146,7 @@ export function VpsMaintenanceLedger({
                         "-"
                       )}
                     </td>
-                    <td className="u5-mono px-2.5 py-2.5 text-[length:var(--u5-fs-xs)]">
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)]">
                       {v.renewalDate ? (
                         <div className="flex flex-col">
                           <span className={renewTone}>
@@ -162,7 +162,7 @@ export function VpsMaintenanceLedger({
                         <span className="text-[var(--u5-ink-3)]">-</span>
                       )}
                     </td>
-                    <td className="u5-mono px-2.5 py-2.5 text-right text-[length:var(--u5-fs-xs)]">
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-right text-[length:var(--u5-fs-xs)]">
                       {!v.online ? (
                         <span className="text-[var(--u5-bad)]">{tr("离线")}</span>
                       ) : (v.failedUnits ?? 0) > 0 ? (

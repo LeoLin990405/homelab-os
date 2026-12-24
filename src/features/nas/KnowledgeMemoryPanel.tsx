@@ -73,7 +73,7 @@ export function KnowledgeMemoryPanel({
   };
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className="u5-cq-pane flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5">
           <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
@@ -87,7 +87,7 @@ export function KnowledgeMemoryPanel({
           type="button"
           disabled={busy}
           onClick={() => void refreshNow()}
-          className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-40"
+          className="u5-btn u5-btn-secondary h-[28px] min-w-[74px] px-2.5 text-[length:var(--u5-fs-xs)]"
         >
           {busy ? tr("复核中…") : tr("实时复核")}
         </button>
@@ -95,9 +95,9 @@ export function KnowledgeMemoryPanel({
 
       {errMsg && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{errMsg}</div>}
 
-      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] xl:grid-cols-3 xl:divide-x xl:divide-y-0">
+      <div className="u5-knowledge-grid">
         {/* Column 1: memfw Memory Vault */}
-        <div className="flex min-w-0 flex-col justify-between gap-3 py-4 xl:py-5 xl:pr-5">
+        <div className="u5-knowledge-col flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className={`h-2 w-2 shrink-0 rounded-full ${mem?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"}`} />
@@ -148,7 +148,7 @@ export function KnowledgeMemoryPanel({
         </div>
 
         {/* Column 2: QMD Unified Knowledge Base */}
-        <div className="flex min-w-0 flex-col justify-between gap-3 py-4 xl:px-5 xl:py-5">
+        <div className="u5-knowledge-col flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className={`h-2 w-2 shrink-0 rounded-full ${qmd?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
@@ -194,7 +194,7 @@ export function KnowledgeMemoryPanel({
         </div>
 
         {/* Column 3: Vector & Retrieval Engines */}
-        <div className="flex min-w-0 flex-col justify-between gap-3 py-4 xl:py-5 xl:pl-5">
+        <div className="u5-knowledge-col flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
               {tr("向量与检索底座")}

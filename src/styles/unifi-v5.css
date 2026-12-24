@@ -166,11 +166,11 @@
   align-items: center;
   justify-content: center;
   color: var(--u5-ink-3);
-  transition: background-color 140ms var(--u5-ease), color 140ms var(--u5-ease), transform 100ms ease-out;
+  transition: background-color 140ms ease, color 140ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .u5-rail-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 @media (min-width: 1024px) {
@@ -328,11 +328,16 @@
 }
 
 .u5-tactile {
-  transition: background-color 140ms var(--u5-ease), border-color 140ms var(--u5-ease), color 140ms var(--u5-ease), transform 100ms ease-out;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.u5-tactile:active {
-  transform: scale(0.985);
+.u5-tactile:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .u5-meter-track {
@@ -345,8 +350,60 @@
 
 .u5-meter-fill {
   height: 100%;
+  width: 100%;
   border-radius: var(--u5-r-pill);
-  transition: width 320ms var(--u5-ease);
+  transform-origin: left center;
+  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.u5-cq-pane {
+  container-type: inline-size;
+}
+
+.u5-knowledge-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--u5-hairline);
+  border-bottom: 1px solid var(--u5-hairline);
+}
+
+.u5-knowledge-col {
+  min-width: 0;
+  padding: 16px 0;
+}
+
+.u5-knowledge-col + .u5-knowledge-col {
+  border-top: 1px solid var(--u5-hairline);
+}
+
+@container (width >= 740px) {
+  .u5-knowledge-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .u5-knowledge-col {
+    padding: 20px;
+  }
+
+  .u5-knowledge-col:first-child {
+    padding-left: 0;
+  }
+
+  .u5-knowledge-col:last-child {
+    padding-right: 0;
+  }
+
+  .u5-knowledge-col + .u5-knowledge-col {
+    border-top: 0;
+    border-left: 1px solid var(--u5-hairline);
+  }
+}
+
+.u5-skel-line {
+  display: inline-block;
+  height: 10px;
+  border-radius: var(--u5-r-pill);
+  background: var(--u5-subtle);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -354,6 +411,10 @@
   .u5-rail-btn,
   .u5-brand-cell,
   .u5-search-pill,
+  .u5-btn {
+    transition-property: opacity, background-color, border-color, color !important;
+  }
+
   .u5-meter-fill {
     transition: none !important;
   }
@@ -361,7 +422,8 @@
   .u5-tactile:active,
   .u5-rail-btn:active,
   .u5-brand-cell:active,
-  .u5-search-pill:active {
+  .u5-search-pill:active,
+  .u5-btn:active {
     transform: none !important;
   }
 }
@@ -692,7 +754,16 @@
   line-height: 1;
   font-weight: 500;
   white-space: nowrap;
-  transition: all 140ms ease;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.u5-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .u5-btn > svg {
@@ -1374,12 +1445,14 @@ body input[type="range"]::-webkit-slider-thumb {
   cursor: pointer;
 }
 
-.u5-go-ring:hover {
-  animation: none;
-  border-color: color-mix(in srgb, var(--u5-blue) 80%, var(--u5-border));
-  background: color-mix(in srgb, var(--u5-blue) 4%, var(--u5-surface));
-  box-shadow: 0 0 0 11px color-mix(in srgb, var(--u5-blue) 7%, transparent);
-  transform: scale(1.02);
+@media (hover: hover) and (pointer: fine) {
+  .u5-go-ring:hover {
+    animation: none;
+    border-color: color-mix(in srgb, var(--u5-blue) 80%, var(--u5-border));
+    background: color-mix(in srgb, var(--u5-blue) 4%, var(--u5-surface));
+    box-shadow: 0 0 0 11px color-mix(in srgb, var(--u5-blue) 7%, transparent);
+    transform: scale(1.02);
+  }
 }
 
 .u5-go-ring:active {

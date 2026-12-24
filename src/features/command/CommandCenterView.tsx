@@ -304,23 +304,34 @@ export function CommandCenterView({
                 </button>
               </div>
               <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
-                {(egress?.lanes ?? []).map((l) => (
-                  <div key={l.id} className="flex items-center justify-between gap-3 py-2.5 text-[length:var(--u5-fs-xs)]">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${l.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                      <span className="font-medium text-[var(--u5-ink)]">{l.label}</span>
-                      <span className="truncate u5-mono text-[var(--u5-ink-3)]">{l.ip || "-"}</span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-3 u5-mono">
-                      <span className="text-[var(--u5-ink-2)]">{l.ipType || "-"}</span>
-                      {l.grade && (
-                        <span className={`font-semibold ${l.grade === "A" ? "text-[var(--u5-ok)]" : l.grade === "B" ? "text-[var(--u5-blue)]" : "text-[var(--u5-warn)]"}`}>
-                          {l.grade}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                {(egress?.lanes ?? []).length > 0
+                  ? (egress?.lanes ?? []).map((l) => (
+                      <div key={l.id} className="flex h-[38px] items-center justify-between gap-3 text-[length:var(--u5-fs-xs)]">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className={`h-2 w-2 shrink-0 rounded-full ${l.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+                          <span className="shrink-0 whitespace-nowrap font-medium text-[var(--u5-ink)]">{l.label}</span>
+                          <span className="truncate u5-mono text-[var(--u5-ink-3)]">{l.ip || "-"}</span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3 u5-mono whitespace-nowrap">
+                          <span className="text-[var(--u5-ink-2)]">{l.ipType || "-"}</span>
+                          {l.grade && (
+                            <span className={`font-semibold ${l.grade === "A" ? "text-[var(--u5-ok)]" : l.grade === "B" ? "text-[var(--u5-blue)]" : "text-[var(--u5-warn)]"}`}>
+                              {l.grade}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  : [0, 1, 2].map((slot) => (
+                      <div key={slot} className="flex h-[38px] items-center justify-between gap-3" aria-hidden="true">
+                        <div className="flex items-center gap-2.5">
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--u5-subtle)]" />
+                          <span className="u5-skel-line w-[124px]" />
+                          <span className="u5-skel-line w-[84px]" />
+                        </div>
+                        <span className="u5-skel-line w-[56px]" />
+                      </div>
+                    ))}
               </div>
             </div>
 

@@ -628,7 +628,7 @@ function SearchLayer({
                 input.current?.focus();
               }}
               aria-label={tr("清除输入")}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--u5-r-seg-thumb)] bg-[var(--u5-subtle)] text-[var(--u5-ink-3)] transition hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--u5-r-seg-thumb)] bg-[var(--u5-subtle)] text-[var(--u5-ink-3)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
             >
               <IconX size={12} />
             </button>
@@ -637,7 +637,7 @@ function SearchLayer({
             type="button"
             onClick={onClose}
             aria-label={tr("关闭搜索")}
-            className="hidden shrink-0 items-center rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)] transition hover:text-[var(--u5-ink)] sm:inline-flex"
+            className="hidden shrink-0 items-center rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)] sm:inline-flex"
           >
             ESC
           </button>

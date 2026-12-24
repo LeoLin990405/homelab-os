@@ -123,16 +123,16 @@ export function K3sClusterPanel({
       )}
 
       {logPanel && (
-        <section className="u5-m-card flex flex-col gap-2 border border-[var(--u5-blue)]/40 p-4">
+        <section className="flex flex-col gap-2 border-y border-t-2 border-t-[var(--u5-blue)] border-b-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-3.5">
           <div className="flex items-center justify-between gap-2">
             <span className="u5-mono text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
               {tr("实时日志")} · {logPanel.title}
             </span>
-            <button type="button" onClick={() => setLogPanel(null)} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
+            <button type="button" onClick={() => setLogPanel(null)} className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
               {tr("关闭日志")}
             </button>
           </div>
-          <pre className="max-h-[260px] overflow-auto rounded-[6px] bg-[var(--u5-subtle)] p-3 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
+          <pre className="max-h-[260px] overflow-auto rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-3 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
             {logPanel.text}
           </pre>
         </section>
@@ -168,19 +168,19 @@ export function K3sClusterPanel({
           </div>
 
           {(k3s.nodes?.length ?? 0) > 0 && (
-            <section className="flex flex-col gap-2">
+            <section className="flex flex-col gap-2.5">
               <span className="u5-sec-title">{tr("控制面与工作节点")}</span>
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-                {k3s.nodes!.map((n) => (
-                  <div key={n.name} className="u5-m-card flex flex-col gap-1.5 p-3.5">
+              <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] md:grid-cols-3 md:divide-x md:divide-y-0">
+                {k3s.nodes!.map((n, idx) => (
+                  <div key={n.name} className={`flex min-w-0 flex-col gap-1.5 py-3.5 ${idx > 0 ? "md:pl-5" : ""} ${idx < 2 ? "md:pr-5" : ""}`}>
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${n.ready ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                        <span className="truncate text-[length:var(--u5-fs-md)] font-medium text-[var(--u5-ink)]">{n.name}</span>
+                        <span className="truncate text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{n.name}</span>
                       </div>
                       <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{n.version}</span>
                     </div>
-                    <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                    <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                       {n.ip} · {(n.roles ?? []).join(", ")}
                     </span>
                     {n.os && <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{n.os}</span>}
@@ -191,16 +191,16 @@ export function K3sClusterPanel({
           )}
 
           {(k3s.namespaces?.length ?? 0) > 0 && (
-            <section className="flex flex-col gap-2">
+            <section className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="u5-sec-title">{tr("命名空间健康分布")}</span>
                 {selectedNs !== "all" && (
-                  <button type="button" onClick={() => setSelectedNs("all")} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
+                  <button type="button" onClick={() => setSelectedNs("all")} className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
                     {tr("显示全部异常")}
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+              <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-hairline)] sm:grid-cols-4 lg:grid-cols-7">
                 {k3s.namespaces!.map((ns) => {
                   const active = selectedNs === ns.name;
                   return (
@@ -208,14 +208,17 @@ export function K3sClusterPanel({
                       key={ns.name}
                       type="button"
                       onClick={() => setSelectedNs(active ? "all" : ns.name)}
-                      className={`u5-m-card flex flex-col gap-1 p-2.5 text-left transition-colors ${active ? "border-[var(--u5-blue)]" : ""}`}
+                      className={`u5-tactile relative flex flex-col gap-1 px-3 py-2.5 text-left ${
+                        active ? "bg-[var(--u5-selected)]" : "bg-[var(--u5-surface)] hover:bg-[var(--u5-hover)]"
+                      }`}
                     >
-                      <span className={`truncate text-[length:var(--u5-fs-sm)] font-medium ${active ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
+                      {active && <span className="absolute inset-x-0 top-0 h-[2px] bg-[var(--u5-blue)]" />}
+                      <span className={`truncate text-[length:var(--u5-fs-xs)] font-medium ${active ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
                         {ns.name}
                       </span>
                       <div className="flex items-center justify-between gap-1">
                         <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{ns.running}/{ns.total}</span>
-                        {ns.unhealthy > 0 && <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-warn)]">!{ns.unhealthy}</span>}
+                        {ns.unhealthy > 0 && <span className="u5-mono text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-warn)]">!{ns.unhealthy}</span>}
                       </div>
                     </button>
                   );
@@ -225,26 +228,28 @@ export function K3sClusterPanel({
           )}
 
           {unhealthyPods.length > 0 && (
-            <section className="u5-m-card flex flex-col gap-2 p-4">
-              <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-warn)]">
-                {tr("异常 Pod 诊断")} ({unhealthyPods.length})
-              </span>
-              <div className="flex flex-col divide-y divide-[var(--u5-hairline)]">
+            <section className="flex flex-col gap-2 border-t border-[var(--u5-hairline)] pt-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-warn)]">
+                  {tr("异常 Pod 诊断")} ({unhealthyPods.length})
+                </span>
+              </div>
+              <div className="flex flex-col divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
                 {unhealthyPods.slice(0, 20).map((p) => {
                   const lKey = `logs:${p.namespace}/${p.name}`;
                   return (
-                    <div key={`${p.namespace}/${p.name}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <div key={`${p.namespace}/${p.name}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                       <div className="flex min-w-0 flex-col">
-                        <span className="truncate u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink)]">{p.namespace}/{p.name}</span>
-                        <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{p.node || "-"}</span>
+                        <span className="truncate u5-mono text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{p.namespace}/{p.name}</span>
+                        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{p.node || "-"}</span>
                       </div>
-                      <div className="flex items-center gap-2.5">
-                        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{p.reason || p.phase}</span>
+                      <div className="flex shrink-0 items-center gap-3">
+                        <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{p.reason || p.phase}</span>
                         <button
                           type="button"
                           disabled={busyKey !== null}
                           onClick={() => void fetchPodLogs(p.namespace, p.name)}
-                          className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+                          className="u5-tactile u5-badge min-w-[64px] justify-center bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
                         >
                           {busyKey === lKey ? tr("拉取中…") : tr("查看日志")}
                         </button>
@@ -259,19 +264,19 @@ export function K3sClusterPanel({
           <K3sStorageWorkloadsSection k3s={k3s} selectedNs={selectedNs} onMessage={setActionMsg} />
 
           {(k3s.devUrls?.length ?? 0) > 0 && (
-            <section className="flex flex-col gap-2">
+            <section className="flex flex-col gap-2.5 border-t border-[var(--u5-hairline)] pt-5">
               <span className="u5-sec-title">{tr("云栈服务入口")}</span>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-x-6 divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)] sm:grid-cols-2 lg:grid-cols-3">
                 {k3s.devUrls!.map((item) => {
                   const href = safeUrl(item.url);
                   return (
-                    <div key={item.name} className="u5-m-card flex items-center justify-between gap-2 p-3">
+                    <div key={item.name} className="flex items-center justify-between gap-2 py-2.5">
                       <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">{item.name}</span>
+                        <span className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{item.name}</span>
                         <span className="truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{item.url}</span>
                       </div>
                       {href && (
-                        <a href={href} target="_blank" rel="noreferrer" className="shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
+                        <a href={href} target="_blank" rel="noreferrer" className="shrink-0 whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
                           {tr("打开")}
                         </a>
                       )}
@@ -322,7 +327,11 @@ export function K3sClusterPanel({
                               type="button"
                               disabled={busyKey !== null}
                               onClick={() => void triggerNasDocker(nas.profile, c.name, "restart")}
-                              className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+                              className={`u5-tactile u5-badge min-w-[64px] justify-center disabled:opacity-50 ${
+                                armedKey === rKey
+                                  ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                                  : "bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+                              }`}
                             >
                               {armedKey === rKey ? tr("确认重启") : tr("重启")}
                             </button>
@@ -330,7 +339,11 @@ export function K3sClusterPanel({
                               type="button"
                               disabled={busyKey !== null}
                               onClick={() => void triggerNasDocker(nas.profile, c.name, tAct)}
-                              className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+                              className={`u5-tactile u5-badge min-w-[64px] justify-center disabled:opacity-50 ${
+                                armedKey === tKey
+                                  ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                                  : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)]"
+                              }`}
                             >
                               {armedKey === tKey ? tr("确认执行") : isRun ? tr("停止") : tr("启动")}
                             </button>
