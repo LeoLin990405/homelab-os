@@ -313,7 +313,7 @@ func collectOps(ctx context.Context) []model.SpokeOpsHost {
 			CrossDeskOk: strings.HasPrefix(h.CrossDesk, "UP"),
 			Detail:      strings.Trim(strings.Join([]string{h.SSH, h.CrossDesk, h.Ego}, " · "), " ·-"),
 		}
-		if h.Ego != "" && h.Ego != "-" && !strings.EqualFold(h.Ego, "n/a") {
+		if h.Ego != "" && h.Ego != "-" && !strings.HasPrefix(strings.ToUpper(h.Ego), "N/A") {
 			ok := strings.Contains(h.Ego, "RUN") || strings.Contains(h.Ego, "OK") || strings.Contains(h.Ego, "CLI")
 			item.EgoOk = &ok
 			locked := strings.Contains(strings.ToUpper(h.Ego), "LOCK")
