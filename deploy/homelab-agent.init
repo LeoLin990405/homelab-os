@@ -6,17 +6,20 @@ STOP=10
 USE_PROCD=1
 
 start_service() {
+  MIHOMO_URL="http://127.0.0.1:9090"
+  if [ -f /mnt/nvme-docker/apps/hl-home/agent.env ]; then
+    # shellcheck disable=SC1091
+    . /mnt/nvme-docker/apps/hl-home/agent.env
+  fi
   procd_open_instance
   procd_set_param command /usr/local/bin/homelab-agent \
     -listen 127.0.0.1:4180 \
     -static /mnt/nvme-docker/apps/hl-home/dist \
     -data /mnt/nvme-docker/apps/hl-home \
     -docker-sock /var/run/docker.sock \
-    -mihomo-url http://127.0.0.1:9090
-  if [ -f /mnt/nvme-docker/apps/hl-home/agent.env ]; then
-    # shellcheck disable=SC1091
-    . /mnt/nvme-docker/apps/hl-home/agent.env
-    [ -n "$MIHOMO_SECRET" ] && procd_set_param env "MIHOMO_SECRET=$MIHOMO_SECRET" "TZ=CST-8" || procd_set_param env "TZ=CST-8"
+    -mihomo-url "$MIHOMO_URL"
+  if [ -n "${MIHOMO_SECRET:-}" ]; then
+    procd_set_param env "MIHOMO_SECRET=$MIHOMO_SECRET" "TZ=CST-8"
   else
     procd_set_param env "TZ=CST-8"
   fi

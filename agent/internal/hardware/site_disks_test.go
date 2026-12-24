@@ -22,6 +22,7 @@ func TestSmartDevicesFollowSite(t *testing.T) {
 		{siteWithDisks("/dev/nvme0n1p4", "/dev/sda2"), map[string]string{"nvme": "/dev/nvme0", "sata": "/dev/sda"}},
 		{siteWithDisks("/dev/nvme1n1p1", "/dev/sdb1"), map[string]string{"nvme": "/dev/nvme1", "sata": "/dev/sdb"}},
 		{siteWithDisks("/dev/nvme0n1p1", ""), map[string]string{"nvme": "/dev/nvme0"}},
+		{&config.SiteConfig{StorageMounts: config.StorageMountsConfig{OverlayBlock: "/dev/nvme0n1p3"}}, map[string]string{"nvme": "/dev/nvme0"}},
 		{nil, map[string]string{}},
 	} {
 		if got := SmartDevices(c.site); !maps.Equal(got, c.want) {

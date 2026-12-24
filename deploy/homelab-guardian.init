@@ -4,6 +4,7 @@ START=94
 STOP=11
 USE_PROCD=1
 start_service() {
+  echo "+cpu +memory +pids" > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null || true
   procd_open_instance
   procd_set_param command /usr/local/bin/homelab-guard --guardian
   procd_set_param env GOMAXPROCS=1 GOMEMLIMIT=14MiB GOGC=50

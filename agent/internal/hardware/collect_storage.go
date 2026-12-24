@@ -28,12 +28,24 @@ type DiskIORate struct {
 	WriteMBs float64
 }
 
-// TrackedBlockDevices returns the kernel block basenames for primary and secondary storage.
+// primaryOrOverlayBlockBase returns the primary block basename, falling back to
+// overlayBlockDev on pure-gateway hosts where only system overlay lives on NVMe.
+func primaryOrOverlayBlockBase(site *config.SiteConfig) string {
+	if site == nil {
+		return ""
+	}
+	if base := config.BlockBaseName(site.PrimaryBlockDevice()); base != "" {
+		return base
+	}
+	return config.BlockBaseName(site.OverlayBlockDevice())
+}
+
+// TrackedBlockDevices returns the kernel block basenames for primary (or overlay fallback) and secondary storage.
 func TrackedBlockDevices(site *config.SiteConfig) (primary, secondary string) {
 	if site == nil {
 		return "", ""
 	}
-	return config.BlockBaseName(site.PrimaryBlockDevice()), config.BlockBaseName(site.SecondaryBlockDevice())
+	return primaryOrOverlayBlockBase(site), config.BlockBaseName(site.SecondaryBlockDevice())
 }
 
 // ReadBlockDiskStats reads /proc/diskstats (pure kernel RAM, never wakes sleeping HDDs).
@@ -143,10 +155,15 @@ func ReadNVMeTempC(primaryBase string) float64 {
 	if ctrl == "" {
 		return 0
 	}
-	paths, _ := filepath.Glob(filepath.Join("/sys/class/nvme", ctrl, "hwmon*/temp1_input"))
-	for _, p := range paths {
-		if v, err := strconv.ParseFloat(ReadTrim(p), 64); err == nil && v > 0 {
-			return sysx.Round1(v / 1000.0)
+	for _, pattern := range []string{
+		filepath.Join("/sys/class/nvme", ctrl, "hwmon*/temp1_input"),
+		filepath.Join("/sys/block", primaryBase, "device/hwmon*/temp1_input"),
+	} {
+		paths, _ := filepath.Glob(pattern)
+		for _, p := range paths {
+			if v, err := strconv.ParseFloat(ReadTrim(p), 64); err == nil && v > 0 {
+				return sysx.Round1(v / 1000.0)
+			}
 		}
 	}
 	return 0
@@ -200,7 +217,7 @@ func buildDiskTargets(site *config.SiteConfig, nvmeTemp, sataTemp float64, sataS
 	priDev := site.PrimaryBlockDevice()
 	secDev := site.SecondaryBlockDevice()
 	ovlDev := site.OverlayBlockDevice()
-	priBase := config.BlockBaseName(priDev)
+	priBase := primaryOrOverlayBlockBase(site)
 	secBase := config.BlockBaseName(secDev)
 	nvmeModel := readBlockModel(priBase, "NVMe SSD")
 	sataModel := readBlockModel(secBase, "SATA Drive")
@@ -241,7 +258,7 @@ func SampleDiskIO(site *config.SiteConfig, now time.Time, prev map[string]DiskIO
 
 // ReadDisks collects capacity, temperature, and I/O telemetry for configured disks.
 func ReadDisks(site *config.SiteConfig, sataState string, sataLastIO time.Time, rates map[string]DiskIORate, onNVMeTemp func(float64)) []model.DiskTelemetry {
-	priBase := config.BlockBaseName(site.PrimaryBlockDevice())
+	priBase := primaryOrOverlayBlockBase(site)
 	nvmeTemp := ReadNVMeTempC(priBase)
 	if nvmeTemp > 0 && onNVMeTemp != nil {
 		onNVMeTemp(nvmeTemp)

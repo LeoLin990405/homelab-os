@@ -5,7 +5,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.mjs && cd agent && go test ./...",
+    "test": "node --test tests/*.test.mjs && cd agent && go test -p 4 ./...",
     "test:backend": "bash scripts/check-backend.sh",
     "lint": "eslint src demo",
     "dev": "vite --host 0.0.0.0 --port 4180",
