@@ -136,14 +136,26 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 	}
 
 	h.a.cache.mu.Lock()
-	prevSource := ""
-	if h.a.cache.spoke != nil {
-		prevSource = h.a.cache.spoke.Source
+	prev := h.a.cache.spoke
+	firstSync := prev == nil
+	if prev != nil && !prev.WithFreshness(time.Now()).Stale {
+		if len(snap.NAS) == 0 && len(prev.NAS) > 0 {
+			snap.NAS = prev.NAS
+		}
+		if snap.K3s == nil && prev.K3s != nil {
+			snap.K3s = prev.K3s
+		}
+		if len(snap.Thermal) == 0 && len(prev.Thermal) > 0 {
+			snap.Thermal = prev.Thermal
+		}
+		if len(snap.Ops) == 0 && len(prev.Ops) > 0 {
+			snap.Ops = prev.Ops
+		}
 	}
 	h.a.cache.spoke = &snap
 	h.a.cache.mu.Unlock()
 	_ = h.a.saveSpokeCache(&snap)
-	if prevSource != snap.Source {
+	if firstSync {
 		h.a.recordAudit("spoke", "info", "Spoke 遥测接入已同步", map[string]string{
 			"source": snap.Source,
 		})
