@@ -43,7 +43,8 @@ import type { V5Module } from "./v5/UniFiShell";
 /** Where a result leads. App owns navigation; search only names the place. */
 export type SearchTarget =
   | { kind: "page"; module: V5Module; tab?: string }
-  | { kind: "device"; clientId: string };
+  | { kind: "device"; clientId: string }
+  | { kind: "machine"; machineId: string };
 
 export interface SearchItem {
   id: string;
@@ -82,6 +83,7 @@ const page = (
 // Pages and settings, named as they appear in the navigation.
 const PAGES: SearchItem[] = [
   page("dashboard", tr("网络概览"), { module: "overview" }, tr("network dashboard 概览 首页")),
+  page("local", tr("本机状态"), { module: "local" }, tr("local m5 macbook 本机 进程 端口 服务 电池 温控")),
   page("egress", tr("出口与 VPS"), { module: "egress" }, tr("egress coffee ip webrtc vps 住宅 专线 分流 纯净度")),
   page("machines", tr("机器矩阵"), { module: "machines" }, tr("machines fleet 节点 机队 mac linux nas vps wol 唤醒")),
   page("ai", tr("AI 控制面"), { module: "ai" }, tr("ai mcp spoke actionbus 审计 白名单")),
@@ -248,7 +250,7 @@ function buildSearchIndex(
       group: tr("机队节点"),
       online: n.online,
       text: [n.id, n.name, n.role, n.group, n.host, ...(n.tags ?? [])].filter(Boolean).join(" ").toLowerCase(),
-      target: { kind: "page", module: "machines" },
+      target: { kind: "machine", machineId: n.id },
     });
   }
   for (const svc of spoke?.k3s?.devUrls ?? []) {

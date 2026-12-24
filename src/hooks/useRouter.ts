@@ -20,12 +20,14 @@ export interface AppRoute {
   module: V5Module;
   tab: string;
   clientId: string | null;
+  machineId?: string | null;
   /** The device a policy or timeline page is about. */
   policyMac: string;
 }
 
 const VALID_MODULES: readonly V5Module[] = [
   "overview",
+  "local",
   "egress",
   "machines",
   "topology",
@@ -44,6 +46,7 @@ const VALID_MODULES: readonly V5Module[] = [
 
 const DEFAULT_TABS: Record<V5Module, string> = {
   overview: "command",
+  local: "main",
   egress: "main",
   machines: "main",
   topology: "flow",
@@ -62,6 +65,7 @@ const DEFAULT_TABS: Record<V5Module, string> = {
 
 const VALID_TABS: Record<V5Module, readonly string[]> = {
   overview: ["command", "dashboard", "fleet"],
+  local: ["main"],
   egress: ["main"],
   machines: ["main"],
   topology: ["flow", "floorplan"] satisfies readonly TopologySubTab[],
@@ -90,6 +94,7 @@ export function normalizeTab(mod: V5Module, rawTab?: string | null): string {
 export function parseRouteFromUrl(pathname: string, search: string, hash: string): AppRoute | null {
   const params = new URLSearchParams(search);
   const clientId = params.get("client") || null;
+  const machineId = params.get("machine") || null;
   const policyMac = (params.get("mac") || "").toUpperCase();
   const rawTab = params.get("tab") || params.get("mode");
 
@@ -105,7 +110,13 @@ export function parseRouteFromUrl(pathname: string, search: string, hash: string
     if (mod === "clients" && rawTab === "events") {
       return { module: "timeline", tab: DEFAULT_TABS.timeline, clientId: null, policyMac };
     }
-    return { module: mod, tab: normalizeTab(mod, rawTab), clientId: null, policyMac };
+    return {
+      module: mod,
+      tab: normalizeTab(mod, rawTab),
+      clientId: null,
+      ...(mod === "machines" && machineId ? { machineId } : {}),
+      policyMac,
+    };
   }
 
   // Legacy hash shortcuts (#speed, #proxy, #/hardware, #policy, #console, #network)
@@ -132,6 +143,9 @@ export function buildRouteUrl(route: AppRoute): string {
   }
   if (route.module === "clients" && route.clientId) {
     params.set("client", route.clientId);
+  }
+  if (route.module === "machines" && route.machineId) {
+    params.set("machine", route.machineId);
   }
   if ((route.module === "policy" || route.module === "timeline") && route.policyMac) {
     params.set("mac", route.policyMac);
@@ -192,6 +206,7 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
     a.module === b.module &&
     a.tab === b.tab &&
     a.clientId === b.clientId &&
+    (a.machineId ?? null) === (b.machineId ?? null) &&
     a.policyMac === b.policyMac
   );
 }
@@ -228,6 +243,7 @@ export function useRouter() {
           module: stateRoute.module,
           tab: normalizeTab(stateRoute.module, stateRoute.tab),
           clientId: stateRoute.clientId || null,
+          machineId: stateRoute.module === "machines" ? stateRoute.machineId || null : null,
           policyMac: stateRoute.policyMac || "",
         };
         routeRef.current = normalized;
@@ -242,7 +258,9 @@ export function useRouter() {
   // Per-route scroll restoration (resets dock baseline cleanly)
   const routeKey = route.clientId
     ? `client:${route.clientId}`
-    : `${route.module}:${route.tab}`;
+    : route.machineId
+      ? `machine:${route.machineId}`
+      : `${route.module}:${route.tab}`;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -284,6 +302,7 @@ export function useRouter() {
         module: mod,
         tab,
         clientId: next.clientId !== undefined ? next.clientId : mod === "clients" && next.module === undefined ? prev.clientId : null,
+        machineId: next.machineId !== undefined ? next.machineId : mod === "machines" && next.module === undefined ? (prev.machineId ?? null) : null,
         policyMac: next.policyMac !== undefined ? next.policyMac.toUpperCase() : mod === "policy" ? prev.policyMac : "",
       };
       if (routesEqual(prev, target)) return;
@@ -325,7 +344,14 @@ export function useRouter() {
 
   const openClient = useCallback(
     (clientId: string) => {
-      navigate({ module: "clients", tab: "list", clientId });
+      navigate({ module: "clients", tab: "list", clientId, machineId: null });
+    },
+    [navigate],
+  );
+
+  const openMachine = useCallback(
+    (machineId: string | null) => {
+      navigate({ module: "machines", tab: "main", clientId: null, machineId });
     },
     [navigate],
   );
@@ -369,6 +395,7 @@ export function useRouter() {
     selectModule,
     selectTab,
     openClient,
+    openMachine,
     closeClient,
     closeSettingsSection,
     openDevicePolicy,

@@ -430,6 +430,13 @@ export interface FleetVolume {
   usedPct: number;
 }
 
+export interface FleetServiceStatus {
+  name: string;
+  state: string;
+  kind?: string;
+  source?: string;
+}
+
 export interface FleetNode {
   id: string;
   name: string;
@@ -452,6 +459,7 @@ export interface FleetNode {
   diskUsedGb?: number;
   diskTotalGb?: number;
   volumes?: FleetVolume[];
+  services?: FleetServiceStatus[];
   tempC?: number;
   maxTempC?: number;
   failedUnits?: number;
@@ -710,6 +718,58 @@ export interface SpokeKnowledgeSnapshot {
   lancedb?: SpokeLanceDBStatus;
 }
 
+export interface SpokeHostService {
+  name: string;
+  label?: string;
+  state: string;
+  kind?: string;
+  pid?: number;
+  exitCode?: number;
+  port?: number;
+}
+
+export interface SpokeHostPort {
+  port: number;
+  process: string;
+  addr?: string;
+  pid?: number;
+}
+
+export interface SpokeHostProc {
+  pid: number;
+  name: string;
+  cpuPct: number;
+  memPct: number;
+}
+
+export interface SpokeHostDetail {
+  hostId: string;
+  hostname?: string;
+  os?: string;
+  arch?: string;
+  cpuModel?: string;
+  cores?: number;
+  load1?: number;
+  load5?: number;
+  load15?: number;
+  memUsedGb?: number;
+  memTotalGb?: number;
+  memWiredGb?: number;
+  memCompressedGb?: number;
+  diskUsedGb?: number;
+  diskTotalGb?: number;
+  diskPct?: number;
+  batteryPct?: number;
+  charging?: boolean;
+  uptimeSec?: number;
+  localIp?: string;
+  tailscaleIp?: string;
+  updatedAt?: number;
+  services?: SpokeHostService[];
+  ports?: SpokeHostPort[];
+  topProcs?: SpokeHostProc[];
+}
+
 export interface SpokeSnapshot {
   source: string;
   updatedAt: number;
@@ -720,6 +780,7 @@ export interface SpokeSnapshot {
   k3s?: SpokeK3sSnapshot;
   thermal?: SpokeThermalHost[];
   ops?: SpokeOpsHost[];
+  hosts?: SpokeHostDetail[];
   knowledge?: SpokeKnowledgeSnapshot;
 }
 

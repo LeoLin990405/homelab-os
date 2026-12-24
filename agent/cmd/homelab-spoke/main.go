@@ -161,8 +161,9 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 	var thermal []model.SpokeThermalHost
 	var ops []model.SpokeOpsHost
 	var knowledge *model.SpokeKnowledgeSnapshot
+	var localHost *model.SpokeHostDetail
 
-	wg.Add(5)
+	wg.Add(6)
 	go func() {
 		defer recoverTask("collect.nas")
 		defer wg.Done()
@@ -188,7 +189,17 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 		defer wg.Done()
 		knowledge = c.collectKnowledge(ctx)
 	}()
+	go func() {
+		defer recoverTask("collect.host")
+		defer wg.Done()
+		localHost = collectLocalHost(ctx, c.SpokeID)
+	}()
 	wg.Wait()
+
+	var hosts []model.SpokeHostDetail
+	if localHost != nil {
+		hosts = []model.SpokeHostDetail{*localHost}
+	}
 
 	return model.SpokeSnapshot{
 		Source:        c.SpokeID,
@@ -198,6 +209,7 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 		K3s:           k3s,
 		Thermal:       thermal,
 		Ops:           ops,
+		Hosts:         hosts,
 		Knowledge:     knowledge,
 	}
 }

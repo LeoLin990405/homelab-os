@@ -330,6 +330,13 @@ type FleetVolumeTelemetry struct {
 	UsedPct float64 `json:"usedPct"`
 }
 
+type FleetServiceStatus struct {
+	Name   string `json:"name"`
+	State  string `json:"state"` // active | failed | inactive
+	Kind   string `json:"kind,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
 type FleetNodeTelemetry struct {
 	ID          string                 `json:"id"`
 	Name        string                 `json:"name"`
@@ -352,6 +359,7 @@ type FleetNodeTelemetry struct {
 	DiskUsedGB  *float64               `json:"diskUsedGb,omitempty"`
 	DiskTotalGB *float64               `json:"diskTotalGb,omitempty"`
 	Volumes     []FleetVolumeTelemetry `json:"volumes,omitempty"`
+	Services    []FleetServiceStatus   `json:"services,omitempty"`
 	TempC       *float64               `json:"tempC,omitempty"`
 	MaxTempC    *float64               `json:"maxTempC,omitempty"`
 	FailedUnits int                    `json:"failedUnits,omitempty"`

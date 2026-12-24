@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	spokeMaxPayloadBytes = 256 << 10
+	spokeMaxPayloadBytes = 512 << 10
 	spokeDefaultTTLSec   = 180
 	fleetDebounceMisses  = 2
 )
@@ -147,6 +147,7 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 			snap.Thermal = prev.Thermal
 		}
 		snap.Ops = mergeOpsSnapshots(prev.Ops, snap.Ops)
+		snap.Hosts = mergeHostDetails(prev.Hosts, snap.Hosts)
 		snap.Knowledge = mergeKnowledgeSnapshot(prev.Knowledge, snap.Knowledge)
 	}
 	h.a.cache.spoke = &snap
@@ -273,6 +274,40 @@ func mergeOpsSnapshots(prev, cur []model.SpokeOpsHost) []model.SpokeOpsHost {
 			}
 		}
 		out[i] = c
+	}
+	return out
+}
+
+func mergeHostDetails(prev, cur []model.SpokeHostDetail) []model.SpokeHostDetail {
+	if len(cur) == 0 {
+		return prev
+	}
+	if len(prev) == 0 {
+		return cur
+	}
+	byID := make(map[string]model.SpokeHostDetail, len(prev)+len(cur))
+	order := make([]string, 0, len(prev)+len(cur))
+	for _, p := range prev {
+		k := strings.ToLower(p.HostID)
+		if k == "" {
+			continue
+		}
+		byID[k] = p
+		order = append(order, k)
+	}
+	for _, c := range cur {
+		k := strings.ToLower(c.HostID)
+		if k == "" {
+			continue
+		}
+		if _, exists := byID[k]; !exists {
+			order = append(order, k)
+		}
+		byID[k] = c
+	}
+	out := make([]model.SpokeHostDetail, 0, len(order))
+	for _, k := range order {
+		out = append(out, byID[k])
 	}
 	return out
 }

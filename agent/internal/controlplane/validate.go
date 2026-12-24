@@ -344,5 +344,16 @@ func thermalOpsSpecs() []ActionSpec {
 			Name: "knowledge.status", Tier: "L0", Scope: auth.ScopeRead, Capability: "knowledge",
 			Description: "Inspect read-only Knowledge Base (QMD/LanceDB) and memfw memory/conversation/Qdrant counts", TimeoutSec: 20,
 		},
+		{
+			Name: "machine.services", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
+			Description: "Inspect live running services, listening TCP ports, and top processes on an authorized machine", TimeoutSec: 20,
+			validate: func(args map[string]any) error {
+				h := strings.ToLower(strArg(args, "host"))
+				if err := checkHostAllowed(h); err != nil {
+					return err
+				}
+				return nil
+			},
+		},
 	}
 }

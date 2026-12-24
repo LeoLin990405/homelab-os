@@ -40,6 +40,7 @@ import type { ThemePreference } from "./utils/theme";
 
 // Route-level code splitting for every heavy console module
 const loadOverview = () => import("./components/v5/OverviewV5");
+const loadLocalHost = () => import("./features/machines/LocalHostView");
 const loadEgress = () => import("./features/egress/EgressLabView");
 const loadMachines = () => import("./features/machines/MachinesView");
 const loadTopology = () => import("./components/v5/TopologyV5");
@@ -57,6 +58,7 @@ const loadSettings = () => import("./components/v5/SettingsV5");
 
 const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
   overview: loadOverview,
+  local: loadLocalHost,
   egress: loadEgress,
   machines: loadMachines,
   topology: loadTopology,
@@ -74,6 +76,7 @@ const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
 };
 
 const OverviewV5 = lazy(() => loadOverview().then((m) => ({ default: m.OverviewV5 })));
+const LocalHostView = lazy(() => loadLocalHost().then((m) => ({ default: m.LocalHostView })));
 const EgressLabView = lazy(() => loadEgress().then((m) => ({ default: m.EgressLabView })));
 const MachinesView = lazy(() => loadMachines().then((m) => ({ default: m.MachinesView })));
 const TopologyV5 = lazy(() => loadTopology().then((m) => ({ default: m.TopologyV5 })));
@@ -95,6 +98,7 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
     { id: "dashboard", label: tr("网关概览") },
     { id: "fleet", label: tr("全网集群") },
   ],
+  local: [{ id: "main", label: tr("本机状态") }],
   egress: [{ id: "main", label: tr("出口与 VPS") }],
   machines: [{ id: "main", label: tr("机器矩阵") }],
   topology: [
@@ -146,6 +150,7 @@ interface ActiveModuleViewProps {
   onSelectModule: (mod: V5Module, tab?: string) => void;
   onSelectTab: (tab: string) => void;
   onOpenClient: (id: string) => void;
+  onOpenMachine: (id: string | null) => void;
   onCloseClient: () => void;
   onCloseSettingsSection: () => void;
   onOpenDevicePolicy: (mac: string) => void;
@@ -168,6 +173,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
   onSelectModule,
   onSelectTab,
   onOpenClient,
+  onOpenMachine,
   onCloseClient,
   onCloseSettingsSection,
   onOpenDevicePolicy,
@@ -201,6 +207,13 @@ const ActiveModuleView = memo(function ActiveModuleView({
           onOpenEvents={() => onOpenTimeline()}
         />
       );
+    case "local":
+      return (
+        <LocalHostView
+          onOpenMachine={(id) => onOpenMachine(id)}
+          onOpenMachines={() => onSelectModule("machines")}
+        />
+      );
     case "egress":
       return (
         <EgressLabView
@@ -209,7 +222,13 @@ const ActiveModuleView = memo(function ActiveModuleView({
         />
       );
     case "machines":
-      return <MachinesView compact={false} />;
+      return (
+        <MachinesView
+          compact={false}
+          machineId={route.machineId}
+          onSelectMachine={onOpenMachine}
+        />
+      );
     case "ai":
       return <AIControlCenterView />;
     case "topology":
@@ -340,7 +359,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
 export function App() {
   const compact = useCompactLayout();
   const { authState, unlock, retry } = useAuth(true);
-  const { route, routeKey, navigate, selectModule, selectTab, openClient, closeClient, closeSettingsSection, openDevicePolicy, openTimeline } = useRouter();
+  const { route, routeKey, navigate, selectModule, selectTab, openClient, openMachine, closeClient, closeSettingsSection, openDevicePolicy, openTimeline } = useRouter();
   const { liveReady, liveOffline, live, pausedForSpeed, freshness } = useTelemetryControl();
   const [flowInitialQuery, setFlowInitialQuery] = useState("");
 
@@ -374,9 +393,13 @@ export function App() {
         openClient(target.clientId);
         return;
       }
+      if (target.kind === "machine") {
+        openMachine(target.machineId);
+        return;
+      }
       selectModule(target.module, target.tab);
     },
-    [openClient, selectModule],
+    [openClient, openMachine, selectModule],
   );
 
   const handleMobileConsoleNav = useCallback(
@@ -503,6 +526,7 @@ export function App() {
                     onSelectModule={selectModule}
                     onSelectTab={selectTab}
                     onOpenClient={openClient}
+                    onOpenMachine={openMachine}
                     onCloseClient={closeClient}
                     onCloseSettingsSection={closeSettingsSection}
                     onOpenDevicePolicy={openDevicePolicy}

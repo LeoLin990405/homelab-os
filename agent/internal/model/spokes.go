@@ -251,6 +251,58 @@ type SpokeKnowledgeSnapshot struct {
 	LanceDB   *SpokeLanceDBStatus `json:"lancedb,omitempty"`
 }
 
+type SpokeHostService struct {
+	Name     string `json:"name"`
+	Label    string `json:"label,omitempty"`
+	State    string `json:"state"` // running | scheduled | stopped | error
+	Kind     string `json:"kind,omitempty"`
+	PID      int    `json:"pid,omitempty"`
+	ExitCode int    `json:"exitCode,omitempty"`
+	Port     int    `json:"port,omitempty"`
+}
+
+type SpokeHostPort struct {
+	Port    int    `json:"port"`
+	Process string `json:"process"`
+	Addr    string `json:"addr,omitempty"`
+	PID     int    `json:"pid,omitempty"`
+}
+
+type SpokeHostProc struct {
+	PID    int     `json:"pid"`
+	Name   string  `json:"name"`
+	CPUPct float64 `json:"cpuPct"`
+	MemPct float64 `json:"memPct"`
+}
+
+type SpokeHostDetail struct {
+	HostID          string             `json:"hostId"`
+	Hostname        string             `json:"hostname,omitempty"`
+	OS              string             `json:"os,omitempty"`
+	Arch            string             `json:"arch,omitempty"`
+	CPUModel        string             `json:"cpuModel,omitempty"`
+	Cores           int                `json:"cores,omitempty"`
+	Load1           float64            `json:"load1,omitempty"`
+	Load5           float64            `json:"load5,omitempty"`
+	Load15          float64            `json:"load15,omitempty"`
+	MemUsedGB       float64            `json:"memUsedGb,omitempty"`
+	MemTotalGB      float64            `json:"memTotalGb,omitempty"`
+	MemWiredGB      float64            `json:"memWiredGb,omitempty"`
+	MemCompressedGB float64            `json:"memCompressedGb,omitempty"`
+	DiskUsedGB      float64            `json:"diskUsedGb,omitempty"`
+	DiskTotalGB     float64            `json:"diskTotalGb,omitempty"`
+	DiskPct         float64            `json:"diskPct,omitempty"`
+	BatteryPct      *int               `json:"batteryPct,omitempty"`
+	Charging        *bool              `json:"charging,omitempty"`
+	UptimeSec       int64              `json:"uptimeSec,omitempty"`
+	LocalIP         string             `json:"localIp,omitempty"`
+	TailscaleIP     string             `json:"tailscaleIp,omitempty"`
+	UpdatedAt       int64              `json:"updatedAt,omitempty"`
+	Services        []SpokeHostService `json:"services,omitempty"`
+	Ports           []SpokeHostPort    `json:"ports,omitempty"`
+	TopProcs        []SpokeHostProc    `json:"topProcs,omitempty"`
+}
+
 type SpokeSnapshot struct {
 	Source        string                  `json:"source"`
 	UpdatedAt     int64                   `json:"updatedAt"`
@@ -261,6 +313,7 @@ type SpokeSnapshot struct {
 	K3s           *SpokeK3sSnapshot       `json:"k3s,omitempty"`
 	Thermal       []SpokeThermalHost      `json:"thermal,omitempty"`
 	Ops           []SpokeOpsHost          `json:"ops,omitempty"`
+	Hosts         []SpokeHostDetail       `json:"hosts,omitempty"`
 	Knowledge     *SpokeKnowledgeSnapshot `json:"knowledge,omitempty"`
 }
 

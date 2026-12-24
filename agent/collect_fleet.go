@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,18 +73,38 @@ func parsePrometheusFloat(line string) (float64, bool) {
 	return v, true
 }
 
-func extractMountpointLabel(line string) string {
-	const key = `mountpoint="`
-	i := strings.Index(line, key)
+func extractPromLabel(line, key string) string {
+	needle := key + `="`
+	i := strings.Index(line, needle)
 	if i < 0 {
 		return ""
 	}
-	rest := line[i+len(key):]
+	rest := line[i+len(needle):]
 	end := strings.IndexByte(rest, '"')
 	if end < 0 {
 		return ""
 	}
 	return rest[:end]
+}
+
+func isNotableSystemdService(unit string) bool {
+	if !strings.HasSuffix(unit, ".service") {
+		return false
+	}
+	low := strings.ToLower(strings.TrimSuffix(unit, ".service"))
+	keywords := []string{
+		"k3s", "docker", "containerd", "tailscale", "sing-box", "xray", "mihomo",
+		"nginx", "caddy", "ssh", "ha500-", "fleet-", "memfw", "qmd", "lancedb",
+		"postgres", "redis", "minio", "node_exporter", "prometheus", "crossdesk",
+		"gitea", "cloudflared", "frp", "hysteria", "v2ray", "smb", "nfs",
+		"dockermgr", "ai_manager", "chrony", "fail2ban", "ufw", "ollama", "qdrant",
+	}
+	for _, kw := range keywords {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 type scrapedNodeMetrics struct {
@@ -95,12 +116,14 @@ type scrapedNodeMetrics struct {
 	tempPrio                                    int
 	tempVal, maxTemp                            float64
 	failedUnits                                 int
+	services                                    map[string]string
 	volSize                                     map[string]float64
 	volAvail                                    map[string]float64
 }
 
 func parsePrometheusBody(r io.Reader, wantMounts map[string]bool) scrapedNodeMetrics {
 	m := scrapedNodeMetrics{
+		services: make(map[string]string, 16),
 		volSize:  make(map[string]float64, len(wantMounts)),
 		volAvail: make(map[string]float64, len(wantMounts)),
 	}
@@ -145,14 +168,14 @@ func parsePrometheusBody(r io.Reader, wantMounts map[string]bool) scrapedNodeMet
 				m.bootTime = v
 			}
 		case strings.HasPrefix(line, "node_filesystem_size_bytes{"):
-			mp := extractMountpointLabel(line)
+			mp := extractPromLabel(line, "mountpoint")
 			if wantMounts[mp] {
 				if v, ok := parsePrometheusFloat(line); ok && v > m.volSize[mp] {
 					m.volSize[mp] = v
 				}
 			}
 		case strings.HasPrefix(line, "node_filesystem_avail_bytes{"):
-			mp := extractMountpointLabel(line)
+			mp := extractPromLabel(line, "mountpoint")
 			if wantMounts[mp] {
 				if v, ok := parsePrometheusFloat(line); ok && v > m.volAvail[mp] {
 					m.volAvail[mp] = v
@@ -181,9 +204,22 @@ func parsePrometheusBody(r io.Reader, wantMounts map[string]bool) scrapedNodeMet
 				m.tempPrio = prio
 				m.tempVal = v
 			}
-		case strings.HasPrefix(line, "node_systemd_unit_state{") && strings.Contains(line, `state="failed"`):
-			if v, ok := parsePrometheusFloat(line); ok && v >= 1 {
+		case strings.HasPrefix(line, "node_systemd_unit_state{"):
+			v, ok := parsePrometheusFloat(line)
+			if !ok || v < 1 {
+				continue
+			}
+			unit := extractPromLabel(line, "name")
+			state := extractPromLabel(line, "state")
+			if state == "failed" {
 				m.failedUnits++
+				if unit != "" {
+					m.services[unit] = "failed"
+				}
+			} else if state == "active" && isNotableSystemdService(unit) {
+				if m.services[unit] != "failed" {
+					m.services[unit] = "active"
+				}
 			}
 		}
 	}
@@ -249,6 +285,27 @@ func applyScrapedMetrics(m scrapedNodeMetrics, mountOrder []string, out *FleetNo
 		out.MaxTempC = &mt
 	}
 	out.FailedUnits = m.failedUnits
+	if len(m.services) > 0 {
+		svcs := make([]model.FleetServiceStatus, 0, len(m.services))
+		for name, st := range m.services {
+			svcs = append(svcs, model.FleetServiceStatus{
+				Name:   strings.TrimSuffix(name, ".service"),
+				State:  st,
+				Kind:   "systemd",
+				Source: "node_exporter",
+			})
+		}
+		sort.Slice(svcs, func(i, j int) bool {
+			if svcs[i].State != svcs[j].State {
+				return svcs[i].State == "failed"
+			}
+			return svcs[i].Name < svcs[j].Name
+		})
+		if len(svcs) > 28 {
+			svcs = svcs[:28]
+		}
+		out.Services = svcs
+	}
 	if m.bootTime > 0 {
 		if up := int64(time.Now().Unix()) - int64(m.bootTime); up > 0 {
 			out.UptimeSec = up

@@ -3,7 +3,7 @@ import { tr } from "../../i18n/index.ts";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { SpokeHealthStrip } from "../overview/SpokeHealthStrip";
-import { MachineDetailPanel } from "./MachineDetailPanel";
+import { MachineStatusPage } from "./MachineStatusPage";
 
 const selectMachinesSlice = (s: TelemetryState) => ({
   fleetNodes: s.snap.fleetNodes,
@@ -14,11 +14,18 @@ function formatGb(gb: number): string {
   return gb >= 1024 ? `${(gb / 1024).toFixed(1)}T` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)}G`;
 }
 
-export function MachinesView({ compact }: { compact: boolean }) {
+export function MachinesView({
+  compact,
+  machineId,
+  onSelectMachine,
+}: {
+  compact: boolean;
+  machineId?: string | null;
+  onSelectMachine: (id: string | null) => void;
+}) {
   const { fleetNodes, spoke } = useTelemetrySlice(selectMachinesSlice, shallowEqual);
   const [groupFilter, setGroupFilter] = useState("all");
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const list = useMemo(() => fleetNodes ?? [], [fleetNodes]);
   const thermalByHost = useMemo(
@@ -28,6 +35,14 @@ export function MachinesView({ compact }: { compact: boolean }) {
   const opsByHost = useMemo(
     () => new Map((spoke?.ops ?? []).map((o) => [o.host.toLowerCase(), o])),
     [spoke?.ops],
+  );
+  const hostDetailById = useMemo(
+    () => new Map((spoke?.hosts ?? []).map((h) => [h.hostId.toLowerCase(), h])),
+    [spoke?.hosts],
+  );
+  const nasById = useMemo(
+    () => new Map((spoke?.nas ?? []).map((n) => [n.profile.toLowerCase(), n])),
+    [spoke?.nas],
   );
 
   const groups = useMemo(() => {
@@ -70,9 +85,27 @@ export function MachinesView({ compact }: { compact: boolean }) {
   }, [visible]);
 
   const activeNode = useMemo(
-    () => (selectedId ? list.find((n) => n.id === selectedId) ?? null : null),
-    [list, selectedId],
+    () => (machineId ? list.find((n) => n.id.toLowerCase() === machineId.toLowerCase()) ?? null : null),
+    [list, machineId],
   );
+
+  if (activeNode) {
+    const lowId = activeNode.id.toLowerCase();
+    const attachedLonghorn = (spoke?.k3s?.longhorn ?? []).filter(
+      (lv) => lv.node && (lv.node.toLowerCase() === lowId || lv.node.toLowerCase().includes(lowId)),
+    );
+    return (
+      <MachineStatusPage
+        node={activeNode}
+        hostDetail={hostDetailById.get(lowId)}
+        thermal={thermalByHost.get(lowId)}
+        ops={opsByHost.get(lowId)}
+        nas={nasById.get(lowId)}
+        longhorn={attachedLonghorn}
+        onBack={() => onSelectMachine(null)}
+      />
+    );
+  }
 
   return (
     <div className="u5-pane-scroll flex-1">
@@ -105,15 +138,6 @@ export function MachinesView({ compact }: { compact: boolean }) {
           </div>
         </header>
 
-        {activeNode && (
-          <MachineDetailPanel
-            node={activeNode}
-            thermal={thermalByHost.get(activeNode.id.toLowerCase())}
-            ops={opsByHost.get(activeNode.id.toLowerCase())}
-            onClose={() => setSelectedId(null)}
-          />
-        )}
-
         <div className="flex flex-col gap-6">
           {groupedVisible.map((grp) => (
             <section key={grp.label} className="flex flex-col gap-2.5">
@@ -126,25 +150,30 @@ export function MachinesView({ compact }: { compact: boolean }) {
 
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                 {grp.items.map((node) => {
-                  const isSel = selectedId === node.id;
+                  const lowId = node.id.toLowerCase();
                   const isStandby = !node.online && node.powerMode === "on-demand";
-                  const th = thermalByHost.get(node.id.toLowerCase());
+                  const th = thermalByHost.get(lowId);
+                  const hd = hostDetailById.get(lowId);
+                  const nas = nasById.get(lowId);
                   const hot = node.maxTempC ?? node.tempC ?? th?.cpuMaxC;
+                  const memUsed = node.memUsedGb ?? hd?.memUsedGb;
+                  const memTotal = node.memTotalGb ?? hd?.memTotalGb;
                   const memPct =
-                    typeof node.memUsedGb === "number" && typeof node.memTotalGb === "number" && node.memTotalGb > 0
-                      ? Math.min(100, Math.round((node.memUsedGb / node.memTotalGb) * 100))
+                    typeof memUsed === "number" && typeof memTotal === "number" && memTotal > 0
+                      ? Math.min(100, Math.round((memUsed / memTotal) * 100))
                       : null;
                   const topVol = (node.volumes ?? [])[0];
+                  const svcCount =
+                    (hd?.services?.length ?? 0) +
+                    (node.services?.length ?? 0) +
+                    (nas?.services?.length ?? 0) +
+                    (nas?.containers?.length ?? 0);
                   return (
                     <button
                       key={node.id}
                       type="button"
-                      onClick={() => setSelectedId(isSel ? null : node.id)}
-                      className={`u5-tactile flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] border p-3.5 text-left ${
-                        isSel
-                          ? "border-[var(--u5-blue)] bg-[var(--u5-selected)]"
-                          : "border-[var(--u5-hairline)] bg-[var(--u5-surface)] hover:border-[var(--u5-border-strong)] hover:bg-[var(--u5-hover)]"
-                      }`}
+                      onClick={() => onSelectMachine(node.id)}
+                      className="u5-tactile flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3.5 text-left hover:border-[var(--u5-border-strong)] hover:bg-[var(--u5-hover)]"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
@@ -160,7 +189,7 @@ export function MachinesView({ compact }: { compact: boolean }) {
                             }`}
                           />
                           <div className="min-w-0">
-                            <div className={`truncate text-[length:var(--u5-fs-sm)] font-semibold ${isSel ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
+                            <div className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                               {node.name}
                             </div>
                             <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
@@ -169,7 +198,7 @@ export function MachinesView({ compact }: { compact: boolean }) {
                           </div>
                         </div>
                         <span
-                          className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${
+                          className={`u5-mono shrink-0 whitespace-nowrap text-[length:var(--u5-fs-xs)] ${
                             node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
                           }`}
                         >
@@ -186,10 +215,13 @@ export function MachinesView({ compact }: { compact: boolean }) {
                       {node.online ? (
                         <div className="flex flex-col gap-1.5">
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                            {typeof node.load1 === "number" && <span>{tr("负载")} {node.load1.toFixed(2)}</span>}
+                            {typeof (node.load1 ?? hd?.load1) === "number" && (
+                              <span>{tr("负载")} {(node.load1 ?? hd!.load1!).toFixed(2)}</span>
+                            )}
                             {typeof hot === "number" && (
                               <span className={hot >= 70 ? "text-[var(--u5-warn)]" : undefined}>{Math.round(hot)}°C</span>
                             )}
+                            {svcCount > 0 && <span className="text-[var(--u5-ink-3)]">{tr("服务")} {svcCount}</span>}
                             {(node.failedUnits ?? 0) > 0 && (
                               <span className="text-[var(--u5-bad)]">{tr("异常单元 {0}", node.failedUnits!)}</span>
                             )}
@@ -231,7 +263,7 @@ export function MachinesView({ compact }: { compact: boolean }) {
                         </div>
                       ) : (
                         isStandby && node.mac && (
-                          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("点击可 WoL 唤醒")}</div>
+                          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("点击进入状态页 / WoL 唤醒")}</div>
                         )
                       )}
                     </button>

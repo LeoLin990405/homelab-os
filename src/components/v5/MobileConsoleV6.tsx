@@ -38,6 +38,7 @@ const selectConsoleSlice = (s: TelemetryState) => ({
 });
 
 export type ConsoleDestination =
+  | "local"
   | "egress"
   | "machines"
   | "ai"
@@ -187,6 +188,12 @@ export function MobileConsoleV6({ snap, unreadAlarms, onNavigate }: MobileConsol
   ];
 
   const controlPlaneRows: ConsoleListRow[] = [
+    {
+      dest: "local",
+      title: tr("本机状态"),
+      tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
+      icon: <Cpu size={17} strokeWidth={1.85} variant="line-duo" />,
+    },
     {
       dest: "egress",
       title: tr("出口与 VPS"),

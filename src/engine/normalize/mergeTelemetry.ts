@@ -633,6 +633,17 @@ export function mergeLiveTelemetry(
     const tags = Array.isArray(fn.tags)
       ? fn.tags.filter((t): t is string => typeof t === "string" && Boolean(t.trim()))
       : undefined;
+    const rawSvcs = (fn as { services?: Array<{ name?: unknown; state?: unknown; kind?: unknown; source?: unknown }> }).services;
+    const services = Array.isArray(rawSvcs)
+      ? rawSvcs
+          .filter((s) => s && typeof s.name === "string" && s.name.trim())
+          .map((s) => ({
+            name: String(s.name).trim(),
+            state: typeof s.state === "string" ? s.state : "active",
+            kind: typeof s.kind === "string" ? s.kind : undefined,
+            source: typeof s.source === "string" ? s.source : undefined,
+          }))
+      : undefined;
     nextFleetNodesRaw.push({
       id: fn.id.trim(),
       name: typeof fn.name === "string" && fn.name.trim() ? fn.name.trim() : fn.id.trim(),
@@ -655,6 +666,7 @@ export function mergeLiveTelemetry(
       diskUsedGb: finiteNum(fn.diskUsedGb),
       diskTotalGb: finiteNum(fn.diskTotalGb),
       volumes: vols && vols.length > 0 ? vols : undefined,
+      services: services && services.length > 0 ? services : undefined,
       tempC: finiteNum(fn.tempC),
       maxTempC: finiteNum(fn.maxTempC),
       failedUnits: typeof fn.failedUnits === "number" && fn.failedUnits > 0 ? fn.failedUnits : undefined,

@@ -215,6 +215,15 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead, action: "machine.services", tier: "L0",
+		def: toolDef{
+			Name:        "machine_services",
+			Description: "Inspect live services, listening TCP ports, and top CPU/memory processes on an authorized machine (m2 blocked).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "addr": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"host"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {
