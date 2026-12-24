@@ -32,3 +32,8 @@ floorplan-layout.json
 
 # Local promo material
 /marketing/
+
+# macOS Swift build artifacts
+macos/HomelabBar/.build/
+macos/HomelabBar/.swiftpm/
+*.app/
