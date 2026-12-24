@@ -438,6 +438,7 @@ export interface FleetNode {
   tags?: string[];
   host: string;
   mac?: string;
+  powerMode?: string;
   webUrl?: string;
   online: boolean;
   latencyMs?: number;

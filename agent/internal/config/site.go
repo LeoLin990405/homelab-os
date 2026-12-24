@@ -74,6 +74,7 @@ type FleetNodeConfig struct {
 	MetricsURL string   `json:"metricsUrl,omitempty"`
 	WebURL     string   `json:"webUrl,omitempty"`
 	MAC        string   `json:"mac,omitempty"`
+	PowerMode  string   `json:"powerMode,omitempty"` // "always-on" (default) | "on-demand"
 	Volumes    []string `json:"volumes,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 }

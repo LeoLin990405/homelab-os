@@ -19,6 +19,7 @@ function safeWebUrl(raw?: string): string | undefined {
 function collectNodeAlerts(node: FleetNode): NodeAlert[] {
   const alerts: NodeAlert[] = [];
   if (!node.online) {
+    if (node.powerMode === "on-demand") return alerts;
     alerts.push({ nodeId: node.id, nodeName: node.name, severity: "critical", text: tr("离线节点") });
     return alerts;
   }
@@ -135,6 +136,7 @@ export function FleetNodesCard({
             <div className={compact ? "grid grid-cols-1 gap-2" : "grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3"}>
               {grp.items.map((node) => {
                 const href = safeWebUrl(node.webUrl);
+                const isStandby = !node.online && node.powerMode === "on-demand";
                 const metricsLine = node.online ? formatNodeMetrics(node) : "";
                 const nodeAlerts = collectNodeAlerts(node);
                 const hasWarn = nodeAlerts.length > 0 && node.online;
@@ -142,7 +144,9 @@ export function FleetNodesCard({
                   ? typeof node.latencyMs === "number"
                     ? `${node.latencyMs.toFixed(node.latencyMs < 10 ? 1 : 0)} ms`
                     : tr("在线")
-                  : tr("离线");
+                  : isStandby
+                    ? tr("按需休眠")
+                    : tr("离线");
                 const body = (
                   <div className="flex flex-col gap-1 rounded-[var(--u5-r-ctrl)] bg-[var(--u5-subtle)] px-3 py-2 transition hover:bg-[var(--u5-hover)]">
                     <div className="flex items-center justify-between gap-2.5">
@@ -150,7 +154,9 @@ export function FleetNodesCard({
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full ${
                             !node.online
-                              ? "bg-[var(--u5-bad)]"
+                              ? isStandby
+                                ? "bg-[var(--u5-ink-3)]"
+                                : "bg-[var(--u5-bad)]"
                               : hasWarn
                                 ? "bg-[var(--u5-warn)]"
                                 : "bg-[var(--u5-ok)]"
@@ -167,7 +173,7 @@ export function FleetNodesCard({
                       </div>
                       <span
                         className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] font-medium ${
-                          node.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"
+                          node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
                         }`}
                       >
                         {latencyText}
@@ -300,6 +306,7 @@ export function FleetDashboardView({
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {grp.items.map((node) => {
                 const href = safeWebUrl(node.webUrl);
+                const isStandby = !node.online && node.powerMode === "on-demand";
                 const nodeAlerts = collectNodeAlerts(node);
                 const memPct =
                   typeof node.memUsedGb === "number" && typeof node.memTotalGb === "number" && node.memTotalGb > 0
@@ -313,7 +320,9 @@ export function FleetDashboardView({
                         <span
                           className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full ${
                             !node.online
-                              ? "bg-[var(--u5-bad)]"
+                              ? isStandby
+                                ? "bg-[var(--u5-ink-3)]"
+                                : "bg-[var(--u5-bad)]"
                               : nodeAlerts.length > 0
                                 ? "bg-[var(--u5-warn)]"
                                 : "bg-[var(--u5-ok)]"
@@ -330,14 +339,16 @@ export function FleetDashboardView({
                       </div>
                       <span
                         className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] font-medium ${
-                          node.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"
+                          node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
                         }`}
                       >
                         {node.online
                           ? typeof node.latencyMs === "number"
                             ? `${node.latencyMs.toFixed(node.latencyMs < 10 ? 1 : 0)} ms`
                             : tr("在线")
-                          : tr("离线")}
+                          : isStandby
+                            ? tr("按需休眠")
+                            : tr("离线")}
                       </span>
                     </div>
 

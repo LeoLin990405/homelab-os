@@ -641,6 +641,7 @@ export function mergeLiveTelemetry(
       tags: tags && tags.length > 0 ? tags : undefined,
       host: typeof fn.host === "string" ? fn.host.trim() : "",
       mac: typeof fn.mac === "string" && fn.mac.trim() ? fn.mac.trim() : undefined,
+      powerMode: typeof fn.powerMode === "string" && fn.powerMode.trim() ? fn.powerMode.trim().toLowerCase() : undefined,
       webUrl: typeof fn.webUrl === "string" && /^https?:\/\//i.test(fn.webUrl) ? fn.webUrl : undefined,
       online: fn.online === true,
       latencyMs: finiteNum(fn.latencyMs),

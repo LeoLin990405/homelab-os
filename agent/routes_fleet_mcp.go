@@ -29,6 +29,9 @@ const (
 func computeNodeAlerts(fn FleetNodeTelemetry) []mcp.FleetAlert {
 	var alerts []mcp.FleetAlert
 	if !fn.Online {
+		if strings.EqualFold(strings.TrimSpace(fn.PowerMode), "on-demand") {
+			return alerts
+		}
 		alerts = append(alerts, mcp.FleetAlert{
 			NodeID:   fn.ID,
 			NodeName: fn.Name,
@@ -104,6 +107,7 @@ func toFleetNodeSummary(fn FleetNodeTelemetry) mcp.FleetNodeSummary {
 		Tags:        append([]string(nil), fn.Tags...),
 		Host:        fn.Host,
 		MAC:         fn.MAC,
+		PowerMode:   fn.PowerMode,
 		WebURL:      fn.WebURL,
 		Online:      fn.Online,
 		LatencyMs:   fn.LatencyMs,

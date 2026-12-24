@@ -48,7 +48,15 @@ function MachineDetailPanel({
     <section className="u5-m-card flex flex-col gap-3.5 border border-[var(--u5-blue)]/40 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className={`h-2.5 w-2.5 rounded-full ${node.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${
+              node.online
+                ? "bg-[var(--u5-ok)]"
+                : node.powerMode === "on-demand"
+                  ? "bg-[var(--u5-ink-3)]"
+                  : "bg-[var(--u5-bad)]"
+            }`}
+          />
           <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{node.name}</span>
           <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{node.host}</span>
         </div>
@@ -213,6 +221,7 @@ export function MachinesView({ compact }: { compact: boolean }) {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {visible.map((node) => {
           const isSel = selectedId === node.id;
+          const isStandby = !node.online && node.powerMode === "on-demand";
           const th = thermalByHost.get(node.id.toLowerCase());
           const hot = node.maxTempC ?? node.tempC ?? th?.cpuMaxC;
           return (
@@ -226,7 +235,11 @@ export function MachinesView({ compact }: { compact: boolean }) {
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full ${node.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+                  <span
+                    className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full ${
+                      node.online ? "bg-[var(--u5-ok)]" : isStandby ? "bg-[var(--u5-ink-3)]" : "bg-[var(--u5-bad)]"
+                    }`}
+                  />
                   <div className="min-w-0">
                     <div className={`truncate text-[length:var(--u5-fs-sm)] font-semibold ${isSel ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
                       {node.name}
@@ -236,10 +249,23 @@ export function MachinesView({ compact }: { compact: boolean }) {
                     </div>
                   </div>
                 </div>
-                <span className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${node.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
-                  {node.online ? (typeof node.latencyMs === "number" ? `${node.latencyMs.toFixed(0)}ms` : tr("在线")) : tr("离线")}
+                <span
+                  className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${
+                    node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
+                  }`}
+                >
+                  {node.online
+                    ? typeof node.latencyMs === "number"
+                      ? `${node.latencyMs.toFixed(0)}ms`
+                      : tr("在线")
+                    : isStandby
+                      ? tr("按需休眠")
+                      : tr("离线")}
                 </span>
               </div>
+              {isStandby && node.mac && (
+                <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("点击可 WoL 唤醒")}</div>
+              )}
 
               {node.online && (
                 <div className="flex flex-wrap gap-x-3 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">

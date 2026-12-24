@@ -338,6 +338,7 @@ type FleetNodeTelemetry struct {
 	Tags        []string               `json:"tags,omitempty"`
 	Host        string                 `json:"host"`
 	MAC         string                 `json:"mac,omitempty"`
+	PowerMode   string                 `json:"powerMode,omitempty"`
 	WebURL      string                 `json:"webUrl,omitempty"`
 	Online      bool                   `json:"online"`
 	LatencyMs   *float64               `json:"latencyMs,omitempty"`

@@ -82,6 +82,9 @@ const page = (
 // Pages and settings, named as they appear in the navigation.
 const PAGES: SearchItem[] = [
   page("dashboard", tr("网络概览"), { module: "overview" }, tr("network dashboard 概览 首页")),
+  page("egress", tr("出口与 VPS"), { module: "egress" }, tr("egress coffee ip webrtc vps 住宅 专线 分流 纯净度")),
+  page("machines", tr("机器矩阵"), { module: "machines" }, tr("machines fleet 节点 机队 mac linux nas vps wol 唤醒")),
+  page("ai", tr("AI 控制面"), { module: "ai" }, tr("ai mcp spoke actionbus 审计 白名单")),
   page("topology", tr("拓扑与户型"), { module: "topology", tab: "flow" }, tr("topology 拓扑 户型图 热力图")),
   page("clients", tr("在线终端"), { module: "clients", tab: "list" }, tr("clients 设备 终端")),
   page("hardware", tr("端口与硬件"), { module: "hardware", tab: "ports" }, tr("hardware 网口 机箱 风扇 wan 事件 重拨")),
@@ -113,6 +116,9 @@ interface QuickModule {
 
 const QUICK_MODULES: QuickModule[] = [
   { id: "page:dashboard", label: tr("网络概览"), icon: IconHome, target: { kind: "page", module: "overview" } },
+  { id: "page:egress", label: tr("出口与 VPS"), icon: IconGlobe, target: { kind: "page", module: "egress" } },
+  { id: "page:machines", label: tr("机器矩阵"), icon: IconCpu, target: { kind: "page", module: "machines" } },
+  { id: "page:ai", label: tr("AI 控制面"), icon: IconShieldCheck, target: { kind: "page", module: "ai" } },
   { id: "page:topology", label: tr("拓扑与户型"), icon: IconTopology, target: { kind: "page", module: "topology", tab: "flow" } },
   { id: "page:clients", label: tr("在线终端"), icon: IconLaptop, target: { kind: "page", module: "clients", tab: "list" } },
   { id: "page:hardware", label: tr("端口与硬件"), icon: IconCpu, target: { kind: "page", module: "hardware", tab: "ports" } },
@@ -176,6 +182,8 @@ function buildSearchIndex(
   proxyGroups: NetworkSnapshot["proxyGroups"],
   docker: NetworkSnapshot["docker"],
   storage: NetworkSnapshot["storage"],
+  fleetNodes?: NetworkSnapshot["fleetNodes"],
+  spoke?: NetworkSnapshot["spoke"],
 ): SearchItem[] {
   const items: SearchItem[] = [...PAGES];
   const toHardware: SearchTarget = { kind: "page", module: "hardware", tab: "ports" };
@@ -232,12 +240,33 @@ function buildSearchIndex(
       target: { kind: "page", module: "drive", tab: "usage" },
     });
   }
+  for (const n of fleetNodes ?? []) {
+    items.push({
+      id: "fleet:" + n.id,
+      label: n.name,
+      sub: [n.group, n.host].filter(Boolean).join(" "),
+      group: tr("机队节点"),
+      online: n.online,
+      text: [n.id, n.name, n.role, n.group, n.host, ...(n.tags ?? [])].filter(Boolean).join(" ").toLowerCase(),
+      target: { kind: "page", module: "machines" },
+    });
+  }
+  for (const svc of spoke?.k3s?.devUrls ?? []) {
+    items.push({
+      id: "k3s-url:" + svc.name,
+      label: svc.name,
+      sub: svc.url,
+      group: tr("云栈服务"),
+      text: [svc.name, svc.url].join(" ").toLowerCase(),
+      target: { kind: "page", module: "docker" },
+    });
+  }
   return items;
 }
 
 /** Everything searchable, built only from data already in memory. */
 export function searchIndex(snap: NetworkSnapshot): SearchItem[] {
-  return buildSearchIndex(snap.clients, snap.ports, snap.proxyGroups, snap.docker, snap.storage);
+  return buildSearchIndex(snap.clients, snap.ports, snap.proxyGroups, snap.docker, snap.storage, snap.fleetNodes, snap.spoke);
 }
 
 export function searchItems(items: SearchItem[], query: string, limit = 40): SearchItem[] {
@@ -270,6 +299,10 @@ function groupIcon(group: string): React.ComponentType<UIIconProps> {
       return IconContainer;
     case tr("磁盘"):
       return IconHardDrive;
+    case tr("机队节点"):
+      return IconCpu;
+    case tr("云栈服务"):
+      return IconGlobe;
     default:
       return IconHome;
   }
@@ -469,10 +502,10 @@ function SearchLayer({
   const hasQuery = deferred.trim().length > 0;
 
   // The index is built once per opening. Live rates never change what is found.
-  const { clients, ports, proxyGroups, docker, storage } = activeSnap;
+  const { clients, ports, proxyGroups, docker, storage, fleetNodes, spoke } = activeSnap;
   const index = useMemo(
-    () => buildSearchIndex(clients, ports, proxyGroups, docker, storage),
-    [clients, ports, proxyGroups, docker, storage],
+    () => buildSearchIndex(clients, ports, proxyGroups, docker, storage, fleetNodes, spoke),
+    [clients, ports, proxyGroups, docker, storage, fleetNodes, spoke],
   );
   const results = useMemo(() => (hasQuery ? searchItems(index, deferred, 32) : []), [index, deferred, hasQuery]);
   const current = Math.min(active, Math.max(0, results.length - 1));

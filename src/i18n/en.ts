@@ -2672,4 +2672,13 @@ export const EN: Record<string, string> = {
   "查看 RAID 与物理盘": "Inspect RAID & disks",
   "延迟": "Latency",
   "健康": "Health",
+  // v3.2 On-demand standby, GlobalSearch & Mobile Console
+  "按需休眠": "On-demand standby",
+  "点击可 WoL 唤醒": "Click to wake via WoL",
+  "egress coffee ip webrtc vps 住宅 专线 分流 纯净度": "egress coffee ip webrtc vps residential proxy split purity",
+  "machines fleet 节点 机队 mac linux nas vps wol 唤醒": "machines fleet nodes mac linux nas vps wol wake",
+  "ai mcp spoke actionbus 审计 白名单": "ai mcp spoke actionbus audit allowlist",
+  "机队节点": "Fleet nodes",
+  "云栈服务": "Cloud stack",
+  "整机控制面": "Control plane",
 };

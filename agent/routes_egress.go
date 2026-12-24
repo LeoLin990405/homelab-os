@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -140,51 +141,101 @@ func probeLaneIPWho(ctx context.Context, id, label, proxyURL, localIP string) mc
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://ipwho.is/?fields=ip,success,country,country_code,city,connection", nil)
-	if err != nil {
-		out.Error = err.Error()
+	if err == nil {
+		req.Header.Set("User-Agent", "HomeLabOS/3")
+		if resp, err := client.Do(req); err == nil {
+			defer resp.Body.Close()
+			if raw, err := io.ReadAll(io.LimitReader(resp.Body, 16384)); err == nil {
+				var doc struct {
+					IP          string `json:"ip"`
+					Success     bool   `json:"success"`
+					Country     string `json:"country"`
+					CountryCode string `json:"country_code"`
+					City        string `json:"city"`
+					Connection  struct {
+						ASN    int    `json:"asn"`
+						Org    string `json:"org"`
+						ISP    string `json:"isp"`
+						Domain string `json:"domain"`
+					} `json:"connection"`
+				}
+				if json.Unmarshal(raw, &doc) == nil && doc.Success && doc.IP != "" {
+					out.Online = true
+					out.IP = doc.IP
+					out.Country = doc.Country
+					out.CountryCode = doc.CountryCode
+					out.City = doc.City
+					out.ASN = doc.Connection.ASN
+					out.Org = doc.Connection.Org
+					out.ISP = doc.Connection.ISP
+					out.LatencyMs = round1(float64(time.Since(start).Milliseconds()))
+					out.IPType, out.PurityScore, out.Grade = classifyIPType(id, out.Org, out.ISP, doc.Connection.Domain)
+					out.Colo = fetchCFColo(ctx, client)
+					return out
+				}
+			}
+		}
+	}
+	if probeIPInfoFallback(ctx, client, id, start, &out) {
 		return out
+	}
+	out.Error = "ipwho/ipinfo lookup unavailable"
+	return out
+}
+
+func parseIPInfoOrg(raw string) (int, string) {
+	raw = strings.TrimSpace(raw)
+	if !strings.HasPrefix(strings.ToUpper(raw), "AS") {
+		return 0, raw
+	}
+	fields := strings.SplitN(raw, " ", 2)
+	asn, err := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(fields[0]), "AS"))
+	if err != nil {
+		return 0, raw
+	}
+	if len(fields) == 2 {
+		return asn, strings.TrimSpace(fields[1])
+	}
+	return asn, raw
+}
+
+func probeIPInfoFallback(ctx context.Context, client *http.Client, id string, start time.Time, out *mcp.EgressLaneResult) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://ipinfo.io/json", nil)
+	if err != nil {
+		return false
 	}
 	req.Header.Set("User-Agent", "HomeLabOS/3")
 	resp, err := client.Do(req)
 	if err != nil {
-		out.Error = err.Error()
-		return out
+		return false
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16384))
 	if err != nil {
-		out.Error = err.Error()
-		return out
+		return false
 	}
 	var doc struct {
-		IP          string `json:"ip"`
-		Success     bool   `json:"success"`
-		Country     string `json:"country"`
-		CountryCode string `json:"country_code"`
-		City        string `json:"city"`
-		Connection  struct {
-			ASN    int    `json:"asn"`
-			Org    string `json:"org"`
-			ISP    string `json:"isp"`
-			Domain string `json:"domain"`
-		} `json:"connection"`
+		IP      string `json:"ip"`
+		City    string `json:"city"`
+		Country string `json:"country"`
+		Org     string `json:"org"`
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil || !doc.Success || doc.IP == "" {
-		out.Error = "ipwho lookup unavailable"
-		return out
+	if json.Unmarshal(raw, &doc) != nil || doc.IP == "" {
+		return false
 	}
+	asn, org := parseIPInfoOrg(doc.Org)
 	out.Online = true
 	out.IP = doc.IP
 	out.Country = doc.Country
-	out.CountryCode = doc.CountryCode
+	out.CountryCode = doc.Country
 	out.City = doc.City
-	out.ASN = doc.Connection.ASN
-	out.Org = doc.Connection.Org
-	out.ISP = doc.Connection.ISP
+	out.ASN = asn
+	out.Org = org
+	out.ISP = org
 	out.LatencyMs = round1(float64(time.Since(start).Milliseconds()))
-	out.IPType, out.PurityScore, out.Grade = classifyIPType(id, out.Org, out.ISP, doc.Connection.Domain)
+	out.IPType, out.PurityScore, out.Grade = classifyIPType(id, out.Org, out.ISP, "")
 	out.Colo = fetchCFColo(ctx, client)
-	return out
+	return true
 }
 
 func probeSplitTarget(ctx context.Context, name, lane, targetURL, proxyURL, localIP string) mcp.EgressTargetResult {

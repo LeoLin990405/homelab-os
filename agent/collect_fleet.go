@@ -311,6 +311,7 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 		Tags:      append([]string(nil), node.Tags...),
 		Host:      host,
 		MAC:       strings.ToUpper(strings.TrimSpace(node.MAC)),
+		PowerMode: strings.ToLower(strings.TrimSpace(node.PowerMode)),
 		WebURL:    sanitizeHTTPURL(node.WebURL),
 		CheckedAt: time.Now().UnixMilli(),
 	}

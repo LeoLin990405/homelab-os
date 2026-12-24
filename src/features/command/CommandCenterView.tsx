@@ -35,6 +35,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
   }
   for (const n of nodes) {
     if (!n.online) {
+      if (n.powerMode === "on-demand") continue;
       out.push({ id: `off-${n.id}`, source: n.name, severity: "critical", text: tr("离线节点"), target: "machines" });
       continue;
     }

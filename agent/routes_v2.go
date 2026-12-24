@@ -42,6 +42,8 @@ func (h servicesRoutes) handleV2Overview(w http.ResponseWriter, r *http.Request)
 	b := aiBackend(h)
 	ov := b.Overview(r.Context())
 	alerts := b.FleetAlerts(r.Context())
+	fleet := b.FleetStatus(r.Context(), mcp.FleetStatusRequest{})
+	proxy := b.ProxyStatus(r.Context())
 	h.a.cache.mu.RLock()
 	spoke := h.a.cache.spoke.WithFreshness(time.Now())
 	h.a.cache.mu.RUnlock()
@@ -50,6 +52,8 @@ func (h servicesRoutes) handleV2Overview(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, map[string]any{
 		"gateway":       ov,
 		"alerts":        alerts,
+		"fleet":         fleet,
+		"proxy":         proxy,
 		"spoke":         spoke,
 		"spokes":        bus.Spokes(),
 		"recentActions": bus.RecentActions(15),

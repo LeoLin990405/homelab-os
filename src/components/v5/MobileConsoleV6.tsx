@@ -9,6 +9,7 @@ import {
   IconClock as Clock,
   IconContainer as Box,
   IconCpu as Cpu,
+  IconGlobe as Globe,
   IconHardDrive as HardDrive,
   IconTimeMachine as TimeMachine,
   IconRadio as Radio,
@@ -37,6 +38,9 @@ const selectConsoleSlice = (s: TelemetryState) => ({
 });
 
 export type ConsoleDestination =
+  | "egress"
+  | "machines"
+  | "ai"
   | "speed"
   | "floorplan"
   | "hardware"
@@ -182,6 +186,27 @@ export function MobileConsoleV6({ snap, unreadAlarms, onNavigate }: MobileConsol
     },
   ];
 
+  const controlPlaneRows: ConsoleListRow[] = [
+    {
+      dest: "egress",
+      title: tr("出口与 VPS"),
+      tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
+      icon: <Globe size={17} strokeWidth={1.85} variant="line-duo" />,
+    },
+    {
+      dest: "machines",
+      title: tr("机器矩阵"),
+      tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
+      icon: <Cpu size={17} strokeWidth={1.85} variant="line-duo" />,
+    },
+    {
+      dest: "ai",
+      title: tr("AI 控制面"),
+      tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
+      icon: <ShieldCheck size={17} strokeWidth={1.85} variant="line-duo" />,
+    },
+  ];
+
   const securityRows: ConsoleListRow[] = [
     {
       dest: "policy-device",
@@ -314,6 +339,7 @@ export function MobileConsoleV6({ snap, unreadAlarms, onNavigate }: MobileConsol
         </section>
       </div>
 
+      {renderGroup(tr("整机控制面"), controlPlaneRows)}
       {renderGroup(tr("安全与管控"), securityRows)}
       {renderGroup(tr("服务与系统"), serviceRows)}
     </div>
