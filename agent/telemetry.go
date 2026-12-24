@@ -116,6 +116,7 @@ func (a *Agent) publishTelemetryLocked() {
 	cachedDisks, dockers := a.cache.cachedDisks, a.cache.cachedDocker
 	wanProto := a.cache.wanProto
 	fleetNodes := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)
+	spokeSnap := a.cache.spoke.WithFreshness(time.Now())
 	clients := append([]ClientTelemetry{}, a.cache.cachedClients...)
 	sys := a.cache.cachedSystem
 	a.cache.mu.RUnlock()
@@ -193,6 +194,7 @@ func (a *Agent) publishTelemetryLocked() {
 		Timestamp:      time.Now().UnixMilli(),
 		APNodes:        buildAPNodesTelemetry(a.siteConfig(), clients, ports, radios),
 		FleetNodes:     fleetNodes,
+		Spoke:          spokeSnap,
 		System:         sys,
 		Ports:          ports,
 		Disks:          disks,
@@ -527,7 +529,7 @@ func (a *Agent) refreshAsyncMetrics() {
 	}
 	if fleetOK {
 		a.cache.mu.Lock()
-		a.cache.fleetNodes = fleet
+		a.cache.fleetNodes = a.debounceFleetNodesLocked(fleet)
 		a.cache.fleetChecked = time.Now()
 		a.cache.mu.Unlock()
 	}

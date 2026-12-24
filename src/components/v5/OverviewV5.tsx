@@ -51,6 +51,7 @@ const selectOverviewSlice = (s: TelemetryState) => ({
   ports: s.snap.ports,
   apNodes: s.snap.apNodes,
   fleetNodes: s.snap.fleetNodes,
+  spoke: s.snap.spoke,
   clients: s.snap.clients,
   docker: s.snap.docker,
   storage: s.snap.storage,
@@ -241,7 +242,7 @@ export function OverviewV5(props: OverviewV5Props) {
     signalDots, nvmeDrive, sataDrive, usLatency, weakWifiCount: bandWeakCount, clientVolume, volumeText,
   };
   if (props.tab === "fleet") {
-    return <FleetDashboardView nodes={snap.fleetNodes} compact={compact} />;
+    return <FleetDashboardView nodes={snap.fleetNodes} spoke={snap.spoke} compact={compact} />;
   }
   if (compact) return <OverviewMobile {...shared} onlineCount={onlineClients.length} />;
   return (

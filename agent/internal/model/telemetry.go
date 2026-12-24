@@ -361,6 +361,7 @@ type TelemetrySnapshot struct {
 	WANHours   []WANHour            `json:"wanHours"`
 	APNodes    []APNodeTelemetry    `json:"apNodes,omitempty"`
 	FleetNodes []FleetNodeTelemetry `json:"fleetNodes,omitempty"`
+	Spoke      *SpokeSnapshot       `json:"spoke,omitempty"`
 	Mode       string             `json:"mode"`
 	Compact    bool               `json:"compact,omitempty"`
 	Timestamp  int64              `json:"timestamp"`

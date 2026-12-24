@@ -15,6 +15,7 @@ import (
 	"homelab-agent/internal/config"
 	gw "homelab-agent/internal/gateway"
 	"homelab-agent/internal/guardian"
+	"homelab-agent/internal/model"
 	"homelab-agent/internal/registry"
 	"homelab-agent/internal/store"
 )
@@ -171,9 +172,12 @@ type agentTelemetryCaches struct {
 	dockerStats    map[string]dockerStatSample
 	dockerPrevCPU  map[string][2]uint64
 	hostServices   []HostServiceTelemetry
-	wanProto       string
-	fleetNodes     []FleetNodeTelemetry
-	fleetChecked   time.Time
+	wanProto        string
+	fleetNodes      []FleetNodeTelemetry
+	fleetChecked    time.Time
+	fleetFailStreak map[string]int
+	fleetEverOnline map[string]bool
+	spoke           *model.SpokeSnapshot
 	nvmeHeat       diskHeat
 	sataHeat       diskHeat
 	sqmState       SQMTelemetry
@@ -337,6 +341,7 @@ func (a *Agent) initRuntime(cfg Config) {
 	_ = a.sub.auth.currentConfig(time.Now())
 	a.sub.autopilot.onEvent = (auditRoutes{a}).auditAutopilot
 	a.loadAliases()
+	a.loadSpokeCache()
 	a.clients.clientModels = loadClientModels(cfg.DataDir)
 	a.restoreRates()
 	a.sub.fan.RestorePersisted()

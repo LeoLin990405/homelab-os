@@ -22,6 +22,7 @@ const (
 	ScopeRead          = "read"
 	ScopeRegistryWrite = "registry:write"
 	ScopeOps           = "ops"
+	ScopeSpoke         = "spoke"
 	TokenPrefix        = "hlos_tok_"
 	HostScopeGateway   = "gateway"
 	MaxAPITokens       = 32
@@ -107,7 +108,7 @@ func normalizeTokenScopes(raw []string) ([]string, error) {
 	var out []string
 	for _, s := range raw {
 		v := strings.TrimSpace(strings.ToLower(s))
-		if v != ScopeRead && v != ScopeRegistryWrite && v != ScopeOps {
+		if v != ScopeRead && v != ScopeRegistryWrite && v != ScopeOps && v != ScopeSpoke {
 			return nil, ErrInvalidTokenScope
 		}
 		if !seen[v] {

@@ -658,6 +658,10 @@ export function mergeLiveTelemetry(
     });
   }
   const nextFleetNodes = reuseArrayIfEqual(base.fleetNodes ?? [], nextFleetNodesRaw, (n) => n.id);
+  const nextSpoke =
+    live?.spoke && typeof live.spoke === "object"
+      ? reuseObjectIfEqual(base.spoke, live.spoke, 6)
+      : base.spoke;
 
   return {
     ...base,
@@ -673,6 +677,7 @@ export function mergeLiveTelemetry(
     router: nextRouter,
     apNodes: nextApNodes,
     fleetNodes: nextFleetNodes,
+    spoke: nextSpoke,
     ports: nextPorts,
     clients: nextClients,
     storage: nextStorage,

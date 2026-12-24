@@ -172,6 +172,7 @@ export interface LiveTelemetryPayload {
     online?: boolean;
   }>;
   fleetNodes?: FleetNode[];
+  spoke?: NetworkSnapshot["spoke"];
   system: {
     host: string;
     routerLabel?: string;

@@ -88,6 +88,10 @@ func TokenRouteAllowed(method, p string, tok *TokenInfo) bool {
 		return tok.HasScope(ScopeRegistryWrite)
 	case method == http.MethodGet && (p == "/api/v1/ai/overview" || p == "/api/v1/ai/devices" || p == "/api/v1/ai/fleet"):
 		return tok.HasScope(ScopeRead)
+	case method == http.MethodPost && p == "/api/v1/spokes/ingest":
+		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
+	case method == http.MethodGet && p == "/api/v1/spokes/summary":
+		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
 	default:
 		return false
 	}

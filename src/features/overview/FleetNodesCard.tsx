@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { FleetNode } from "../../types/network";
+import type { FleetNode, SpokeSnapshot } from "../../types/network";
 import { CapsuleSeg, OutlineSeg, fmtUptimeZh } from "../../components/v5/UniFiPrimitives";
+import { SpokeHealthStrip } from "./SpokeHealthStrip";
 
 interface NodeAlert {
   nodeId: string;
@@ -198,9 +199,11 @@ export function FleetNodesCard({
 
 export function FleetDashboardView({
   nodes,
+  spoke,
   compact,
 }: {
   nodes?: FleetNode[];
+  spoke?: SpokeSnapshot;
   compact: boolean;
 }) {
   const [filter, setFilter] = useState<string>("all");
@@ -278,6 +281,8 @@ export function FleetDashboardView({
           </div>
         </section>
       )}
+
+      {filter === "all" && <SpokeHealthStrip spoke={spoke} compact={compact} />}
 
       {visibleGroups.length === 0 ? (
         <div className="py-8 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">

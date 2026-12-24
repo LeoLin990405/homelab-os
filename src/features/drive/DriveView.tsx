@@ -16,9 +16,12 @@ import {
   MobileDriveSelector,
   type HdIdleSummary,
 } from "./DriveOverviewSection";
+import { DualNasPanel } from "../nas/DualNasPanel";
 
 const selectStorage = (s: TelemetryState) => s.snap.storage;
 const selectGatewayIp = (s: TelemetryState) => s.snap.router.gatewayIp;
+const selectDriveSpoke = (s: TelemetryState) => s.snap.spoke;
+const selectDriveFleet = (s: TelemetryState) => s.snap.fleetNodes;
 
 function useDataDrives(snap?: NetworkSnapshot): StorageDrive[] {
   const storeStorage = useTelemetrySlice(selectStorage);
@@ -179,6 +182,10 @@ export interface DriveV5Props {
 
 export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
   const dataDrives = useDataDrives(snap);
+  const storeSpoke = useTelemetrySlice(selectDriveSpoke);
+  const storeFleet = useTelemetrySlice(selectDriveFleet);
+  const spoke = snap ? snap.spoke : storeSpoke;
+  const fleetNodes = snap ? snap.fleetNodes : storeFleet;
   const [usageRoot, setUsageRoot] = useState<"nvme" | "sata">("nvme");
   const [fileRoot, setFileRoot] = useState<"nvme" | "sata">("nvme");
   const [hdIdle, setHdIdle] = useState<HdIdleSummary | null>(null);
@@ -263,6 +270,8 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
         <div role="tabpanel" className="mx-auto flex w-full max-w-[1320px] flex-1 flex-col gap-4 px-4 py-4 md:gap-6 md:px-8 md:py-6">
           {section === "usage" && (
             <>
+              <DualNasPanel spoke={spoke} fleetNodes={fleetNodes} />
+
               <DriveUsageTelemetrySection
                 snap={snap}
                 usageRoot={usageRoot}

@@ -9,8 +9,10 @@ import { IconSearch as Search } from "../../components/v5/KubaiIcons";
 import { CapsuleSeg, MobileGlassHeader, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { DockerContainerList } from "./DockerContainerList";
 import { DockerContainerDetail } from "./DockerContainerDetail";
+import { K3sClusterPanel } from "../k3s/K3sClusterPanel";
 
 const selectDocker = (s: TelemetryState) => s.snap.docker;
+const selectSpoke = (s: TelemetryState) => s.snap.spoke;
 
 export interface DockerV5Props {
   snap?: NetworkSnapshot;
@@ -19,8 +21,13 @@ export interface DockerV5Props {
 
 export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
   const storeDocker = useTelemetrySlice(selectDocker);
+  const storeSpoke = useTelemetrySlice(selectSpoke);
   const docker = snap ? snap.docker : storeDocker;
+  const spoke = snap ? snap.spoke : storeSpoke;
   const compact = useCompactLayout();
+  const hasCluster = Boolean(spoke?.k3s || (spoke?.nas ?? []).some((n) => n.dockerAvailable));
+  const [scopeMode, setScopeMode] = useState<"cluster" | "local">("cluster");
+  const activeScope = hasCluster ? scopeMode : "local";
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "running" | "stopped">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -120,96 +127,134 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-          {!compact && <span className="u5-sec-title whitespace-nowrap">{tr("容器服务")}</span>}
-          <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ok)]">
-            {tr("{0}/{1} 运行中", runningCount, docker.length)}
-          </span>
-          <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-            CPU {totalCpu.toFixed(1)}%
-          </span>
-          <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-            {tr("内存 {0}", totalMemMb >= 1024 ? `${(totalMemMb / 1024).toFixed(2)} GB` : `${Math.round(totalMemMb)} MB`)}
-          </span>
+          {!compact && (
+            <span className="u5-sec-title whitespace-nowrap">
+              {hasCluster ? tr("K3s 与容器") : tr("容器服务")}
+            </span>
+          )}
+          {hasCluster && (
+            compact ? (
+              <OutlineSeg
+                ariaLabel={tr("容器域切换")}
+                value={activeScope}
+                onChange={setScopeMode}
+                options={[
+                  { id: "cluster", label: tr("集群与 NAS") },
+                  { id: "local", label: tr("网关容器") },
+                ]}
+              />
+            ) : (
+              <CapsuleSeg
+                value={activeScope}
+                onChange={setScopeMode}
+                options={[
+                  { id: "cluster", label: tr("集群与 NAS") },
+                  { id: "local", label: tr("网关容器") },
+                ]}
+              />
+            )
+          )}
+          {activeScope === "local" && (
+            <>
+              <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ok)]">
+                {tr("{0}/{1} 运行中", runningCount, docker.length)}
+              </span>
+              <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
+                CPU {totalCpu.toFixed(1)}%
+              </span>
+              <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
+                {tr("内存 {0}", totalMemMb >= 1024 ? `${(totalMemMb / 1024).toFixed(2)} GB` : `${Math.round(totalMemMb)} MB`)}
+              </span>
+            </>
+          )}
         </div>
 
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-          {compact ? (
-            <OutlineSeg
-              ariaLabel={tr("容器状态筛选")}
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { id: "all", label: tr("全部") },
-                { id: "running", label: tr("运行中") },
-                { id: "stopped", label: tr("已停止") },
-              ]}
-            />
-          ) : (
-            <CapsuleSeg
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { id: "all", label: tr("全部") },
-                { id: "running", label: tr("运行中") },
-                { id: "stopped", label: tr("已停止") },
-              ]}
-            />
-          )}
-          <div
-            className={
-              compact
-                ? "flex h-[var(--u5-ctrl-h)] w-full items-center gap-2 rounded-[var(--u5-r-ctrl)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-3 focus-within:border-[var(--u5-blue)]/50"
-                : "u5-search w-full sm:w-[220px]"
-            }
-          >
-            <Search size={compact ? 15 : 13.5} className="shrink-0 text-[var(--u5-ink-3)]" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={tr("搜索容器 / 镜像")}
-              aria-label={tr("搜索容器")}
+        {activeScope === "local" && (
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+            {compact ? (
+              <OutlineSeg
+                ariaLabel={tr("容器状态筛选")}
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { id: "all", label: tr("全部") },
+                  { id: "running", label: tr("运行中") },
+                  { id: "stopped", label: tr("已停止") },
+                ]}
+              />
+            ) : (
+              <CapsuleSeg
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { id: "all", label: tr("全部") },
+                  { id: "running", label: tr("运行中") },
+                  { id: "stopped", label: tr("已停止") },
+                ]}
+              />
+            )}
+            <div
               className={
                 compact
-                  ? "w-full bg-transparent text-[length:var(--u5-fs-lg)] text-[var(--u5-ink)] outline-none placeholder:text-[var(--u5-ink-3)]"
-                  : undefined
+                  ? "flex h-[var(--u5-ctrl-h)] w-full items-center gap-2 rounded-[var(--u5-r-ctrl)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-3 focus-within:border-[var(--u5-blue)]/50"
+                  : "u5-search w-full sm:w-[220px]"
               }
-            />
+            >
+              <Search size={compact ? 15 : 13.5} className="shrink-0 text-[var(--u5-ink-3)]" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={tr("搜索容器 / 镜像")}
+                aria-label={tr("搜索容器")}
+                className={
+                  compact
+                    ? "w-full bg-transparent text-[length:var(--u5-fs-lg)] text-[var(--u5-ink)] outline-none placeholder:text-[var(--u5-ink-3)]"
+                    : undefined
+                }
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {actionError && !active && (
-        <p role="alert" className="text-[var(--u5-bad)]">
-          {actionError}
-        </p>
+      {activeScope === "cluster" ? (
+        <K3sClusterPanel spoke={spoke} compact={compact} />
+      ) : (
+        <>
+          {actionError && !active && (
+            <p role="alert" className="text-[var(--u5-bad)]">
+              {actionError}
+            </p>
+          )}
+
+          <DockerContainerList
+            compact={compact}
+            containers={filtered}
+            busy={busy}
+            busyKey={busyKey}
+            locked={locked}
+            canStart={canStart}
+            pendingStop={pendingStop}
+            pendingRestart={pendingRestart}
+            onSelect={setSelectedId}
+            onAction={(c, act) => void runAction(c, act)}
+          />
+
+          <DockerContainerDetail
+            active={active}
+            compact={compact}
+            busy={busy}
+            actionError={actionError}
+            locked={locked}
+            canStart={canStart}
+            pendingStop={pendingStop}
+            pendingRestart={pendingRestart}
+            onAction={(c, act) => void runAction(c, act)}
+            onClose={() => setSelectedId(null)}
+          />
+        </>
       )}
-
-      <DockerContainerList
-        compact={compact}
-        containers={filtered}
-        busy={busy}
-        busyKey={busyKey}
-        locked={locked}
-        canStart={canStart}
-        pendingStop={pendingStop}
-        pendingRestart={pendingRestart}
-        onSelect={setSelectedId}
-        onAction={(c, act) => void runAction(c, act)}
-      />
-
-      <DockerContainerDetail
-        active={active}
-        compact={compact}
-        busy={busy}
-        actionError={actionError}
-        locked={locked}
-        canStart={canStart}
-        pendingStop={pendingStop}
-        pendingRestart={pendingRestart}
-        onAction={(c, act) => void runAction(c, act)}
-        onClose={() => setSelectedId(null)}
-      />
     </div>
   );
 }

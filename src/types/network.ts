@@ -456,7 +456,149 @@ export interface FleetNode {
 
 export type SnapshotFreshness = "connecting" | "live" | "paused" | "stale";
 
+export interface SpokeNASMD {
+  name: string;
+  level?: string;
+  state?: string;
+  raidDisks?: number;
+  syncAction?: string;
+}
+
+export interface SpokeNASArray {
+  name: string;
+  comment?: string;
+  level?: string;
+  mountpoint?: string;
+  usedGb: number;
+  totalGb: number;
+  usedPct: number;
+  md?: SpokeNASMD[];
+}
+
+export interface SpokeNASDisk {
+  name: string;
+  model?: string;
+  group?: string;
+  firmware?: string;
+  sizeGb?: number;
+  tempC?: number;
+  health?: string;
+}
+
+export interface SpokeNASContainer {
+  id: string;
+  name: string;
+  image?: string;
+  state: string;
+  status?: string;
+  project?: string;
+  ports?: string[];
+}
+
+export interface SpokeNASSnapshot {
+  profile: string;
+  name?: string;
+  online: boolean;
+  error?: string;
+  cpuModel?: string;
+  cpuBusyPct?: number;
+  load1?: number;
+  tempC?: number;
+  memUsedGb?: number;
+  memTotalGb?: number;
+  swapUsedGb?: number;
+  swapTotalGb?: number;
+  arrays?: SpokeNASArray[];
+  disks?: SpokeNASDisk[];
+  dockerAvailable: boolean;
+  dockerRunning?: number;
+  dockerTotal?: number;
+  containers?: SpokeNASContainer[];
+  appsTotal?: number;
+  appsUpgradeable?: number;
+}
+
+export interface SpokeK3sNode {
+  name: string;
+  ready: boolean;
+  roles?: string[];
+  ip?: string;
+  version?: string;
+  os?: string;
+}
+
+export interface SpokeK3sNamespace {
+  name: string;
+  total: number;
+  running: number;
+  succeeded: number;
+  unhealthy: number;
+}
+
+export interface SpokeK3sPod {
+  namespace: string;
+  name: string;
+  phase: string;
+  reason?: string;
+  restarts?: number;
+  node?: string;
+}
+
+export interface SpokeDevURL {
+  name: string;
+  url: string;
+}
+
+export interface SpokeK3sSnapshot {
+  online: boolean;
+  error?: string;
+  nodeCount: number;
+  readyNodes: number;
+  totalPods: number;
+  runningPods: number;
+  unhealthyCount: number;
+  nodes?: SpokeK3sNode[];
+  namespaces?: SpokeK3sNamespace[];
+  unhealthyPods?: SpokeK3sPod[];
+  devUrls?: SpokeDevURL[];
+}
+
+export interface SpokeThermalHost {
+  host: string;
+  driver?: string;
+  quality?: string;
+  cpuMaxC?: number;
+  gpuMaxC?: number;
+  storageMaxC?: number;
+  fanRpm?: number;
+  batteryPct?: number;
+  policy?: string;
+  hardGuard?: string;
+}
+
+export interface SpokeOpsHost {
+  host: string;
+  sshOk: boolean;
+  crossdeskOk: boolean;
+  egoOk?: boolean;
+  locked?: boolean;
+  detail?: string;
+}
+
+export interface SpokeSnapshot {
+  source: string;
+  updatedAt: number;
+  staleAfterSec: number;
+  ageSec?: number;
+  stale: boolean;
+  nas?: SpokeNASSnapshot[];
+  k3s?: SpokeK3sSnapshot;
+  thermal?: SpokeThermalHost[];
+  ops?: SpokeOpsHost[];
+}
+
 export interface NetworkSnapshot {
+  spoke?: SpokeSnapshot;
   freshness: SnapshotFreshness;
   flowsFreshness?: "live" | "stale";
   activeApps?: ActiveAppsSummary;
