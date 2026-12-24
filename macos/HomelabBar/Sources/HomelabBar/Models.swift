@@ -104,6 +104,42 @@ struct SpokeSnapshot: Codable, Sendable {
     let nas: [SpokeNASSnapshot]?
     let k3s: SpokeK3sSnapshot?
     let thermal: [SpokeThermalHost]?
+    let knowledge: SpokeKnowledgeSnapshot?
+}
+
+struct SpokeKnowledgeSnapshot: Codable, Sendable {
+    let memfw: SpokeMemfwStatus?
+    let qmd: SpokeQMDStatus?
+    let qdrant: SpokeQdrantStatus?
+    let lancedb: SpokeLanceDBStatus?
+}
+
+struct SpokeMemfwStatus: Codable, Sendable {
+    let available: Bool?
+    let memories: Int?
+    let pendingCandidates: Int?
+    let sessions: Int?
+    let turns: Int?
+    let authoritativeRows: Int?
+}
+
+struct SpokeQMDStatus: Codable, Sendable {
+    let available: Bool?
+    let activeDocs: Int?
+    let vectorDocs: Int?
+    let coveragePct: Double?
+    let indexSizeMb: Double?
+}
+
+struct SpokeQdrantStatus: Codable, Sendable {
+    let online: Bool?
+    let points: Int?
+}
+
+struct SpokeLanceDBStatus: Codable, Sendable {
+    let online: Bool?
+    let sources: Int?
+    let chunks: Int?
 }
 
 struct SpokeNASSnapshot: Codable, Sendable, Identifiable {

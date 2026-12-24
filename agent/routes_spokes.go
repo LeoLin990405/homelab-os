@@ -151,6 +151,7 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 		if len(snap.Ops) == 0 && len(prev.Ops) > 0 {
 			snap.Ops = prev.Ops
 		}
+		snap.Knowledge = mergeKnowledgeSnapshot(prev.Knowledge, snap.Knowledge)
 	}
 	h.a.cache.spoke = &snap
 	h.a.cache.mu.Unlock()
@@ -197,4 +198,37 @@ func (h servicesRoutes) handleSpokesSummary(w http.ResponseWriter, r *http.Reque
 		"available": true,
 		"spoke":     snap,
 	})
+}
+
+func mergeKnowledgeSnapshot(prev, cur *model.SpokeKnowledgeSnapshot) *model.SpokeKnowledgeSnapshot {
+	if cur == nil {
+		return prev
+	}
+	if prev == nil {
+		return cur
+	}
+	merged := *cur
+	if merged.QMD == nil || !merged.QMD.Available {
+		if prev.QMD != nil && prev.QMD.Available {
+			merged.QMD = prev.QMD
+		}
+	}
+	if merged.Qdrant == nil || !merged.Qdrant.Online {
+		if prev.Qdrant != nil && prev.Qdrant.Online {
+			merged.Qdrant = prev.Qdrant
+		}
+	}
+	if merged.LanceDB == nil {
+		merged.LanceDB = prev.LanceDB
+	}
+	if prev.Memfw != nil && prev.Memfw.Memories > 0 {
+		if merged.Memfw == nil || merged.Memfw.Memories == 0 {
+			cp := *prev.Memfw
+			if merged.Memfw != nil && merged.Memfw.AuthoritativeRows > 0 {
+				cp.AuthoritativeRows = merged.Memfw.AuthoritativeRows
+			}
+			merged.Memfw = &cp
+		}
+	}
+	return &merged
 }

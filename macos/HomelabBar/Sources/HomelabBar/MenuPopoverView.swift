@@ -279,6 +279,21 @@ struct MenuPopoverView: View {
                 }
             }
 
+            if let kn = store.overview?.spoke?.knowledge {
+                HStack {
+                    Circle()
+                        .fill((kn.qmd?.available == true || kn.memfw?.available == true) ? Color.green : Color.orange)
+                        .frame(width: 6, height: 6)
+                    Text("知识库 & 记忆")
+                        .font(.caption.weight(.medium))
+                    Spacer()
+                    Text("QMD \(kn.qmd?.activeDocs ?? 0) 篇 · 记忆 \(kn.memfw?.memories ?? 0) · 候选 \(kn.memfw?.pendingCandidates ?? 0)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
             ForEach(store.overview?.spoke?.nas ?? []) { nas in
                 HStack {
                     Circle()

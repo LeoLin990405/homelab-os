@@ -316,6 +316,14 @@ export function CommandCenterView({
                 </div>
               ))
             )}
+            {spoke?.knowledge && (
+              <div className="flex items-center justify-between gap-3 py-2.5">
+                <span className="font-medium text-[var(--u5-ink-2)]">{tr("知识库 / 记忆")}</span>
+                <span className="u5-mono text-[var(--u5-ink)]">
+                  QMD {(spoke.knowledge.qmd?.activeDocs ?? 0).toLocaleString("en-US")} · memfw {(spoke.knowledge.memfw?.memories ?? 0).toLocaleString("en-US")}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

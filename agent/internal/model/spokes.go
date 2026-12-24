@@ -188,16 +188,80 @@ type SpokeOpsHost struct {
 	Detail      string `json:"detail,omitempty"`
 }
 
+type SpokeMemfwStatus struct {
+	Available         bool    `json:"available"`
+	State             string  `json:"state,omitempty"`
+	Memories          int     `json:"memories"`
+	MemoryDocs        int     `json:"memoryDocs,omitempty"`
+	ChangeEvents      int     `json:"changeEvents,omitempty"`
+	PendingCandidates int     `json:"pendingCandidates"`
+	ConflictsOpen     int     `json:"conflictsOpen"`
+	Sessions          int     `json:"sessions,omitempty"`
+	Turns             int     `json:"turns,omitempty"`
+	EpisodesDone      int     `json:"episodesDone,omitempty"`
+	EpisodesPending   int     `json:"episodesPending,omitempty"`
+	Summaries24h      int     `json:"summaries24h,omitempty"`
+	VaultDiskMB       float64 `json:"vaultDiskMb,omitempty"`
+	ConversationsMB   float64 `json:"conversationsMb,omitempty"`
+	LastRunStatus     string  `json:"lastRunStatus,omitempty"`
+	AuthoritativeRows int     `json:"authoritativeRows,omitempty"`
+	Error             string  `json:"error,omitempty"`
+}
+
+type SpokeQMDStatus struct {
+	Available      bool    `json:"available"`
+	Generation     string  `json:"generation,omitempty"`
+	BuiltAt        string  `json:"builtAt,omitempty"`
+	BuiltOn        string  `json:"builtOn,omitempty"`
+	ActiveDocs     int     `json:"activeDocs"`
+	VectorDocs     int     `json:"vectorDocs"`
+	MissingVectors int     `json:"missingVectors"`
+	CoveragePct    float64 `json:"coveragePct"`
+	IndexSizeMB    float64 `json:"indexSizeMb,omitempty"`
+	Collections    int     `json:"collections,omitempty"`
+	Error          string  `json:"error,omitempty"`
+}
+
+type SpokeQdrantStatus struct {
+	Online      bool   `json:"online"`
+	Status      string `json:"status,omitempty"`
+	Collection  string `json:"collection,omitempty"`
+	Points      int    `json:"points"`
+	Collections int    `json:"collections,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+type SpokeLanceDBStatus struct {
+	Online     bool    `json:"online"`
+	Version    string  `json:"version,omitempty"`
+	EmbedModel string  `json:"embedModel,omitempty"`
+	OllamaOK   bool    `json:"ollamaOk"`
+	DiskMB     float64 `json:"diskMb,omitempty"`
+	Sources    int     `json:"sources"`
+	Chunks     int     `json:"chunks"`
+	Links      int     `json:"links"`
+	Error      string  `json:"error,omitempty"`
+}
+
+type SpokeKnowledgeSnapshot struct {
+	UpdatedAt int64               `json:"updatedAt,omitempty"`
+	Memfw     *SpokeMemfwStatus   `json:"memfw,omitempty"`
+	QMD       *SpokeQMDStatus     `json:"qmd,omitempty"`
+	Qdrant    *SpokeQdrantStatus  `json:"qdrant,omitempty"`
+	LanceDB   *SpokeLanceDBStatus `json:"lancedb,omitempty"`
+}
+
 type SpokeSnapshot struct {
-	Source        string             `json:"source"`
-	UpdatedAt     int64              `json:"updatedAt"`
-	StaleAfterSec int                `json:"staleAfterSec"`
-	AgeSec        int64              `json:"ageSec,omitempty"`
-	Stale         bool               `json:"stale"`
-	NAS           []SpokeNASSnapshot `json:"nas,omitempty"`
-	K3s           *SpokeK3sSnapshot  `json:"k3s,omitempty"`
-	Thermal       []SpokeThermalHost `json:"thermal,omitempty"`
-	Ops           []SpokeOpsHost     `json:"ops,omitempty"`
+	Source        string                  `json:"source"`
+	UpdatedAt     int64                   `json:"updatedAt"`
+	StaleAfterSec int                     `json:"staleAfterSec"`
+	AgeSec        int64                   `json:"ageSec,omitempty"`
+	Stale         bool                    `json:"stale"`
+	NAS           []SpokeNASSnapshot      `json:"nas,omitempty"`
+	K3s           *SpokeK3sSnapshot       `json:"k3s,omitempty"`
+	Thermal       []SpokeThermalHost      `json:"thermal,omitempty"`
+	Ops           []SpokeOpsHost          `json:"ops,omitempty"`
+	Knowledge     *SpokeKnowledgeSnapshot `json:"knowledge,omitempty"`
 }
 
 func (s *SpokeSnapshot) WithFreshness(now time.Time) *SpokeSnapshot {

@@ -334,6 +334,8 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 		return c.execThermalAction(ctx, action, args)
 	case strings.HasPrefix(action, "ops."):
 		return c.execOpsAction(ctx, action, args)
+	case action == "knowledge.status":
+		return c.collectKnowledge(ctx), nil
 	default:
 		return nil, fmt.Errorf("unsupported action: %s", action)
 	}

@@ -206,6 +206,15 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead, action: "knowledge.status", tier: "L0",
+		def: toolDef{
+			Name:        "knowledge_stack_status",
+			Description: "Read-only operational counts for QMD knowledge base (docs/vectors/coverage), memfw memory vault (memories/candidates/sessions/turns), Qdrant points, and LanceDB health (no private content).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {

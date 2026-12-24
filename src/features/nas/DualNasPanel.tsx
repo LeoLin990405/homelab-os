@@ -2,6 +2,7 @@ import { useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { FleetNode, SpokeNASSnapshot, SpokeSnapshot } from "../../types/network";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
+import { KnowledgeMemoryPanel } from "./KnowledgeMemoryPanel";
 
 function fmtSize(gb: number): string {
   return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
@@ -120,6 +121,8 @@ export function DualNasPanel({
           </pre>
         </div>
       )}
+
+      <KnowledgeMemoryPanel initial={spoke?.knowledge} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {(spokeNas.length > 0

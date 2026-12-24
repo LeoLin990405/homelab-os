@@ -647,6 +647,69 @@ export interface SpokeOpsHost {
   detail?: string;
 }
 
+export interface SpokeMemfwStatus {
+  available: boolean;
+  state?: string;
+  memories: number;
+  memoryDocs?: number;
+  changeEvents?: number;
+  pendingCandidates: number;
+  conflictsOpen: number;
+  sessions?: number;
+  turns?: number;
+  episodesDone?: number;
+  episodesPending?: number;
+  summaries24h?: number;
+  vaultDiskMb?: number;
+  conversationsMb?: number;
+  lastRunStatus?: string;
+  authoritativeRows?: number;
+  error?: string;
+}
+
+export interface SpokeQMDStatus {
+  available: boolean;
+  generation?: string;
+  builtAt?: string;
+  builtOn?: string;
+  activeDocs: number;
+  vectorDocs: number;
+  missingVectors: number;
+  coveragePct: number;
+  indexSizeMb?: number;
+  collections?: number;
+  error?: string;
+}
+
+export interface SpokeQdrantStatus {
+  online: boolean;
+  status?: string;
+  collection?: string;
+  points: number;
+  collections?: number;
+  error?: string;
+}
+
+export interface SpokeLanceDBStatus {
+  online: boolean;
+  version?: string;
+  embedModel?: string;
+  ollamaOk: boolean;
+  diskMb?: number;
+  sources: number;
+  chunks: number;
+  links: number;
+  error?: string;
+}
+
+export interface SpokeKnowledgeSnapshot {
+  updatedAt?: number;
+  memfw?: SpokeMemfwStatus;
+  qmd?: SpokeQMDStatus;
+  qdrant?: SpokeQdrantStatus;
+  lancedb?: SpokeLanceDBStatus;
+}
+
 export interface SpokeSnapshot {
   source: string;
   updatedAt: number;
@@ -657,6 +720,7 @@ export interface SpokeSnapshot {
   k3s?: SpokeK3sSnapshot;
   thermal?: SpokeThermalHost[];
   ops?: SpokeOpsHost[];
+  knowledge?: SpokeKnowledgeSnapshot;
 }
 
 export interface NetworkSnapshot {

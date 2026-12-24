@@ -124,6 +124,7 @@ func detectCapabilities() []string {
 	if findHomeTool("bin/homelab-status") != "" || findHomeTool("bin/fleet-ego") != "" {
 		caps = append(caps, "ops")
 	}
+	caps = append(caps, "knowledge")
 	return caps
 }
 
@@ -159,8 +160,9 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 	var k3s *model.SpokeK3sSnapshot
 	var thermal []model.SpokeThermalHost
 	var ops []model.SpokeOpsHost
+	var knowledge *model.SpokeKnowledgeSnapshot
 
-	wg.Add(4)
+	wg.Add(5)
 	go func() {
 		defer recoverTask("collect.nas")
 		defer wg.Done()
@@ -181,6 +183,11 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 		defer wg.Done()
 		ops = collectOps(ctx)
 	}()
+	go func() {
+		defer recoverTask("collect.knowledge")
+		defer wg.Done()
+		knowledge = c.collectKnowledge(ctx)
+	}()
 	wg.Wait()
 
 	return model.SpokeSnapshot{
@@ -191,6 +198,7 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 		K3s:           k3s,
 		Thermal:       thermal,
 		Ops:           ops,
+		Knowledge:     knowledge,
 	}
 }
 

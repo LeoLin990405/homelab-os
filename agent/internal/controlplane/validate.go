@@ -340,5 +340,9 @@ func thermalOpsSpecs() []ActionSpec {
 				return nil
 			},
 		},
+		{
+			Name: "knowledge.status", Tier: "L0", Scope: auth.ScopeRead, Capability: "knowledge",
+			Description: "Inspect read-only Knowledge Base (QMD/LanceDB) and memfw memory/conversation/Qdrant counts", TimeoutSec: 20,
+		},
 	}
 }

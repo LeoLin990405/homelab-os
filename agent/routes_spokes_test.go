@@ -78,6 +78,28 @@ func TestSpokeScopeAndIngestSummaryRoundtrip(t *testing.T) {
 		t.Fatal("expected snapshot older than TTL to be marked stale")
 	}
 	a.life.workers.Wait()
+	time.Sleep(15 * time.Millisecond)
+}
+
+func TestMergeKnowledgeSnapshot(t *testing.T) {
+	prev := &model.SpokeKnowledgeSnapshot{
+		Memfw:  &model.SpokeMemfwStatus{Available: true, Memories: 1862, PendingCandidates: 144, Sessions: 15199},
+		QMD:    &model.SpokeQMDStatus{Available: true, ActiveDocs: 42274, VectorDocs: 41301, CoveragePct: 98.4},
+		Qdrant: &model.SpokeQdrantStatus{Online: true, Points: 1862},
+	}
+	// Secondary/primary spoke without local memfw vault reports only HA500 QMD + authoritative rows
+	cur := &model.SpokeKnowledgeSnapshot{
+		Memfw:  &model.SpokeMemfwStatus{Available: true, AuthoritativeRows: 2257},
+		QMD:    &model.SpokeQMDStatus{Available: true, ActiveDocs: 42300, VectorDocs: 41400, CoveragePct: 98.6},
+		Qdrant: &model.SpokeQdrantStatus{Online: true, Points: 1865},
+	}
+	merged := mergeKnowledgeSnapshot(prev, cur)
+	if merged.Memfw.Memories != 1862 || merged.Memfw.AuthoritativeRows != 2257 {
+		t.Fatalf("expected merged memfw to keep 1862 memories and update authRows=2257, got %+v", merged.Memfw)
+	}
+	if merged.QMD.ActiveDocs != 42300 || merged.Qdrant.Points != 1865 {
+		t.Fatalf("expected fresh QMD/Qdrant to win, got qmd=%+v qdrant=%+v", merged.QMD, merged.Qdrant)
+	}
 }
 
 func TestFleetOfflineDebounce(t *testing.T) {
