@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -102,7 +101,7 @@ func (h servicesRoutes) handleV2ActionRun(w http.ResponseWriter, r *http.Request
 		Action string         `json:"action"`
 		Args   map[string]any `json:"args"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil {
+	if err := decodeJSONBody(w, r, &req, 32<<10); err != nil {
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid action request JSON")
 		return
 	}
@@ -247,7 +246,7 @@ func (h servicesRoutes) handleV2SpokeResult(w http.ResponseWriter, r *http.Reque
 		Result  json.RawMessage `json:"result"`
 		Error   string          `json:"error"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxActionResultBytes)).Decode(&req); err != nil {
+	if err := decodeJSONBody(w, r, &req, maxActionResultBytes); err != nil {
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid spoke result JSON")
 		return
 	}

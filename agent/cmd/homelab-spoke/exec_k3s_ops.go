@@ -86,8 +86,12 @@ func collectK3sOverview(ctx context.Context) *model.SpokeK3sSnapshot {
 	var nDoc, pDoc struct {
 		Items []map[string]any `json:"items"`
 	}
-	_ = json.Unmarshal(nodesRaw, &nDoc)
-	_ = json.Unmarshal(podsRaw, &pDoc)
+	if err := json.Unmarshal(nodesRaw, &nDoc); err != nil {
+		return &model.SpokeK3sSnapshot{Online: false, Error: "invalid nodes json: " + err.Error()}
+	}
+	if err := json.Unmarshal(podsRaw, &pDoc); err != nil {
+		return &model.SpokeK3sSnapshot{Online: false, Error: "invalid pods json: " + err.Error()}
+	}
 
 	snap := &model.SpokeK3sSnapshot{Online: true, DevURLs: parseDevURLs(ctx)}
 	for _, it := range nDoc.Items {
@@ -354,7 +358,9 @@ func (c spokeConfig) execNASAction(ctx context.Context, action string, args map[
 			return nil, err
 		}
 		var doc map[string]any
-		_ = json.Unmarshal(raw, &doc)
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return nil, fmt.Errorf("invalid storage overview json: %w", err)
+		}
 		arrs, disks := parseFnosStorageRaw(doc)
 		return map[string]any{"profile": profile, "arrays": arrs, "disks": disks}, nil
 	case "nas.docker_ls":
@@ -424,7 +430,9 @@ func (c spokeConfig) execComputeAction(ctx context.Context, action string, args 
 		var doc struct {
 			Items []map[string]any `json:"items"`
 		}
-		_ = json.Unmarshal(raw, &doc)
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return nil, fmt.Errorf("invalid pods json: %w", err)
+		}
 		var pods []model.SpokeK3sPod
 		for _, it := range doc.Items {
 			meta, _ := it["metadata"].(map[string]any)
@@ -480,7 +488,9 @@ func (c spokeConfig) execComputeAction(ctx context.Context, action string, args 
 		var doc struct {
 			Items []map[string]any `json:"items"`
 		}
-		_ = json.Unmarshal(raw, &doc)
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return nil, fmt.Errorf("invalid pods json: %w", err)
+		}
 		var evs []map[string]any
 		for i := len(doc.Items) - 1; i >= 0 && len(evs) < 40; i-- {
 			it := doc.Items[i]
