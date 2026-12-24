@@ -358,7 +358,9 @@ export function UniFiShell({
             </button>
           )}
 
-          <GlobalSearch snap={snap} onGo={onSearchGo} />
+          <span className="lg:hidden">
+            <GlobalSearch snap={snap} onGo={onSearchGo} />
+          </span>
 
           <button
             type="button"

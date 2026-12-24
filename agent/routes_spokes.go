@@ -139,10 +139,8 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 	prev := h.a.cache.spoke
 	firstSync := prev == nil
 	if prev != nil && !prev.WithFreshness(time.Now()).Stale {
-		if len(snap.NAS) == 0 && len(prev.NAS) > 0 {
-			snap.NAS = prev.NAS
-		}
-		if snap.K3s == nil && prev.K3s != nil {
+		snap.NAS = mergeNASSnapshots(prev.NAS, snap.NAS)
+		if (snap.K3s == nil || !snap.K3s.Online) && prev.K3s != nil && prev.K3s.Online {
 			snap.K3s = prev.K3s
 		}
 		if len(snap.Thermal) == 0 && len(prev.Thermal) > 0 {
@@ -198,6 +196,30 @@ func (h servicesRoutes) handleSpokesSummary(w http.ResponseWriter, r *http.Reque
 		"available": true,
 		"spoke":     snap,
 	})
+}
+
+func mergeNASSnapshots(prev, cur []model.SpokeNASSnapshot) []model.SpokeNASSnapshot {
+	if len(cur) == 0 {
+		return prev
+	}
+	if len(prev) == 0 {
+		return cur
+	}
+	prevByProf := make(map[string]model.SpokeNASSnapshot, len(prev))
+	for _, p := range prev {
+		prevByProf[strings.ToLower(p.Profile)] = p
+	}
+	out := make([]model.SpokeNASSnapshot, len(cur))
+	for i, c := range cur {
+		if !c.Online {
+			if p, ok := prevByProf[strings.ToLower(c.Profile)]; ok && p.Online {
+				out[i] = p
+				continue
+			}
+		}
+		out[i] = c
+	}
+	return out
 }
 
 func mergeKnowledgeSnapshot(prev, cur *model.SpokeKnowledgeSnapshot) *model.SpokeKnowledgeSnapshot {

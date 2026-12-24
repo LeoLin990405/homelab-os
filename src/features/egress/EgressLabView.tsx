@@ -315,10 +315,10 @@ export function EgressLabView({
                       </div>
                     </div>
                     <div className="col-span-7 flex items-center justify-end gap-3 u5-mono sm:col-span-4">
-                      <span className={statusTone}>
+                      <span className={`whitespace-nowrap ${statusTone}`}>
                         {t.riskFlag ? `HTTP ${t.httpStatus} (${tr("风控")})` : t.httpStatus ? `HTTP ${t.httpStatus}` : tr("超时")}
                       </span>
-                      <span className="w-[52px] text-right text-[var(--u5-ink-2)]">
+                      <span className="w-[52px] shrink-0 whitespace-nowrap text-right text-[var(--u5-ink-2)]">
                         {t.latencyMs ? `${Math.round(t.latencyMs)} ms` : "-"}
                       </span>
                     </div>
@@ -345,8 +345,8 @@ export function EgressLabView({
                 { label: tr("每周自动网络审计"), ok: audit?.guardrails.weeklyAuditActive },
               ].map((item) => (
                 <div key={item.label} className="flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-3 py-2">
-                  <span className="truncate text-[var(--u5-ink-2)]">{item.label}</span>
-                  <span className={`u5-mono font-medium ${item.ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
+                  <span className="min-w-0 truncate text-[var(--u5-ink-2)]">{item.label}</span>
+                  <span className={`u5-mono shrink-0 whitespace-nowrap font-medium ${item.ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
                     {item.ok ? tr("生效") : tr("未启用")}
                   </span>
                 </div>

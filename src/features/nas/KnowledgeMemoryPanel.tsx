@@ -95,28 +95,28 @@ export function KnowledgeMemoryPanel({
 
       {errMsg && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{errMsg}</div>}
 
-      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] xl:grid-cols-3 xl:divide-x xl:divide-y-0">
         {/* Column 1: memfw Memory Vault */}
-        <div className="flex flex-col justify-between gap-3 py-4 lg:py-5 lg:pr-6">
+        <div className="flex min-w-0 flex-col justify-between gap-3 py-4 xl:py-5 xl:pr-5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className={`h-2 w-2 rounded-full ${mem?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"}`} />
-              <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${mem?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"}`} />
+              <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                 {tr("memfw 记忆库")}
               </span>
             </div>
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{mem?.state || "-"}</span>
+            <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{mem?.state || "-"}</span>
           </div>
 
-          <div className="flex items-baseline gap-6">
+          <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
             <div>
-              <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("有效记忆")}</div>
+              <div className="whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("有效记忆")}</div>
               <div className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-none text-[var(--u5-ink)]">
                 {fmtInt(mem?.memories)}
               </div>
             </div>
             <div>
-              <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("待审候选")}</div>
+              <div className="whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("待审候选")}</div>
               <div className={`u5-mono text-[length:var(--u5-fs-lg)] font-semibold leading-tight ${(mem?.pendingCandidates ?? 0) > 100 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink)]"}`}>
                 {fmtInt(mem?.pendingCandidates)}
               </div>
@@ -148,21 +148,21 @@ export function KnowledgeMemoryPanel({
         </div>
 
         {/* Column 2: QMD Unified Knowledge Base */}
-        <div className="flex flex-col justify-between gap-3 py-4 lg:px-6 lg:py-5">
+        <div className="flex min-w-0 flex-col justify-between gap-3 py-4 xl:px-5 xl:py-5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className={`h-2 w-2 rounded-full ${qmd?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-              <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${qmd?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+              <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                 {tr("QMD 统一知识库")}
               </span>
             </div>
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{qmd?.builtOn || "-"}</span>
+            <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{qmd?.builtOn || "-"}</span>
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("活跃文档")}</div>
-              <div className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-none text-[var(--u5-ink)]">
+            <div className="min-w-0">
+              <div className="whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("活跃文档")}</div>
+              <div className="truncate u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-none text-[var(--u5-ink)]">
                 {fmtInt(qmd?.activeDocs)}
               </div>
             </div>
@@ -194,24 +194,24 @@ export function KnowledgeMemoryPanel({
         </div>
 
         {/* Column 3: Vector & Retrieval Engines */}
-        <div className="flex flex-col justify-between gap-3 py-4 lg:py-5 lg:pl-6">
+        <div className="flex min-w-0 flex-col justify-between gap-3 py-4 xl:py-5 xl:pl-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+            <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
               {tr("向量与检索底座")}
             </span>
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">HA500</span>
+            <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">HA500</span>
           </div>
 
           <div className="flex flex-1 flex-col justify-center divide-y divide-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
             <div className="flex items-center justify-between gap-2 py-3">
-              <div className="flex items-center gap-2">
-                <span className={`h-2 w-2 rounded-full ${qdrant?.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                <div>
-                  <div className="font-medium text-[var(--u5-ink)]">{tr("Qdrant 向量点")}</div>
-                  <div className="u5-mono text-[var(--u5-ink-3)]">{qdrant?.collection || "fleet-memfw-view"}</div>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${qdrant?.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-[var(--u5-ink)]">{tr("Qdrant 向量点")}</div>
+                  <div className="truncate u5-mono text-[var(--u5-ink-3)]">{qdrant?.collection || "fleet-memfw-view"}</div>
                 </div>
               </div>
-              <div className="text-right u5-mono">
+              <div className="shrink-0 text-right u5-mono">
                 <div className="text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">{fmtInt(qdrant?.points)}</div>
                 <div className={qdrant?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
                   {qdrant?.status || (qdrant?.online ? tr("在线") : tr("离线"))}
@@ -220,20 +220,20 @@ export function KnowledgeMemoryPanel({
             </div>
 
             <div className="flex items-center justify-between gap-2 py-3">
-              <div className="flex items-center gap-2">
-                <span className={`h-2 w-2 rounded-full ${lance?.online ? (lance.sources > 0 ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]") : "bg-[var(--u5-bad)]"}`} />
-                <div>
-                  <div className="font-medium text-[var(--u5-ink)]">{tr("LanceDB 索引表")}</div>
-                  <div className="u5-mono text-[var(--u5-ink-3)]">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${lance?.online ? (lance.sources > 0 ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]") : "bg-[var(--u5-bad)]"}`} />
+                <div className="min-w-0">
+                  <div className="truncate font-medium text-[var(--u5-ink)]">{tr("LanceDB 索引表")}</div>
+                  <div className="truncate u5-mono text-[var(--u5-ink-3)]">
                     {lance?.embedModel || "bge-m3"} · {lance?.ollamaOk ? "Ollama OK" : "Ollama !"}
                   </div>
                 </div>
               </div>
-              <div className="text-right u5-mono">
+              <div className="shrink-0 text-right u5-mono">
                 <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
                   {lance ? `${lance.sources}/${lance.chunks}/${lance.links}` : "-"}
                 </div>
-                <div className={lance?.sources === 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-3)]"}>
+                <div className={`whitespace-nowrap ${lance?.sources === 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-3)]"}`}>
                   {lance?.sources === 0 ? tr("空表待灌入") : fmtSizeMB(lance?.diskMb)}
                 </div>
               </div>
