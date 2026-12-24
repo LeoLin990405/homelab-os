@@ -304,8 +304,14 @@ func probeSplitTarget(ctx context.Context, name, lane, targetURL, proxyURL, loca
 	out.HTTPStatus = resp.StatusCode
 	out.LatencyMs = round1(float64(time.Since(start).Milliseconds()))
 	out.Reachable = resp.StatusCode > 0 && resp.StatusCode < 500
-	if resp.StatusCode == 403 || resp.StatusCode == 429 {
-		out.RiskFlag = "challenge_or_rate_limit"
+	if resp.StatusCode == 403 {
+		if strings.EqualFold(strings.TrimSpace(resp.Header.Get("cf-mitigated")), "challenge") {
+			out.RiskFlag = "cf_challenge"
+		} else {
+			out.RiskFlag = "blocked"
+		}
+	} else if resp.StatusCode == 429 {
+		out.RiskFlag = "rate_limit"
 	}
 	return out
 }

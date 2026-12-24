@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { FleetNode } from "../../types/network";
+import type { FleetNode, SpokeOpsHost } from "../../types/network";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { fmtCompactRate } from "../../lib/format";
 import {
@@ -28,7 +28,7 @@ interface AlertRow {
   target: "machines" | "compute" | "egress";
 }
 
-function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: number): AlertRow[] {
+function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: number, opsHosts: SpokeOpsHost[]): AlertRow[] {
   const out: AlertRow[] = [];
   if (!wanOnline) {
     out.push({ id: "wan", source: tr("主路由出口"), severity: "critical", text: tr("WAN 未连接"), target: "egress" });
@@ -68,6 +68,26 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
           target: "machines",
         });
       }
+    }
+  }
+  for (const o of opsHosts) {
+    if (o.detail && o.detail.includes("DUP!")) {
+      out.push({
+        id: `dup-${o.host}`,
+        source: o.host,
+        severity: "warn",
+        text: tr("CrossDesk 进程重复 (DUP!)"),
+        target: "machines",
+      });
+    }
+    if (o.sshOk && o.locked === true) {
+      out.push({
+        id: `lock-${o.host}`,
+        source: o.host,
+        severity: "warn",
+        text: tr("Windows 锁屏态 (Ego 不可用)"),
+        target: "machines",
+      });
     }
   }
   if (unhealthyPods > 0) {
@@ -139,8 +159,8 @@ export function CommandCenterView({
   const knowledge = spoke?.knowledge;
   const onlineSpokes = spokes.filter((s) => s.online);
   const alerts = useMemo(
-    () => gatherAlerts(nodes, wanOnline, k3s?.unhealthyCount ?? 0),
-    [nodes, wanOnline, k3s?.unhealthyCount],
+    () => gatherAlerts(nodes, wanOnline, k3s?.unhealthyCount ?? 0, spoke?.ops ?? []),
+    [nodes, wanOnline, k3s?.unhealthyCount, spoke?.ops],
   );
   const vpsNodes = useMemo(
     () => nodes.filter((n) => (n.tags ?? []).includes("vps") || (n.group ?? "").includes("VPS")),

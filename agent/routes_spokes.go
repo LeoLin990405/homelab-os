@@ -146,9 +146,7 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 		if len(snap.Thermal) == 0 && len(prev.Thermal) > 0 {
 			snap.Thermal = prev.Thermal
 		}
-		if len(snap.Ops) == 0 && len(prev.Ops) > 0 {
-			snap.Ops = prev.Ops
-		}
+		snap.Ops = mergeOpsSnapshots(prev.Ops, snap.Ops)
 		snap.Knowledge = mergeKnowledgeSnapshot(prev.Knowledge, snap.Knowledge)
 	}
 	h.a.cache.spoke = &snap
@@ -253,4 +251,28 @@ func mergeKnowledgeSnapshot(prev, cur *model.SpokeKnowledgeSnapshot) *model.Spok
 		}
 	}
 	return &merged
+}
+
+func mergeOpsSnapshots(prev, cur []model.SpokeOpsHost) []model.SpokeOpsHost {
+	if len(cur) == 0 {
+		return prev
+	}
+	if len(prev) == 0 {
+		return cur
+	}
+	prevByHost := make(map[string]model.SpokeOpsHost, len(prev))
+	for _, p := range prev {
+		prevByHost[strings.ToLower(p.Host)] = p
+	}
+	out := make([]model.SpokeOpsHost, len(cur))
+	for i, c := range cur {
+		if !c.SSHOk {
+			if p, ok := prevByHost[strings.ToLower(c.Host)]; ok && p.SSHOk {
+				out[i] = p
+				continue
+			}
+		}
+		out[i] = c
+	}
+	return out
 }

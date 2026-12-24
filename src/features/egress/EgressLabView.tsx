@@ -78,6 +78,73 @@ function PurityRing({ score, grade }: { score?: number; grade?: string }) {
   );
 }
 
+function TargetProbeRow({ t, maxLatency }: { t: EgressAuditResult["targets"][number]; maxLatency: number }) {
+  const isCfChallenge = t.riskFlag === "cf_challenge";
+  const isHardBlock = t.riskFlag === "blocked";
+  const isWarnRisk = Boolean(t.riskFlag) && !isCfChallenge && !isHardBlock;
+  const statusTone = isHardBlock
+    ? "text-[var(--u5-bad)]"
+    : isWarnRisk
+      ? "text-[var(--u5-warn)]"
+      : isCfChallenge
+        ? "text-[var(--u5-blue)]"
+        : t.reachable
+          ? "text-[var(--u5-ok)]"
+          : "text-[var(--u5-bad)]";
+  const dotTone = isHardBlock
+    ? "bg-[var(--u5-bad)]"
+    : isWarnRisk
+      ? "bg-[var(--u5-warn)]"
+      : isCfChallenge
+        ? "bg-[var(--u5-blue)]"
+        : t.reachable
+          ? "bg-[var(--u5-ok)]"
+          : "bg-[var(--u5-bad)]";
+  const barTone = isHardBlock
+    ? "bg-[var(--u5-bad)]"
+    : isWarnRisk
+      ? "bg-[var(--u5-warn)]"
+      : t.reachable
+        ? "bg-[var(--u5-blue)]"
+        : "bg-[var(--u5-bad)]";
+  const statusLabel = isCfChallenge
+    ? `HTTP ${t.httpStatus} (${tr("CF 质询")})`
+    : isHardBlock
+      ? `HTTP ${t.httpStatus} (${tr("IP 封禁")})`
+      : isWarnRisk
+        ? `HTTP ${t.httpStatus} (${tr("限流")})`
+        : t.httpStatus
+          ? `HTTP ${t.httpStatus}`
+          : tr("超时");
+  const barPct = t.latencyMs ? Math.min(100, Math.max(4, (t.latencyMs / maxLatency) * 100)) : 0;
+
+  return (
+    <div
+      title={isCfChallenge ? tr("裸 HTTP 探针触发 Cloudflare 浏览器 JS 质询，非 IP 封禁；请结合 API 端点验证真实连通性") : undefined}
+      className="grid grid-cols-12 items-center gap-2 py-2.5 text-[length:var(--u5-fs-xs)]"
+    >
+      <div className="col-span-5 flex min-w-0 items-center gap-2">
+        <span className={`h-2 w-2 shrink-0 rounded-full ${dotTone}`} />
+        <span className="truncate font-medium text-[var(--u5-ink)]">{t.name}</span>
+        <span className="shrink-0 rounded-[4px] bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[var(--u5-ink-3)]">
+          {laneLabel(t.lane)}
+        </span>
+      </div>
+      <div className="col-span-3 hidden sm:block">
+        <div className="u5-meter-track">
+          <div className={`u5-meter-fill ${barTone}`} style={{ transform: `scaleX(${barPct / 100})` }} />
+        </div>
+      </div>
+      <div className="col-span-7 flex items-center justify-end gap-3 u5-mono sm:col-span-4">
+        <span className={`whitespace-nowrap ${statusTone}`}>{statusLabel}</span>
+        <span className="w-[52px] shrink-0 whitespace-nowrap text-right text-[var(--u5-ink-2)]">
+          {t.latencyMs ? `${Math.round(t.latencyMs)} ms` : "-"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function EgressLabView({
   onOpenProxy,
   onOpenMachines,
@@ -297,37 +364,9 @@ export function EgressLabView({
               {tr("AI 服务与全球分流连通实测")}
             </span>
             <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
-              {(audit?.targets ?? []).map((t) => {
-                const statusTone = t.riskFlag ? "text-[var(--u5-warn)]" : t.reachable ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]";
-                const barPct = t.latencyMs ? Math.min(100, Math.max(4, (t.latencyMs / maxLatency) * 100)) : 0;
-                return (
-                  <div key={t.name} className="grid grid-cols-12 items-center gap-2 py-2.5 text-[length:var(--u5-fs-xs)]">
-                    <div className="col-span-5 flex min-w-0 items-center gap-2">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${t.reachable && !t.riskFlag ? "bg-[var(--u5-ok)]" : t.riskFlag ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-bad)]"}`} />
-                      <span className="truncate font-medium text-[var(--u5-ink)]">{t.name}</span>
-                      <span className="shrink-0 rounded-[4px] bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[var(--u5-ink-3)]">
-                        {laneLabel(t.lane)}
-                      </span>
-                    </div>
-                    <div className="col-span-3 hidden sm:block">
-                      <div className="u5-meter-track">
-                        <div
-                          className={`u5-meter-fill ${t.riskFlag ? "bg-[var(--u5-warn)]" : t.reachable ? "bg-[var(--u5-blue)]" : "bg-[var(--u5-bad)]"}`}
-                          style={{ transform: `scaleX(${barPct / 100})` }}
-                        />
-                      </div>
-                    </div>
-                    <div className="col-span-7 flex items-center justify-end gap-3 u5-mono sm:col-span-4">
-                      <span className={`whitespace-nowrap ${statusTone}`}>
-                        {t.riskFlag ? `HTTP ${t.httpStatus} (${tr("风控")})` : t.httpStatus ? `HTTP ${t.httpStatus}` : tr("超时")}
-                      </span>
-                      <span className="w-[52px] shrink-0 whitespace-nowrap text-right text-[var(--u5-ink-2)]">
-                        {t.latencyMs ? `${Math.round(t.latencyMs)} ms` : "-"}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
+              {(audit?.targets ?? []).map((t) => (
+                <TargetProbeRow key={t.name} t={t} maxLatency={maxLatency} />
+              ))}
               {!audit && (
                 <div className="py-6 text-center text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                   {loading ? tr("正在并发探测 8 个核心分流目标…") : tr("暂无探测数据")}
@@ -349,8 +388,12 @@ export function EgressLabView({
               ].map((item) => (
                 <div key={item.label} className="flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-3 py-2">
                   <span className="min-w-0 truncate text-[var(--u5-ink-2)]">{item.label}</span>
-                  <span className={`u5-mono shrink-0 whitespace-nowrap font-medium ${item.ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
-                    {item.ok ? tr("生效") : tr("未启用")}
+                  <span
+                    className={`u5-mono shrink-0 whitespace-nowrap font-medium ${
+                      !audit ? "text-[var(--u5-ink-3)]" : item.ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"
+                    }`}
+                  >
+                    {!audit ? tr("检测中…") : item.ok ? tr("生效") : tr("未启用")}
                   </span>
                 </div>
               ))}

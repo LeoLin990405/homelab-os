@@ -153,7 +153,17 @@ export function MachineDetailPanel({
         )}
         {ops && (
           <div className="py-2.5 sm:pl-4 sm:py-0 text-[length:var(--u5-fs-xs)]">
-            <div className="font-medium text-[var(--u5-ink)]">{tr("三层运维态")}</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-[var(--u5-ink)]">{tr("三层运维态")}</span>
+              <div className="flex items-center gap-1.5">
+                {ops.detail?.includes("DUP!") && (
+                  <span className="u5-mono u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]">DUP!</span>
+                )}
+                {ops.locked === true && (
+                  <span className="u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]">{tr("已锁屏")}</span>
+                )}
+              </div>
+            </div>
             <div className="mt-1 u5-mono text-[var(--u5-ink-2)]">{ops.detail}</div>
           </div>
         )}
@@ -223,6 +233,16 @@ export function MachineDetailPanel({
             className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
           >
             {tr("实时三层体检")}
+          </button>
+        )}
+        {["m5", "m4a", "n305", "nucbox"].includes(node.id.toLowerCase()) && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void execAction("ops.ego_check", { node: node.id.toLowerCase() })}
+            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+          >
+            {tr("Ego-lite 测活")}
           </button>
         )}
         {node.webUrl && /^https?:\/\//i.test(node.webUrl) && (
