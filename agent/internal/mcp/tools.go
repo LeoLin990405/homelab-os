@@ -180,6 +180,21 @@ var allTools = []struct {
 		},
 	},
 	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_egress_audit",
+			Description: "Run Coffee IP style 3-lane egress intelligence audit (Home Broadband Direct, VPS Proxy, Residential AI :7899) with ASN/ISP/purity grading, 8 AI/global split-routing reachability probes, and STUN/WebRTC guardrail status.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"refresh": map[string]any{"type": "boolean", "description": "Bypass 60s cache and run a fresh live probe"},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true},
+		},
+	},
+	{
 		scope: auth.ScopeOps,
 		def: toolDef{
 			Name:        "homelab_proxy_select",
@@ -488,7 +503,7 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	case "homelab_proxy_select", "homelab_wake_device":
@@ -529,6 +544,16 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 		return toolTextResult(reqID, s.Backend.ProxyStatus(ctx), false, modern)
 	case "homelab_gateway_services":
 		return toolTextResult(reqID, s.Backend.GatewayServices(ctx), false, modern)
+	case "homelab_egress_audit":
+		var in struct {
+			Refresh bool `json:"refresh"`
+		}
+		if len(args) > 0 {
+			if err := json.Unmarshal(args, &in); err != nil {
+				return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+			}
+		}
+		return toolTextResult(reqID, s.Backend.EgressAudit(ctx, in.Refresh), false, modern)
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}

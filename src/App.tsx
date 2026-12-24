@@ -40,6 +40,7 @@ import type { ThemePreference } from "./utils/theme";
 
 // Route-level code splitting for every heavy console module
 const loadOverview = () => import("./components/v5/OverviewV5");
+const loadEgress = () => import("./features/egress/EgressLabView");
 const loadMachines = () => import("./features/machines/MachinesView");
 const loadTopology = () => import("./components/v5/TopologyV5");
 const loadClients = () => import("./components/v5/ClientsV5");
@@ -56,6 +57,7 @@ const loadSettings = () => import("./components/v5/SettingsV5");
 
 const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
   overview: loadOverview,
+  egress: loadEgress,
   machines: loadMachines,
   topology: loadTopology,
   clients: loadClients,
@@ -72,6 +74,7 @@ const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
 };
 
 const OverviewV5 = lazy(() => loadOverview().then((m) => ({ default: m.OverviewV5 })));
+const EgressLabView = lazy(() => loadEgress().then((m) => ({ default: m.EgressLabView })));
 const MachinesView = lazy(() => loadMachines().then((m) => ({ default: m.MachinesView })));
 const TopologyV5 = lazy(() => loadTopology().then((m) => ({ default: m.TopologyV5 })));
 const ClientsV5 = lazy(() => loadClients().then((m) => ({ default: m.ClientsV5 })));
@@ -92,6 +95,7 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
     { id: "dashboard", label: tr("网关概览") },
     { id: "fleet", label: tr("全网集群") },
   ],
+  egress: [{ id: "main", label: tr("出口与 VPS") }],
   machines: [{ id: "main", label: tr("机器矩阵") }],
   topology: [
     { id: "flow", label: tr("拓扑图") },
@@ -180,6 +184,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
       return (
         <OverviewV5
           tab={route.tab}
+          onOpenEgress={() => onSelectModule("egress")}
           onOpenMachines={() => onSelectModule("machines")}
           onOpenAI={() => onSelectModule("ai")}
           onOpenClients={() => onSelectModule("clients")}
@@ -194,6 +199,13 @@ const ActiveModuleView = memo(function ActiveModuleView({
           onOpenDocker={() => onSelectModule("docker")}
           onOpenDrive={() => onSelectModule("drive")}
           onOpenEvents={() => onOpenTimeline()}
+        />
+      );
+    case "egress":
+      return (
+        <EgressLabView
+          onOpenProxy={() => onSelectModule("proxy")}
+          onOpenMachines={() => onSelectModule("machines")}
         />
       );
     case "machines":

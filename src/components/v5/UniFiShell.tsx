@@ -26,6 +26,7 @@ import { HomeLabBrandH } from "./UniFiPrimitives";
 
 export type V5Module =
   | "overview"
+  | "egress"
   | "machines"
   | "topology"
   | "clients"
@@ -68,6 +69,7 @@ interface UniFiShellProps {
 
 const RAIL_PRIMARY: Array<{ id: V5Module; label: string; icon: React.ComponentType<UIIconProps> }> = [
   { id: "overview", label: tr("整机总控"), icon: IconHome },
+  { id: "egress", label: tr("出口与 VPS"), icon: IconGlobe },
   { id: "machines", label: tr("机器矩阵"), icon: IconGrid },
   { id: "drive", label: tr("NAS 与存储"), icon: IconHardDrive },
   { id: "docker", label: tr("K3s 与容器"), icon: IconContainer },

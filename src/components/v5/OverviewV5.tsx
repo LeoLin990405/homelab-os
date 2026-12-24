@@ -18,6 +18,7 @@ import { CommandCenterView } from "../../features/command/CommandCenterView";
 interface OverviewV5Props {
   snap?: NetworkSnapshot;
   tab?: string;
+  onOpenEgress?: () => void;
   onOpenMachines?: () => void;
   onOpenAI?: () => void;
   onOpenClients: () => void;
@@ -247,6 +248,7 @@ export function OverviewV5(props: OverviewV5Props) {
   if (props.tab === "command") {
     return (
       <CommandCenterView
+        onOpenEgress={() => (props.onOpenEgress ? props.onOpenEgress() : props.onOpenProxy())}
         onOpenMachines={() => (props.onOpenMachines ? props.onOpenMachines() : props.onOpenHardware())}
         onOpenStorage={props.onOpenDrive}
         onOpenCompute={props.onOpenDocker}

@@ -29,6 +29,7 @@ func (h servicesRoutes) registerV2(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v2/machines", h.handleV2Machines)
 	mux.HandleFunc("/api/v2/actions", h.handleV2Actions)
 	mux.HandleFunc("/api/v2/actions/run", h.handleV2ActionRun)
+	mux.HandleFunc("/api/v2/egress/audit", h.handleV2EgressAudit)
 	mux.HandleFunc("/api/v2/spokes/poll", h.handleV2SpokePoll)
 	mux.HandleFunc("/api/v2/spokes/result", h.handleV2SpokeResult)
 }

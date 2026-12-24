@@ -408,6 +408,10 @@ func (b aiBackend) WakeDevice(_ context.Context, req mcp.WakeDeviceRequest, acto
 	return mcp.WakeDeviceResult{OK: true, MAC: macUpper, Target: targetName}, nil
 }
 
+func (b aiBackend) EgressAudit(ctx context.Context, force bool) mcp.EgressAuditResult {
+	return b.a.runEgressAudit(ctx, force)
+}
+
 func (b aiBackend) DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error) {
 	rec, err := b.a.actionBus().Dispatch(ctx, action, args, actor.Label)
 	if err != nil {

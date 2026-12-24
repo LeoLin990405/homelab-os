@@ -860,4 +860,12 @@ export const SERVER_EN: Record<string, string> = {
   "Spoke 动作回执异常": "Spoke action completion error",
   "MCP 控制面动作未执行": "MCP control-plane action was not applied",
   "MCP 执行控制面动作 {0}": "MCP executed control-plane action {0}",
+  "家宽直连": "Home Direct",
+  "机房数据中心": "Datacenter",
+  "住宅 / ISP": "Residential / ISP",
+  "原生 / 商业网络": "Native / Business",
+  "家宽直连 (Direct)": "Home Direct",
+  "VPS 代理出口 (Auto)": "VPS Proxy (Auto)",
+  "AI 住宅专线 (:7899)": "Residential AI (:7899)",
+  "国内家宽直连": "CN Home Direct",
 };

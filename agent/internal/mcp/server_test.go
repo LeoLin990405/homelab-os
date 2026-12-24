@@ -91,6 +91,9 @@ func (f *fakeBackend) WakeDevice(_ context.Context, req WakeDeviceRequest, _ reg
 	}
 	return WakeDeviceResult{OK: true, MAC: mac, Target: req.NodeID}, nil
 }
+func (f *fakeBackend) EgressAudit(_ context.Context, _ bool) EgressAuditResult {
+	return EgressAuditResult{CheckedAt: 1, Lanes: []EgressLaneResult{{ID: "proxy", Online: true, Grade: "C"}}}
+}
 func (f *fakeBackend) DispatchAction(_ context.Context, action string, args map[string]any, _ registry.Actor) (json.RawMessage, error) {
 	raw, _ := json.Marshal(map[string]any{"ok": true, "action": action, "args": args})
 	return raw, nil

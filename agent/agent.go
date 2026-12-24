@@ -16,6 +16,7 @@ import (
 	cp "homelab-agent/internal/controlplane"
 	gw "homelab-agent/internal/gateway"
 	"homelab-agent/internal/guardian"
+	"homelab-agent/internal/mcp"
 	"homelab-agent/internal/model"
 	"homelab-agent/internal/registry"
 	"homelab-agent/internal/store"
@@ -181,6 +182,8 @@ type agentTelemetryCaches struct {
 	fleetFailStreak map[string]int
 	fleetEverOnline map[string]bool
 	spoke           *model.SpokeSnapshot
+	egressAudit     *mcp.EgressAuditResult
+	egressChecked   time.Time
 	nvmeHeat       diskHeat
 	sataHeat       diskHeat
 	sqmState       SQMTelemetry

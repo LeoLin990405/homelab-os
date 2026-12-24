@@ -26,6 +26,7 @@ export interface AppRoute {
 
 const VALID_MODULES: readonly V5Module[] = [
   "overview",
+  "egress",
   "machines",
   "topology",
   "clients",
@@ -43,6 +44,7 @@ const VALID_MODULES: readonly V5Module[] = [
 
 const DEFAULT_TABS: Record<V5Module, string> = {
   overview: "command",
+  egress: "main",
   machines: "main",
   topology: "flow",
   clients: "list",
@@ -60,6 +62,7 @@ const DEFAULT_TABS: Record<V5Module, string> = {
 
 const VALID_TABS: Record<V5Module, readonly string[]> = {
   overview: ["command", "dashboard", "fleet"],
+  egress: ["main"],
   machines: ["main"],
   topology: ["flow", "floorplan"] satisfies readonly TopologySubTab[],
   clients: ["list", "bluetooth"] satisfies readonly ClientsSubTab[],

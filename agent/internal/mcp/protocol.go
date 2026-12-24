@@ -289,6 +289,52 @@ type WakeDeviceResult struct {
 	Target string `json:"target,omitempty"`
 }
 
+type EgressLaneResult struct {
+	ID          string  `json:"id"`
+	Label       string  `json:"label"`
+	Online      bool    `json:"online"`
+	IP          string  `json:"ip,omitempty"`
+	Country     string  `json:"country,omitempty"`
+	CountryCode string  `json:"countryCode,omitempty"`
+	City        string  `json:"city,omitempty"`
+	ASN         int     `json:"asn,omitempty"`
+	Org         string  `json:"org,omitempty"`
+	ISP         string  `json:"isp,omitempty"`
+	IPType      string  `json:"ipType,omitempty"`
+	PurityScore int     `json:"purityScore,omitempty"`
+	Grade       string  `json:"grade,omitempty"`
+	Colo        string  `json:"colo,omitempty"`
+	LatencyMs   float64 `json:"latencyMs,omitempty"`
+	Error       string  `json:"error,omitempty"`
+}
+
+type EgressTargetResult struct {
+	Name       string  `json:"name"`
+	Lane       string  `json:"lane"`
+	URL        string  `json:"url"`
+	Reachable  bool    `json:"reachable"`
+	HTTPStatus int     `json:"httpStatus,omitempty"`
+	LatencyMs  float64 `json:"latencyMs,omitempty"`
+	RiskFlag   string  `json:"riskFlag,omitempty"`
+	Error      string  `json:"error,omitempty"`
+}
+
+type EgressGuardrails struct {
+	StunReject         bool `json:"stunReject"`
+	ResiConfigured     bool `json:"resiConfigured"`
+	ResiProxyListening bool `json:"resiProxyListening"`
+	FailoverCronActive bool `json:"failoverCronActive"`
+	PeerWatchActive    bool `json:"peerWatchActive"`
+	WeeklyAuditActive  bool `json:"weeklyAuditActive"`
+}
+
+type EgressAuditResult struct {
+	CheckedAt  int64                `json:"checkedAt"`
+	Lanes      []EgressLaneResult   `json:"lanes"`
+	Targets    []EgressTargetResult `json:"targets"`
+	Guardrails EgressGuardrails     `json:"guardrails"`
+}
+
 type Backend interface {
 	MCPEnabled(now time.Time) bool
 	Overview(ctx context.Context) OverviewSummary
@@ -303,6 +349,7 @@ type Backend interface {
 	GatewayServices(ctx context.Context) GatewayServicesResult
 	SelectProxy(ctx context.Context, group, node string, actor registry.Actor) (ProxySelectResult, error)
 	WakeDevice(ctx context.Context, req WakeDeviceRequest, actor registry.Actor) (WakeDeviceResult, error)
+	EgressAudit(ctx context.Context, force bool) EgressAuditResult
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 

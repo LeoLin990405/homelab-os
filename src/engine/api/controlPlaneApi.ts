@@ -36,6 +36,61 @@ export interface V2ActionsPayload {
   recent: ActionAuditRecord[];
 }
 
+export interface EgressLaneResult {
+  id: string;
+  label: string;
+  online: boolean;
+  ip?: string;
+  country?: string;
+  countryCode?: string;
+  city?: string;
+  asn?: number;
+  org?: string;
+  isp?: string;
+  ipType?: string;
+  purityScore?: number;
+  grade?: string;
+  colo?: string;
+  latencyMs?: number;
+  error?: string;
+}
+
+export interface EgressTargetResult {
+  name: string;
+  lane: string;
+  url: string;
+  reachable: boolean;
+  httpStatus?: number;
+  latencyMs?: number;
+  riskFlag?: string;
+  error?: string;
+}
+
+export interface EgressGuardrails {
+  stunReject: boolean;
+  resiConfigured: boolean;
+  resiProxyListening: boolean;
+  failoverCronActive: boolean;
+  peerWatchActive: boolean;
+  weeklyAuditActive: boolean;
+}
+
+export interface EgressAuditResult {
+  checkedAt: number;
+  lanes: EgressLaneResult[];
+  targets: EgressTargetResult[];
+  guardrails: EgressGuardrails;
+}
+
+export function fetchEgressAudit(refresh = false, signal?: AbortSignal): Promise<EgressAuditResult> {
+  return httpGet<EgressAuditResult>(refresh ? "/api/v2/egress/audit?refresh=1" : "/api/v2/egress/audit", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 18000,
+  });
+}
+
 export function fetchV2Actions(signal?: AbortSignal): Promise<V2ActionsPayload> {
   return httpGet<V2ActionsPayload>("/api/v2/actions", {
     signal,
