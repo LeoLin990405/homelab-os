@@ -423,6 +423,18 @@ export interface ActiveAppsSummary {
   apps: Array<{ id: string; label: string; color: string; conns: number; bytes?: number }>;
 }
 
+export interface FleetNode {
+  id: string;
+  name: string;
+  role?: string;
+  group?: string;
+  host: string;
+  webUrl?: string;
+  online: boolean;
+  latencyMs?: number;
+  checkedAt?: number;
+}
+
 export type SnapshotFreshness = "connecting" | "live" | "paused" | "stale";
 
 export interface NetworkSnapshot {
@@ -457,6 +469,7 @@ export interface NetworkSnapshot {
     powerWatts?: number;
     wanActive: "WAN1" | "WAN2";
     wanIp?: string;
+    wanProto?: string;
     wanAddress?: {
       ipv6Prefix?: string;
       since: number;
@@ -478,6 +491,7 @@ export interface NetworkSnapshot {
     publicState: string;
   };
   apNodes: ApRadioNode[];
+  fleetNodes?: FleetNode[];
   mihomo: {
     rates: RateSample[];
     proxyRates: RateSample[];

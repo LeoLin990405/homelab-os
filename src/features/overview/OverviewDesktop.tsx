@@ -7,6 +7,7 @@ import {
   type OverviewChartSeries,
 } from "./OverviewWanSection";
 import { OverviewClientsSection, type SignalDot } from "./OverviewClientsSection";
+import { FleetNodesCard } from "./FleetNodesCard";
 
 export interface OverviewDesktopProps {
   snap: NetworkSnapshot;
@@ -147,6 +148,7 @@ export function OverviewDesktop({
           onOpenPolicy={onOpenPolicy}
           onOpenEvents={onOpenEvents}
         />
+        <FleetNodesCard nodes={snap.fleetNodes} />
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import type {
   ActiveAppsSummary,
   EthernetPort,
   FanTelemetry,
+  FleetNode,
   HardwareIOTelemetry,
   LiveFlow,
   NetworkSnapshot,
@@ -170,8 +171,11 @@ export interface LiveTelemetryPayload {
     clientsWired?: number;
     online?: boolean;
   }>;
+  fleetNodes?: FleetNode[];
   system: {
     host: string;
+    routerLabel?: string;
+    cpuModel?: string;
     osVersion: string;
     kernelVersion?: string;
     cpuPct?: number;
@@ -186,6 +190,7 @@ export interface LiveTelemetryPayload {
     hardwareIo?: HardwareIOTelemetry;
     load1?: number;
     wanIp?: string;
+    wanProto?: string;
     wanAddress?: NetworkSnapshot["router"]["wanAddress"];
     wanIsp?: string;
     wanAsn?: string;
@@ -470,6 +475,7 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       publicState: tr("WAN 未拨号"),
     },
     apNodes: [],
+    fleetNodes: [],
     mihomo: {
       rates: [],
       proxyRates: [],

@@ -41,6 +41,8 @@ const selectSpeedSlice = (s: TelemetryState) => ({
   ispDisplay: s.snap.router.ispDisplay,
   ispName: s.snap.router.ispName,
   wanIp: s.snap.router.wanIp,
+  wanProto: s.snap.router.wanProto,
+  mihomoVersion: s.snap.mihomo.version,
   publicState: s.snap.router.publicState,
   bufferbloatGrade: s.snap.sqm.bufferbloatGrade,
   has25g: s.snap.ports.some((p) => p.status === "up-2.5g"),
@@ -59,6 +61,8 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
   const ispDisplay = snap ? snap.router.ispDisplay : storeSlice.ispDisplay;
   const ispName = snap ? snap.router.ispName : storeSlice.ispName;
   const wanIp = snap ? snap.router.wanIp : storeSlice.wanIp;
+  const wanProto = snap ? snap.router.wanProto : storeSlice.wanProto;
+  const mihomoVersion = snap ? snap.mihomo.version : storeSlice.mihomoVersion;
   const publicState = snap ? snap.router.publicState : storeSlice.publicState;
   const bufferbloatGrade = snap ? snap.sqm.bufferbloatGrade : storeSlice.bufferbloatGrade;
   const has25g = snap ? snap.ports.some((p) => p.status === "up-2.5g") : storeSlice.has25g;
@@ -124,7 +128,7 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
           icon: <Globe size={17} variant="outline" />,
           label: tr("运营商"),
           title: ispDisplay || ispName || tr("公网宽带"),
-          subtitle: wanIp || publicState || "PPPoE",
+          subtitle: wanIp || publicState || (wanProto ? wanProto.toUpperCase() : "PPPoE"),
         }
       : mode === "lan"
         ? {
@@ -136,7 +140,7 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
         : {
             icon: <Globe size={17} variant="outline" />,
             label: tr("代理链路"),
-            title: tr("Mihomo 代理"),
+            title: /sing-box/i.test(mihomoVersion || "") ? tr("sing-box 代理") : tr("Mihomo 代理"),
             subtitle: runner.proxyNodes.length > 0 ? tr("{0} 个可用节点", runner.proxyNodes.length) : tr("代理分流"),
           };
 

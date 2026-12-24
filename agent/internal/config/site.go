@@ -62,6 +62,18 @@ type HostServiceDef struct {
 	Name string `json:"name"`
 }
 
+// FleetNodeConfig describes an external Homelab node probed periodically for the overview fleet card.
+type FleetNodeConfig struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Role   string `json:"role,omitempty"`
+	Group  string `json:"group,omitempty"`
+	Host   string `json:"host"`
+	Port   int    `json:"port,omitempty"`
+	URL    string `json:"url,omitempty"`
+	WebURL string `json:"webUrl,omitempty"`
+}
+
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
 // Loaded from <DataDir>/site.json; defaults are strictly neutral and fail-closed with zero private values.
 type SiteConfig struct {
@@ -86,6 +98,7 @@ type SiteConfig struct {
 	ProbeTargets         ProbeTargets           `json:"probeTargets,omitempty"`
 	SpeedNodeLabel       string                 `json:"speedNodeLabel,omitempty"`
 	HostServices         []HostServiceDef       `json:"hostServices,omitempty"`
+	FleetNodes           []FleetNodeConfig      `json:"fleetNodes,omitempty"`
 	KernelDirectTracking bool                   `json:"kernelDirectTracking,omitempty"`
 
 	// EscapeInterface is an out-of-band management port that device restrictions never cover.

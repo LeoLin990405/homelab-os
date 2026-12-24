@@ -114,9 +114,14 @@ func (a *Agent) publishTelemetryLocked() {
 	a.cache.mu.RLock()
 	ts, svcs, sqm := a.cache.tailscale, a.cache.hostServices, a.cache.sqmState
 	cachedDisks, dockers := a.cache.cachedDisks, a.cache.cachedDocker
+	wanProto := a.cache.wanProto
+	fleetNodes := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)
 	clients := append([]ClientTelemetry{}, a.cache.cachedClients...)
 	sys := a.cache.cachedSystem
 	a.cache.mu.RUnlock()
+	if wanProto != "" {
+		sys.WanProto = wanProto
+	}
 
 	// A client scan may predate a just-committed rename. Use the latest names
 	// on the private snapshot, without mutating slices shared with observers.
@@ -187,6 +192,7 @@ func (a *Agent) publishTelemetryLocked() {
 		Mode:           "live",
 		Timestamp:      time.Now().UnixMilli(),
 		APNodes:        buildAPNodesTelemetry(a.siteConfig(), clients, ports, radios),
+		FleetNodes:     fleetNodes,
 		System:         sys,
 		Ports:          ports,
 		Disks:          disks,
@@ -399,6 +405,7 @@ func (a *Agent) refreshAsyncMetrics() {
 	}
 	a.cache.mu.RLock()
 	needSataCheck := a.cache.sataChecked.IsZero() || time.Since(a.cache.sataChecked) >= 60*time.Second
+	needFleetCheck := len(a.siteConfig().FleetNodes) > 0 && (a.cache.fleetChecked.IsZero() || time.Since(a.cache.fleetChecked) >= fleetProbeInterval)
 	a.cache.mu.RUnlock()
 	a.wireless.mu.Lock()
 	needRadioCheck := a.wireless.radiosChecked.IsZero() || time.Since(a.wireless.radiosChecked) >= 60*time.Second
@@ -410,6 +417,9 @@ func (a *Agent) refreshAsyncMetrics() {
 		wg        sync.WaitGroup
 		ts        TailscaleTelemetry
 		svcs      []HostServiceTelemetry
+		wanProto  string
+		fleet     []FleetNodeTelemetry
+		fleetOK   bool
 		stats     map[string]dockerStatSample
 		rprovs    []MihomoRuleProvider
 		sqm       SQMTelemetry
@@ -426,6 +436,7 @@ func (a *Agent) refreshAsyncMetrics() {
 		defer wg.Done()
 		ts = readTailscaleLive()
 		svcs = readHostServices()
+		wanProto = readWanProto()
 		sqm = readSQMConfig()
 		if needSataCheck {
 			sataPower = readSataPowerState()
@@ -433,6 +444,17 @@ func (a *Agent) refreshAsyncMetrics() {
 		disks = (hwBridge{a}).readDisks()
 		hostOK = true
 	}()
+
+	if needFleetCheck {
+		fleetCfg := append([]config.FleetNodeConfig(nil), a.siteConfig().FleetNodes...)
+		wg.Add(1)
+		go func() {
+			defer recoverTask("async.fleet")
+			defer wg.Done()
+			fleet = probeFleetNodes(a.life.ctx, fleetCfg)
+			fleetOK = true
+		}()
+	}
 
 	wg.Add(1)
 	go func() {
@@ -492,12 +514,21 @@ func (a *Agent) refreshAsyncMetrics() {
 		a.cache.mu.Lock()
 		a.cache.tailscale = ts
 		a.cache.hostServices = svcs
+		if wanProto != "" {
+			a.cache.wanProto = wanProto
+		}
 		a.cache.cachedDisks = disks
 		a.cache.sqmState = sqm
 		if needSataCheck && sataPower != "" {
 			a.cache.sataState = sataPower
 			a.cache.sataChecked = time.Now()
 		}
+		a.cache.mu.Unlock()
+	}
+	if fleetOK {
+		a.cache.mu.Lock()
+		a.cache.fleetNodes = fleet
+		a.cache.fleetChecked = time.Now()
 		a.cache.mu.Unlock()
 	}
 	if mihomoOK {

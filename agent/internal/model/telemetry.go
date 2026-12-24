@@ -113,6 +113,8 @@ type TrafficTotals struct {
 
 type SystemTelemetry struct {
 	Host           string               `json:"host"`
+	RouterLabel    string               `json:"routerLabel,omitempty"`
+	CPUModel       string               `json:"cpuModel,omitempty"`
 	OSVersion      string               `json:"osVersion"`
 	KernelVersion  string               `json:"kernelVersion"`
 	CPUPct         *float64             `json:"cpuPct"`
@@ -125,6 +127,7 @@ type SystemTelemetry struct {
 	Load1          *float64             `json:"load1"`
 	LanIP          string               `json:"lanIp,omitempty"`
 	WanIP          string               `json:"wanIp"`
+	WanProto       string               `json:"wanProto,omitempty"`
 	WanAddress     *WANAddressSummary   `json:"wanAddress,omitempty"`
 	WanISP         string               `json:"wanIsp,omitempty"`
 	WanASN         string               `json:"wanAsn,omitempty"`
@@ -320,12 +323,25 @@ type APNodeTelemetry struct {
 	Online            bool   `json:"online"`
 }
 
+type FleetNodeTelemetry struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Role      string   `json:"role,omitempty"`
+	Group     string   `json:"group,omitempty"`
+	Host      string   `json:"host"`
+	WebURL    string   `json:"webUrl,omitempty"`
+	Online    bool     `json:"online"`
+	LatencyMs *float64 `json:"latencyMs,omitempty"`
+	CheckedAt int64    `json:"checkedAt,omitempty"`
+}
+
 type TelemetrySnapshot struct {
-	ActiveApps *ActiveAppsSummary `json:"activeApps,omitempty"`
-	Traffic24h *TrafficTotals     `json:"traffic24h,omitempty"`
-	WANRates   []RateSample       `json:"wanRates"`
-	WANHours   []WANHour          `json:"wanHours"`
-	APNodes    []APNodeTelemetry  `json:"apNodes,omitempty"`
+	ActiveApps *ActiveAppsSummary   `json:"activeApps,omitempty"`
+	Traffic24h *TrafficTotals       `json:"traffic24h,omitempty"`
+	WANRates   []RateSample         `json:"wanRates"`
+	WANHours   []WANHour            `json:"wanHours"`
+	APNodes    []APNodeTelemetry    `json:"apNodes,omitempty"`
+	FleetNodes []FleetNodeTelemetry `json:"fleetNodes,omitempty"`
 	Mode       string             `json:"mode"`
 	Compact    bool               `json:"compact,omitempty"`
 	Timestamp  int64              `json:"timestamp"`

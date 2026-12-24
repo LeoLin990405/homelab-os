@@ -39,7 +39,7 @@ export function localeTag(): string {
 
 export function readLangPreference(): LangPreference {
   const saved = safeLocalGet(LANG_STORAGE_KEY);
-  return saved === "zh" || saved === "en" ? saved : "auto";
+  return saved === "zh" || saved === "en" || saved === "auto" ? saved : "zh";
 }
 
 export function resolveLang(pref: LangPreference, browserLangs: readonly string[]): Lang {

@@ -2513,4 +2513,15 @@ export const EN: Record<string, string> = {
   "鉴权配置异常，接口令牌与 MCP 已锁定": "Auth config error; API tokens and MCP are locked",
   "需先通过 --init-auth 启用管理密码，才可签发接口令牌或开启 MCP": "Initialize the admin password via --init-auth before issuing API tokens or enabling MCP",
   "接口令牌配置文件损坏，已锁定写入与机器认证": "API token config is corrupt; writes and machine auth are locked",
+  // Homelab fleet & dynamic hardware/WAN labels
+  "WAN 在线": "WAN online",
+  "WAN 未连接": "WAN disconnected",
+  "WAN 已连接 ({0})": "WAN connected ({0})",
+  "全网 Homelab 节点": "Homelab fleet nodes",
+  "{0}/{1} 在线": "{0}/{1} online",
+  "背面 {0} 口物理网口": "Rear {0}-port Ethernet panel",
+  "{0}/{1} 网口": "{0}/{1} ports",
+  "重新获取 WAN": "Renew WAN",
+  "确认刷新 WAN": "Confirm WAN renew",
+  "sing-box 代理": "sing-box proxy",
 };

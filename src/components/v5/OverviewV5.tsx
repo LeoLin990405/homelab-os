@@ -48,6 +48,7 @@ const selectOverviewSlice = (s: TelemetryState) => ({
   router: s.snap.router,
   ports: s.snap.ports,
   apNodes: s.snap.apNodes,
+  fleetNodes: s.snap.fleetNodes,
   clients: s.snap.clients,
   docker: s.snap.docker,
   storage: s.snap.storage,

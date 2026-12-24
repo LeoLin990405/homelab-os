@@ -6,6 +6,7 @@ import { setProxyView } from "../siteHints.ts";
 import type {
   DockerContainer,
   DomainStat,
+  FleetNode,
   LiveFlow,
   MihomoMode,
   NetworkSnapshot,
@@ -64,11 +65,20 @@ export function mergeLiveTelemetry(
 
   const wanOnline = sys.wanOnline === true;
   const wanIpStr = typeof sys.wanIp === "string" && sys.wanIp ? sys.wanIp : undefined;
-  const wanLabel = wanIpStr
-    ? `WAN (PPPoE) / ${wanIpStr}`
-    : wanOnline
-      ? tr("WAN (PPPoE) (在线)")
-      : tr("WAN 未拨号");
+  const wanProto = typeof sys.wanProto === "string" && sys.wanProto ? sys.wanProto.toLowerCase() : undefined;
+  const isNonPPPoE = Boolean(wanProto && wanProto !== "pppoe");
+  const wanProtoTag = wanProto ? wanProto.toUpperCase() : "PPPoE";
+  const wanLabel = isNonPPPoE
+    ? wanIpStr
+      ? `WAN (${wanProtoTag}) / ${wanIpStr}`
+      : wanOnline
+        ? tr("WAN 在线")
+        : tr("WAN 未连接")
+    : wanIpStr
+      ? `WAN (PPPoE) / ${wanIpStr}`
+      : wanOnline
+        ? tr("WAN (PPPoE) (在线)")
+        : tr("WAN 未拨号");
 
   const tailscaleRaw =
     live?.tailscale && typeof live.tailscale === "object" && !Array.isArray(live.tailscale)
@@ -77,6 +87,8 @@ export function mergeLiveTelemetry(
 
   const nextRouterRaw = {
     ...base.router,
+    model: (typeof sys.routerLabel === "string" && sys.routerLabel) || base.router.model,
+    cpuModel: (typeof sys.cpuModel === "string" && sys.cpuModel) || base.router.cpuModel,
     osVersion: (typeof sys.osVersion === "string" && sys.osVersion) || base.router.osVersion,
     kernelVersion:
       typeof sys.kernelVersion === "string" && sys.kernelVersion
@@ -105,12 +117,19 @@ export function mergeLiveTelemetry(
     wan1LatencyMs: latMs,
     carrierHopMs: finiteNum(sys.wanHopMs),
     wanIp: wanIpStr,
+    wanProto,
     wanAddress: wanIpStr ? sys.wanAddress : undefined,
     ispName: wanLabel,
     ispDisplay: typeof sys.wanIsp === "string" && sys.wanIsp ? sys.wanIsp : undefined,
     ispAsn: typeof sys.wanAsn === "string" && sys.wanAsn ? sys.wanAsn : undefined,
     ispCarrierId: sys.wanCarrierId || undefined,
-    publicState: wanIpStr ? (tr("PPPoE 已拨号 / 桥接直通")) : (tr("WAN 未拨号")),
+    publicState: isNonPPPoE
+      ? wanIpStr
+        ? tr("WAN 已连接 ({0})", wanProtoTag)
+        : tr("WAN 未连接")
+      : wanIpStr
+        ? tr("PPPoE 已拨号 / 桥接直通")
+        : tr("WAN 未拨号"),
   };
   const nextRouter = reuseObjectIfEqual(base.router, nextRouterRaw, 4);
 
@@ -590,6 +609,24 @@ export function mergeLiveTelemetry(
   const nextTraffic24h = reuseObjectIfEqual(base.traffic24h, rawTraffic24h, 2);
   const nextActiveApps = reuseObjectIfEqual(base.activeApps, rawActiveApps, 3);
 
+  const rawFleet = Array.isArray(live?.fleetNodes) ? live.fleetNodes : [];
+  const nextFleetNodesRaw: FleetNode[] = [];
+  for (const fn of rawFleet) {
+    if (!fn || typeof fn !== "object" || typeof fn.id !== "string" || !fn.id.trim()) continue;
+    nextFleetNodesRaw.push({
+      id: fn.id.trim(),
+      name: typeof fn.name === "string" && fn.name.trim() ? fn.name.trim() : fn.id.trim(),
+      role: typeof fn.role === "string" && fn.role.trim() ? fn.role.trim() : undefined,
+      group: typeof fn.group === "string" && fn.group.trim() ? fn.group.trim() : undefined,
+      host: typeof fn.host === "string" ? fn.host.trim() : "",
+      webUrl: typeof fn.webUrl === "string" && /^https?:\/\//i.test(fn.webUrl) ? fn.webUrl : undefined,
+      online: fn.online === true,
+      latencyMs: finiteNum(fn.latencyMs),
+      checkedAt: finiteNum(fn.checkedAt),
+    });
+  }
+  const nextFleetNodes = reuseArrayIfEqual(base.fleetNodes ?? [], nextFleetNodesRaw, (n) => n.id);
+
   return {
     ...base,
     freshness: "live",
@@ -603,6 +640,7 @@ export function mergeLiveTelemetry(
     wanUptime: total ? (online / total) * 100 : null,
     router: nextRouter,
     apNodes: nextApNodes,
+    fleetNodes: nextFleetNodes,
     ports: nextPorts,
     clients: nextClients,
     storage: nextStorage,

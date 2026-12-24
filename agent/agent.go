@@ -171,6 +171,9 @@ type agentTelemetryCaches struct {
 	dockerStats    map[string]dockerStatSample
 	dockerPrevCPU  map[string][2]uint64
 	hostServices   []HostServiceTelemetry
+	wanProto       string
+	fleetNodes     []FleetNodeTelemetry
+	fleetChecked   time.Time
 	nvmeHeat       diskHeat
 	sataHeat       diskHeat
 	sqmState       SQMTelemetry

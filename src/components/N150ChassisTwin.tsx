@@ -384,7 +384,7 @@ export function N150ChassisTwin({ snap, feed }: { snap: NetworkSnapshot; feed: "
         ? `${nvme && typeof nvme.tempC === "number" && nvme.tempC > 0 ? `${Math.round(nvme.tempC)}°C` : "—"} / ${sata?.state === "standby" ? tr("休眠") : sata && typeof sata.tempC === "number" && sata.tempC > 0 ? `${Math.round(sata.tempC)}°C` : "—"}`
         : "—",
     ],
-    ["chassis", tr("底壳 I/O"), !status ? tr("{0}/6 网口", upPortCount) : "—"],
+    ["chassis", tr("底壳 I/O"), !status ? (ports.length === 6 ? tr("{0}/6 网口", upPortCount) : tr("{0}/{1} 网口", upPortCount, ports.length)) : "—"],
   ];
   return (
     <div className="bk-twin">
@@ -392,7 +392,7 @@ export function N150ChassisTwin({ snap, feed }: { snap: NetworkSnapshot; feed: "
         <div className="bk-heading">
           <h3>
             <Cpu size={16} />
-            BKHD H31XF-N150
+            {router.model || "HomeLab"}
           </h3>
           <span className={status ? "" : "bk-wide"}>{status || "Intel i226-V"}</span>
           {view === "rear" && !status && (

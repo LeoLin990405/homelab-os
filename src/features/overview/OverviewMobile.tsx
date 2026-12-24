@@ -24,6 +24,7 @@ import {
 } from "../../components/v5/UniFiPrimitives";
 import { FreshnessBadge, IspHealthBar, type OverviewChartSeries } from "./OverviewWanSection";
 import { MobileActiveClientsSection, type SignalDot } from "./OverviewClientsSection";
+import { FleetNodesCard } from "./FleetNodesCard";
 
 export interface OverviewMobileProps {
   snap: NetworkSnapshot;
@@ -266,6 +267,8 @@ export function OverviewMobile({
         onOpenClients={onOpenClients}
         onOpenClientDetail={onOpenClientDetail}
       />
+
+      <FleetNodesCard nodes={snap.fleetNodes} compact />
 
       <section className="u5-m-card divide-y divide-[var(--u5-hairline)] text-[length:var(--u5-fs-base)]">
         <button type="button" onClick={onOpenProxy} className="flex min-h-[48px] w-full items-center justify-between px-4 py-2.5 text-left active:bg-[var(--u5-hover)]">

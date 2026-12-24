@@ -2,13 +2,16 @@ package main
 
 import (
 	"bufio"
+	"fmt"
 	"homelab-agent/internal/config"
 	"homelab-agent/internal/sysx"
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -86,9 +89,61 @@ func readWanIPv4() (string, bool) {
 	return "", false
 }
 
+var (
+	cpuModelOnce sync.Once
+	cpuModelVal  string
+)
+
+func cachedCPUModel() string {
+	cpuModelOnce.Do(func() {
+		raw, err := os.ReadFile("/proc/cpuinfo")
+		if err != nil {
+			return
+		}
+		var name string
+		for _, line := range strings.Split(string(raw), "\n") {
+			if k, v, ok := strings.Cut(line, ":"); ok {
+				k = strings.TrimSpace(k)
+				if k == "model name" || k == "Model" {
+					name = strings.TrimSpace(v)
+					if name != "" {
+						break
+					}
+				}
+			}
+		}
+		if name == "" {
+			return
+		}
+		name = strings.ReplaceAll(name, "(R)", "")
+		name = strings.ReplaceAll(name, "(TM)", "")
+		name = strings.Join(strings.Fields(name), " ")
+		if cores := runtime.NumCPU(); cores > 0 {
+			cpuModelVal = fmt.Sprintf("%s (%dC)", name, cores)
+		} else {
+			cpuModelVal = name
+		}
+	})
+	return cpuModelVal
+}
+
+func readWanProto() string {
+	if out, err := cmdOutputTimeout(2*time.Second, "uci", "get", "network.wan.proto"); err == nil {
+		if p := strings.ToLower(strings.TrimSpace(string(out))); p != "" {
+			return p
+		}
+	}
+	if iface, err := net.InterfaceByName("pppoe-wan"); err == nil && iface.Flags&net.FlagUp != 0 {
+		return "pppoe"
+	}
+	return ""
+}
+
 func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 	out := SystemTelemetry{
 		Host:          a.siteConfig().HostDisplayName(),
+		RouterLabel:   a.siteConfig().RouterDisplayName(),
+		CPUModel:      cachedCPUModel(),
 		OSVersion:     a.life.osVersion,
 		KernelVersion: a.life.kernelVersion,
 	}

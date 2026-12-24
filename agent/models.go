@@ -17,6 +17,7 @@ type (
 	MihomoTelemetry      = model.MihomoTelemetry
 	TailscaleTelemetry   = model.TailscaleTelemetry
 	HostServiceTelemetry = model.HostServiceTelemetry
+	FleetNodeTelemetry   = model.FleetNodeTelemetry
 	SQMTelemetry         = model.SQMTelemetry
 	RadioTelemetry       = model.RadioTelemetry
 	APNodeTelemetry      = model.APNodeTelemetry

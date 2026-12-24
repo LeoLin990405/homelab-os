@@ -73,7 +73,7 @@ export function HardwarePortsSection({
       {!compact && (
         <div className="flex flex-col gap-0.5">
           <span className="whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-            BKHD H31XF-N150
+            {snap.router.model || "HomeLab"}
           </span>
           <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             {snap.router.cpuModel} / {snap.router.osVersion}
@@ -113,7 +113,11 @@ export function HardwarePortsSection({
             />
           </div>
         ) : (
-          <div className="grid min-h-[84px] w-full grid-cols-6 items-center gap-1.5 lg:hidden" role="group" aria-label={tr("背面 6 口 2.5G 物理网口")}>
+          <div
+            className={`grid min-h-[84px] w-full ${ports.length <= 4 ? "grid-cols-4" : "grid-cols-6"} items-center gap-1.5 lg:hidden`}
+            role="group"
+            aria-label={ports.length === 6 ? tr("背面 6 口 2.5G 物理网口") : tr("背面 {0} 口物理网口", ports.length)}
+          >
             {ports.map((p) => {
               const isSelected = activePort?.id === p.id;
               const up = p.status !== "down";
