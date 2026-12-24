@@ -94,6 +94,7 @@ if [[ "$INSTALL_AGENT" -eq 1 ]]; then
 </plist>
 EOF
   launchctl bootout "gui/$(id -u)/${BUNDLE_ID}" 2>/dev/null || true
+  sleep 1
   launchctl bootstrap "gui/$(id -u)" "$PLIST"
   launchctl kickstart -k "gui/$(id -u)/${BUNDLE_ID}"
 else
