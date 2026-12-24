@@ -123,14 +123,14 @@ func enrichConversationCounts(ctx context.Context, home string, out *model.Spoke
 	}
 }
 
-func collectRemoteKnowledgeNAS(ctx context.Context, sshHost string) (*model.SpokeQMDStatus, *model.SpokeQdrantStatus, int) {
+func collectRemoteKnowledgeNAS(ctx context.Context, sshHost string) (*model.SpokeQMDStatus, *model.SpokeQdrantStatus, *model.SpokeLanceDBStatus, int) {
 	if strings.TrimSpace(sshHost) == "" {
 		sshHost = "ha500"
 	}
 	rCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	pyScript := `import json,os,sqlite3,urllib.request
-out={"qmd":None,"qdrant":None,"auth_rows":0}
+out={"qmd":None,"qdrant":None,"lancedb":None,"auth_rows":0}
 cur="/vol1/fleet-memory/qmd-m4/CURRENT"
 if os.path.exists(cur):
  gen=open(cur).read().strip()
@@ -160,6 +160,13 @@ try:
   out["qdrant"]={"online":True,"status":qd.get("status",""),"collection":"fleet-memfw-view","points":int(qd.get("points_count") or 0),"collections":1}
 except Exception as e:
  out["qdrant"]={"online":False,"error":str(e)[:120]}
+try:
+ with urllib.request.urlopen("http://127.0.0.1:8765/health",timeout=2) as r:
+  ld=json.loads(r.read().decode())
+  tb=ld.get("tables") or {}
+  out["lancedb"]={"online":ld.get("status")=="ok","version":ld.get("lancedb_version",""),"embedModel":ld.get("embed_model",""),"ollamaOk":bool(ld.get("ollama_ok")),"diskMb":round(float(ld.get("disk_mb") or 0),2),"sources":int(tb.get("sources") or 0),"chunks":int(tb.get("chunks") or 0),"links":int(tb.get("links") or 0)}
+except Exception as e:
+ out["lancedb"]={"online":False,"error":str(e)[:120]}
 mv="/vol1/fleet-memory/memfw-vault/index.sqlite3"
 if os.path.exists(mv):
  try:
@@ -179,17 +186,18 @@ print(json.dumps(out))`
 		if msg == "" {
 			msg = err.Error()
 		}
-		return &model.SpokeQMDStatus{Available: false, Error: msg}, nil, 0
+		return &model.SpokeQMDStatus{Available: false, Error: msg}, nil, nil, 0
 	}
 	var doc struct {
-		QMD      *model.SpokeQMDStatus    `json:"qmd"`
-		Qdrant   *model.SpokeQdrantStatus `json:"qdrant"`
-		AuthRows int                      `json:"auth_rows"`
+		QMD      *model.SpokeQMDStatus     `json:"qmd"`
+		Qdrant   *model.SpokeQdrantStatus  `json:"qdrant"`
+		LanceDB  *model.SpokeLanceDBStatus `json:"lancedb"`
+		AuthRows int                       `json:"auth_rows"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return &model.SpokeQMDStatus{Available: false, Error: "invalid remote knowledge JSON"}, nil, 0
+		return &model.SpokeQMDStatus{Available: false, Error: "invalid remote knowledge JSON"}, nil, nil, 0
 	}
-	return doc.QMD, doc.Qdrant, doc.AuthRows
+	return doc.QMD, doc.Qdrant, doc.LanceDB, doc.AuthRows
 }
 
 func collectLanceDBHealth(ctx context.Context, probeDefs []nasHTTPProbeDef) *model.SpokeLanceDBStatus {
@@ -248,7 +256,7 @@ func (c spokeConfig) collectKnowledge(ctx context.Context) *model.SpokeKnowledge
 	var memfw *model.SpokeMemfwStatus
 	var qmd *model.SpokeQMDStatus
 	var qdrant *model.SpokeQdrantStatus
-	var lancedb *model.SpokeLanceDBStatus
+	var remoteLance, httpLance *model.SpokeLanceDBStatus
 	var authRows int
 
 	wg.Add(3)
@@ -260,14 +268,19 @@ func (c spokeConfig) collectKnowledge(ctx context.Context) *model.SpokeKnowledge
 	go func() {
 		defer recoverTask("knowledge.nas")
 		defer wg.Done()
-		qmd, qdrant, authRows = collectRemoteKnowledgeNAS(ctx, os.Getenv("HOMELAB_KNOWLEDGE_SSH_HOST"))
+		qmd, qdrant, remoteLance, authRows = collectRemoteKnowledgeNAS(ctx, os.Getenv("HOMELAB_KNOWLEDGE_SSH_HOST"))
 	}()
 	go func() {
 		defer recoverTask("knowledge.lancedb")
 		defer wg.Done()
-		lancedb = collectLanceDBHealth(ctx, c.NASProbes)
+		httpLance = collectLanceDBHealth(ctx, c.NASProbes)
 	}()
 	wg.Wait()
+
+	lancedb := remoteLance
+	if (lancedb == nil || !lancedb.Online) && httpLance != nil {
+		lancedb = httpLance
+	}
 
 	if authRows > 0 {
 		if memfw == nil {
