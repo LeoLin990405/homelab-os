@@ -12,6 +12,7 @@ import {
   IconLaptop,
   IconPause,
   IconPlay,
+  IconSearch,
   IconSettings,
   IconShieldCheck,
   IconTimeMachine,
@@ -101,6 +102,86 @@ function HalfMoonIcon({ size = 15 }: { size?: number }) {
       <circle cx="10" cy="10" r="7.5" stroke="currentColor" strokeWidth="1.6" />
       <path d="M10 2.5A7.5 7.5 0 0 1 10 17.5Z" fill="currentColor" />
     </svg>
+  );
+}
+
+function DesktopRail({
+  activeModule,
+  onSelectModule,
+  fleetOnline,
+  fleetTotal,
+  k3sReady,
+  k3sTotal,
+}: {
+  activeModule: V5Module;
+  onSelectModule: (mod: V5Module) => void;
+  fleetOnline: number;
+  fleetTotal: number;
+  k3sReady: number;
+  k3sTotal: number;
+}) {
+  const railBadge = (id: V5Module): string | null => {
+    if (id === "machines" && fleetTotal > 0) return `${fleetOnline}/${fleetTotal}`;
+    if (id === "docker" && k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
+    return null;
+  };
+  return (
+    <aside className="u5-rail hidden md:flex" aria-label={tr("主导航")}>
+      <div className="u5-rail-section">{tr("整机控制面")}</div>
+      {RAIL_PRIMARY.map((item) => {
+        const Icon = item.icon;
+        const on = activeModule === item.id;
+        const badge = railBadge(item.id);
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelectModule(item.id)}
+            title={item.label}
+            aria-label={item.label}
+            aria-current={on ? "page" : undefined}
+            className={`u5-rail-btn ${on ? "on" : ""}`}
+          >
+            <Icon size={17} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
+            <span className="u5-rail-label">{item.label}</span>
+            {badge && <span className="u5-rail-badge">{badge}</span>}
+          </button>
+        );
+      })}
+      <div className="u5-rail-sep" />
+      <div className="u5-rail-section">{tr("网关与网络")}</div>
+      {RAIL_SERVICES.map((item) => {
+        const Icon = item.icon;
+        const on = activeModule === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelectModule(item.id)}
+            title={item.label}
+            aria-label={item.label}
+            aria-current={on ? "page" : undefined}
+            className={`u5-rail-btn ${on ? "on" : ""}`}
+          >
+            <Icon size={17} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
+            <span className="u5-rail-label">{item.label}</span>
+          </button>
+        );
+      })}
+      <div className="flex-1" />
+      <div className="u5-rail-sep" />
+      <button
+        type="button"
+        onClick={() => onSelectModule("settings")}
+        title={tr("网关设置")}
+        aria-label={tr("网关设置")}
+        aria-current={activeModule === "settings" ? "page" : undefined}
+        className={`u5-rail-btn ${activeModule === "settings" ? "on" : ""}`}
+      >
+        <IconSettings size={17} strokeWidth={1.75} variant={activeModule === "settings" ? "fill" : "outline"} className="shrink-0" />
+        <span className="u5-rail-label">{tr("网关设置")}</span>
+      </button>
+    </aside>
   );
 }
 
@@ -206,6 +287,11 @@ export function UniFiShell({
         : { text: tr("遥测数据已过期，正在重连…"), canResume: false }
       : null;
 
+  const fleetOnline = snap ? (snap.fleetNodes ?? []).filter((n) => n.online).length : shellTelemetry.fleetOnline;
+  const fleetTotal = snap ? (snap.fleetNodes ?? []).length : shellTelemetry.fleetTotal;
+  const k3sReady = snap ? (snap.spoke?.k3s?.readyNodes ?? 0) : shellTelemetry.k3sReady;
+  const k3sTotal = snap ? (snap.spoke?.k3s?.nodeCount ?? 0) : shellTelemetry.k3sTotal;
+
   return (
     <div
       className={`${compact ? "min-h-dvh" : "flex h-dvh flex-col overflow-hidden"} w-full ${
@@ -214,7 +300,7 @@ export function UniFiShell({
           : "bg-[var(--u5-m-bg)] md:bg-[var(--u5-canvas)]"
       }`}
     >
-      {/* ==================== DESKTOP TOP BAR (44px, Pure UniFi 11 — Desktop ONLY!) ==================== */}
+      {/* ==================== DESKTOP TOP BAR ==================== */}
       {!compact && (
       <header className="u5-topbar hidden md:flex">
         <div className="flex min-w-0 items-center">
@@ -225,10 +311,13 @@ export function UniFiShell({
             title={tr("点击刷新页面")}
             aria-label={tr("刷新页面")}
           >
-            <HomeLabBrandH size={23} />
+            <HomeLabBrandH size={22} />
+            <span className="hidden text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)] lg:inline">
+              HomeLab
+            </span>
           </button>
 
-          <nav className="flex items-center gap-5 pl-4" aria-label={tr("模块页面")}>
+          <nav className="flex items-center gap-5 pl-5" aria-label={tr("模块页面")}>
             {tabs.map((tab) => (
               <button
                 key={tab.id}
@@ -243,16 +332,25 @@ export function UniFiShell({
           </nav>
         </div>
 
-        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 text-[length:var(--u5-fs-base)] font-medium tracking-tight text-[var(--u5-ink-3)]">
-          HomeLab
-        </div>
+        <div className="flex shrink-0 items-center gap-2 pr-3.5">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent("homelab:open-search"))}
+            className="u5-search-pill hidden lg:inline-flex"
+            aria-label={tr("全局搜索")}
+          >
+            <IconSearch size={13} />
+            <span>{tr("搜索节点、服务、命令…")}</span>
+            <kbd className="u5-mono rounded-[4px] bg-[var(--u5-surface)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              ⌘K
+            </kbd>
+          </button>
 
-        <div className="flex shrink-0 items-center gap-1.5 pr-3">
           {(tempStr || powerStr) && (
             <button
               type="button"
               onClick={() => onSelectModule("hardware")}
-              className="u5-mono mr-1.5 hidden items-center gap-1.5 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)] lg:inline-flex"
+              className="u5-mono mr-1 hidden items-center gap-1.5 rounded-[var(--u5-r-xs)] px-2 py-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] xl:inline-flex"
               title={tr("查看硬件与温控")}
             >
               {tempStr && <span>{tempStr}</span>}
@@ -315,58 +413,14 @@ export function UniFiShell({
       {/* ==================== SHELL BODY (Desktop 50px Left Rail + Fluid Main Workspace) ==================== */}
       <div className={`flex w-full ${compact ? "min-h-dvh" : "min-h-0 flex-1 overflow-hidden"}`}>
         {!compact && (
-        <aside className="u5-rail hidden md:flex" aria-label={tr("主导航")}>
-          {RAIL_PRIMARY.map((item) => {
-            const Icon = item.icon;
-            const on = activeModule === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectModule(item.id)}
-                title={item.label}
-                aria-label={item.label}
-                aria-current={on ? "page" : undefined}
-                className={`u5-rail-btn ${on ? "on" : ""}`}
-              >
-                <Icon size={18} strokeWidth={1.75} variant={on ? "fill" : "outline"} />
-              </button>
-            );
-          })}
-
-          <div className="u5-rail-sep" />
-
-          {RAIL_SERVICES.map((item) => {
-            const Icon = item.icon;
-            const on = activeModule === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectModule(item.id)}
-                title={item.label}
-                aria-label={item.label}
-                aria-current={on ? "page" : undefined}
-                className={`u5-rail-btn ${on ? "on" : ""}`}
-              >
-                <Icon size={18} strokeWidth={1.75} variant={on ? "fill" : "outline"} />
-              </button>
-            );
-          })}
-
-          <div className="flex-1" />
-
-          <button
-            type="button"
-            onClick={() => onSelectModule("settings")}
-            title={tr("网关设置")}
-            aria-label={tr("网关设置")}
-            aria-current={activeModule === "settings" ? "page" : undefined}
-            className={`u5-rail-btn ${activeModule === "settings" ? "on" : ""}`}
-          >
-            <IconSettings size={18} strokeWidth={1.75} variant={activeModule === "settings" ? "fill" : "outline"} />
-          </button>
-        </aside>
+          <DesktopRail
+            activeModule={activeModule}
+            onSelectModule={onSelectModule}
+            fleetOnline={fleetOnline}
+            fleetTotal={fleetTotal}
+            k3sReady={k3sReady}
+            k3sTotal={k3sTotal}
+          />
         )}
 
         {compact ? (

@@ -34,39 +34,38 @@ export function InlineProxySwitcher({
   };
 
   return (
-    <section className="u5-m-card flex flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-          {tr("sing-box 同页节点快切")}
-        </span>
+    <section className="flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] bg-[var(--u5-subtle)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink-2)]">
+            {tr("sing-box 同页节点快切")}
+          </span>
+          {groups.map((g) => {
+            const isOpen = expandedGroup === g.name;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setExpandedGroup(isOpen ? null : g.name)}
+                className={`u5-tactile flex items-center gap-1.5 rounded-[var(--u5-r-xs)] border px-2.5 py-1 text-[length:var(--u5-fs-xs)] ${
+                  isOpen
+                    ? "border-[var(--u5-blue)] bg-[var(--u5-surface)] text-[var(--u5-blue)]"
+                    : "border-[var(--u5-hairline)] bg-[var(--u5-surface)] text-[var(--u5-ink)] hover:border-[var(--u5-border-strong)]"
+                }`}
+              >
+                <span className="u5-mono text-[var(--u5-ink-3)]">{g.name}</span>
+                <span className="u5-mono font-semibold">{g.selected}</span>
+              </button>
+            );
+          })}
+        </div>
         {statusMsg && (
           <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)]">{statusMsg}</span>
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {groups.map((g) => {
-          const isOpen = expandedGroup === g.name;
-          return (
-            <button
-              key={g.id}
-              type="button"
-              onClick={() => setExpandedGroup(isOpen ? null : g.name)}
-              className={`flex items-center gap-2 rounded-[var(--u5-r-xs)] border px-3 py-1.5 text-[length:var(--u5-fs-xs)] transition ${
-                isOpen
-                  ? "border-[var(--u5-blue)] bg-[var(--u5-subtle)] text-[var(--u5-blue)]"
-                  : "border-[var(--u5-hairline)] bg-[var(--u5-surface)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)]"
-              }`}
-            >
-              <span className="u5-mono text-[var(--u5-ink-3)]">{g.name}</span>
-              <span className="u5-mono font-semibold">{g.selected}</span>
-            </button>
-          );
-        })}
-      </div>
-
       {expandedGroup && (
-        <div className="flex flex-wrap gap-1.5 border-t border-[var(--u5-hairline)] pt-3">
+        <div className="flex flex-wrap gap-1.5 border-t border-[var(--u5-hairline)] pt-2.5">
           {(groups.find((g) => g.name === expandedGroup)?.options ?? []).map((opt) => {
             const current = groups.find((g) => g.name === expandedGroup)?.selected === opt;
             const key = `${expandedGroup}:${opt}`;
@@ -76,10 +75,10 @@ export function InlineProxySwitcher({
                 type="button"
                 disabled={busyNode !== null}
                 onClick={() => void pickNode(expandedGroup, opt)}
-                className={`u5-mono rounded-[var(--u5-r-xs)] px-2.5 py-1 text-[length:var(--u5-fs-xs)] transition disabled:opacity-50 ${
+                className={`u5-tactile u5-mono rounded-[var(--u5-r-xs)] px-2.5 py-1 text-[length:var(--u5-fs-xs)] disabled:opacity-50 ${
                   current
                     ? "bg-[var(--u5-blue)] text-white"
-                    : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+                    : "bg-[var(--u5-surface)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
                 }`}
               >
                 {busyNode === key ? "…" : opt}

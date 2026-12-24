@@ -17,6 +17,7 @@ function formatGb(gb: number): string {
 export function MachinesView({ compact }: { compact: boolean }) {
   const { fleetNodes, spoke } = useTelemetrySlice(selectMachinesSlice, shallowEqual);
   const [groupFilter, setGroupFilter] = useState("all");
+  const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const list = useMemo(() => fleetNodes ?? [], [fleetNodes]);
@@ -43,10 +44,30 @@ export function MachinesView({ compact }: { compact: boolean }) {
     [groups],
   );
 
-  const visible = useMemo(
-    () => (groupFilter === "all" ? list : list.filter((n) => (n.group || tr("其他节点")) === groupFilter)),
-    [list, groupFilter],
-  );
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return list.filter((n) => {
+      if (groupFilter !== "all" && (n.group || tr("其他节点")) !== groupFilter) return false;
+      if (!q) return true;
+      return [n.id, n.name, n.role, n.host, n.group, n.provider].filter(Boolean).join(" ").toLowerCase().includes(q);
+    });
+  }, [list, groupFilter, query]);
+
+  const groupedVisible = useMemo(() => {
+    const out: Array<{ label: string; items: typeof visible }> = [];
+    const byName = new Map<string, typeof visible>();
+    for (const n of visible) {
+      const g = n.group || tr("其他节点");
+      let bucket = byName.get(g);
+      if (!bucket) {
+        bucket = [];
+        byName.set(g, bucket);
+        out.push({ label: g, items: bucket });
+      }
+      bucket.push(n);
+    }
+    return out;
+  }, [visible]);
 
   const activeNode = useMemo(
     () => (selectedId ? list.find((n) => n.id === selectedId) ?? null : null),
@@ -54,114 +75,175 @@ export function MachinesView({ compact }: { compact: boolean }) {
   );
 
   return (
-    <div className="u5-pane-scroll mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-5 px-4 py-4 md:px-7 md:py-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <h2 className="u5-sec-title">{tr("全网机器矩阵")}</h2>
-          <span className="u5-mono u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">
-            {tr("{0}/{1} 在线", list.filter((n) => n.online).length, list.length)}
-          </span>
-        </div>
-        <div className="max-w-full overflow-x-auto">
-          {compact ? (
-            <OutlineSeg ariaLabel={tr("机器分组筛选")} value={groupFilter} onChange={setGroupFilter} options={options} />
-          ) : (
-            <CapsuleSeg value={groupFilter} onChange={setGroupFilter} options={options} />
-          )}
-        </div>
-      </div>
+    <div className="u5-pane-scroll flex-1">
+      <div className="u5-studio-page">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--u5-hairline)] pb-4">
+          <div className="flex items-center gap-3">
+            <h1 className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
+              {tr("全网机器矩阵")}
+            </h1>
+            <span className="u5-mono u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">
+              {tr("{0}/{1} 在线", list.filter((n) => n.online).length, list.length)}
+            </span>
+          </div>
 
-      {activeNode && (
-        <MachineDetailPanel
-          node={activeNode}
-          thermal={thermalByHost.get(activeNode.id.toLowerCase())}
-          ops={opsByHost.get(activeNode.id.toLowerCase())}
-          onClose={() => setSelectedId(null)}
-        />
-      )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={tr("筛选主机 / IP / 角色")}
+              className="u5-input h-[28px] w-[190px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]"
+            />
+            <div className="max-w-full overflow-x-auto">
+              {compact ? (
+                <OutlineSeg ariaLabel={tr("机器分组筛选")} value={groupFilter} onChange={setGroupFilter} options={options} />
+              ) : (
+                <CapsuleSeg value={groupFilter} onChange={setGroupFilter} options={options} />
+              )}
+            </div>
+          </div>
+        </header>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {visible.map((node) => {
-          const isSel = selectedId === node.id;
-          const isStandby = !node.online && node.powerMode === "on-demand";
-          const th = thermalByHost.get(node.id.toLowerCase());
-          const hot = node.maxTempC ?? node.tempC ?? th?.cpuMaxC;
-          return (
-            <button
-              key={node.id}
-              type="button"
-              onClick={() => setSelectedId(isSel ? null : node.id)}
-              className={`u5-m-card flex flex-col gap-2 p-3.5 text-left transition hover:bg-[var(--u5-hover)] ${
-                isSel ? "border-[var(--u5-blue)]" : ""
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full ${
-                      node.online ? "bg-[var(--u5-ok)]" : isStandby ? "bg-[var(--u5-ink-3)]" : "bg-[var(--u5-bad)]"
-                    }`}
-                  />
-                  <div className="min-w-0">
-                    <div className={`truncate text-[length:var(--u5-fs-sm)] font-semibold ${isSel ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
-                      {node.name}
-                    </div>
-                    <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                      {[node.group, node.host].filter(Boolean).join(" · ")}
-                    </div>
-                  </div>
-                </div>
-                <span
-                  className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${
-                    node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
-                  }`}
-                >
-                  {node.online
-                    ? typeof node.latencyMs === "number"
-                      ? `${node.latencyMs.toFixed(0)}ms`
-                      : tr("在线")
-                    : isStandby
-                      ? tr("按需休眠")
-                      : tr("离线")}
+        {activeNode && (
+          <MachineDetailPanel
+            node={activeNode}
+            thermal={thermalByHost.get(activeNode.id.toLowerCase())}
+            ops={opsByHost.get(activeNode.id.toLowerCase())}
+            onClose={() => setSelectedId(null)}
+          />
+        )}
+
+        <div className="flex flex-col gap-6">
+          {groupedVisible.map((grp) => (
+            <section key={grp.label} className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between border-b border-[var(--u5-hairline)] pb-1.5 text-[length:var(--u5-fs-xs)]">
+                <span className="font-semibold text-[var(--u5-ink-2)]">{grp.label}</span>
+                <span className="u5-mono text-[var(--u5-ink-3)]">
+                  {grp.items.filter((i) => i.online).length}/{grp.items.length}
                 </span>
               </div>
-              {isStandby && node.mac && (
-                <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("点击可 WoL 唤醒")}</div>
-              )}
 
-              {node.online && (
-                <div className="flex flex-wrap gap-x-3 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                  {typeof node.load1 === "number" && <span>{tr("负载")} {node.load1.toFixed(2)}</span>}
-                  {typeof node.memUsedGb === "number" && typeof node.memTotalGb === "number" && (
-                    <span>{node.memUsedGb.toFixed(1)}/{node.memTotalGb.toFixed(1)}G</span>
-                  )}
-                  {typeof hot === "number" && (
-                    <span className={hot >= 70 ? "text-[var(--u5-warn)]" : undefined}>{Math.round(hot)}°C</span>
-                  )}
-                  {(node.failedUnits ?? 0) > 0 && (
-                    <span className="text-[var(--u5-bad)]">{tr("异常单元 {0}", node.failedUnits!)}</span>
-                  )}
-                </div>
-              )}
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+                {grp.items.map((node) => {
+                  const isSel = selectedId === node.id;
+                  const isStandby = !node.online && node.powerMode === "on-demand";
+                  const th = thermalByHost.get(node.id.toLowerCase());
+                  const hot = node.maxTempC ?? node.tempC ?? th?.cpuMaxC;
+                  const memPct =
+                    typeof node.memUsedGb === "number" && typeof node.memTotalGb === "number" && node.memTotalGb > 0
+                      ? Math.min(100, Math.round((node.memUsedGb / node.memTotalGb) * 100))
+                      : null;
+                  const topVol = (node.volumes ?? [])[0];
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      onClick={() => setSelectedId(isSel ? null : node.id)}
+                      className={`u5-tactile flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] border p-3.5 text-left ${
+                        isSel
+                          ? "border-[var(--u5-blue)] bg-[var(--u5-selected)]"
+                          : "border-[var(--u5-hairline)] bg-[var(--u5-surface)] hover:border-[var(--u5-border-strong)] hover:bg-[var(--u5-hover)]"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${
+                              node.online
+                                ? typeof hot === "number" && hot >= 70
+                                  ? "bg-[var(--u5-warn)]"
+                                  : "bg-[var(--u5-ok)]"
+                                : isStandby
+                                  ? "bg-[var(--u5-offline)]"
+                                  : "bg-[var(--u5-bad)]"
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <div className={`truncate text-[length:var(--u5-fs-sm)] font-semibold ${isSel ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
+                              {node.name}
+                            </div>
+                            <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                              {[node.host, node.provider].filter(Boolean).join(" · ")}
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${
+                            node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
+                          }`}
+                        >
+                          {node.online
+                            ? typeof node.latencyMs === "number"
+                              ? `${node.latencyMs.toFixed(0)}ms`
+                              : tr("在线")
+                            : isStandby
+                              ? tr("按需休眠")
+                              : tr("离线")}
+                        </span>
+                      </div>
 
-              {(node.volumes ?? []).length > 0 && (
-                <div className="flex flex-col gap-1">
-                  {node.volumes!.slice(0, 3).map((v) => (
-                    <div key={v.mount} className="flex items-center justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                      <span className="truncate">{v.mount}</span>
-                      <span className={v.usedPct >= 85 ? "text-[var(--u5-warn)]" : undefined}>
-                        {formatGb(v.usedGb)}/{formatGb(v.totalGb)} ({Math.round(v.usedPct)}%)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </button>
-          );
-        })}
+                      {node.online ? (
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                            {typeof node.load1 === "number" && <span>{tr("负载")} {node.load1.toFixed(2)}</span>}
+                            {typeof hot === "number" && (
+                              <span className={hot >= 70 ? "text-[var(--u5-warn)]" : undefined}>{Math.round(hot)}°C</span>
+                            )}
+                            {(node.failedUnits ?? 0) > 0 && (
+                              <span className="text-[var(--u5-bad)]">{tr("异常单元 {0}", node.failedUnits!)}</span>
+                            )}
+                            {node.crossdeskId && <span className="text-[var(--u5-ink-3)]">CD</span>}
+                          </div>
+
+                          {(memPct !== null || topVol) && (
+                            <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                              {memPct !== null && (
+                                <div className="flex flex-col gap-1">
+                                  <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                                    <span>{tr("内存")}</span>
+                                    <span>{memPct}%</span>
+                                  </div>
+                                  <div className="u5-meter-track">
+                                    <div
+                                      className={`u5-meter-fill ${memPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
+                                      style={{ width: `${Math.max(3, memPct)}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                              {topVol && (
+                                <div className="flex flex-col gap-1">
+                                  <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                                    <span className="truncate">{topVol.mount}</span>
+                                    <span>{formatGb(topVol.usedGb)}/{formatGb(topVol.totalGb)}</span>
+                                  </div>
+                                  <div className="u5-meter-track">
+                                    <div
+                                      className={`u5-meter-fill ${topVol.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]"}`}
+                                      style={{ width: `${Math.max(3, Math.min(100, topVol.usedPct))}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        isStandby && node.mac && (
+                          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("点击可 WoL 唤醒")}</div>
+                        )
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+
+        {groupFilter === "all" && !query.trim() && <SpokeHealthStrip spoke={spoke} compact={compact} />}
       </div>
-
-      {groupFilter === "all" && <SpokeHealthStrip spoke={spoke} compact={compact} />}
     </div>
   );
 }

@@ -139,29 +139,29 @@ export function K3sClusterPanel({
       )}
 
       {subView === "k3s" && k3s && (
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="u5-m-card flex flex-col gap-1 p-3.5">
+        <div className="flex flex-col gap-6">
+          <div className="u5-kpi-strip">
+            <div className="u5-kpi-cell">
               <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("K3s 节点")}</span>
-              <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ok)]">
+              <span className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ok)]">
                 {k3s.readyNodes}/{k3s.nodeCount}
               </span>
             </div>
-            <div className="u5-m-card flex flex-col gap-1 p-3.5">
+            <div className="u5-kpi-cell">
               <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("运行中 Pod")}</span>
-              <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
+              <span className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ink)]">
                 {k3s.runningPods}/{k3s.totalPods}
               </span>
             </div>
-            <div className="u5-m-card flex flex-col gap-1 p-3.5">
+            <div className="u5-kpi-cell">
               <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("异常 Pod")}</span>
-              <span className={`u5-mono text-[length:var(--u5-fs-lg)] font-semibold ${k3s.unhealthyCount > 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"}`}>
+              <span className={`u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight ${k3s.unhealthyCount > 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"}`}>
                 {k3s.unhealthyCount}
               </span>
             </div>
-            <div className="u5-m-card flex flex-col gap-1 p-3.5">
+            <div className="u5-kpi-cell">
               <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("命名空间")}</span>
-              <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
+              <span className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ink)]">
                 {k3s.namespaces?.length ?? 0}
               </span>
             </div>

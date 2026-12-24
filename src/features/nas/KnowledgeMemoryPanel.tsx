@@ -13,6 +13,33 @@ function fmtSizeMB(mb?: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
 }
 
+function CoverageRing({ pct }: { pct: number }) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const r = 20;
+  const circ = 2 * Math.PI * r;
+  const dash = (clamped / 100) * circ;
+  return (
+    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 48 48" className="h-12 w-12 -rotate-90" aria-hidden="true">
+        <circle cx="24" cy="24" r={r} fill="none" stroke="var(--u5-hairline)" strokeWidth="3.2" />
+        <circle
+          cx="24"
+          cy="24"
+          r={r}
+          fill="none"
+          stroke={clamped >= 95 ? "var(--u5-ok)" : "var(--u5-warn)"}
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          strokeDasharray={`${dash.toFixed(1)} ${circ.toFixed(1)}`}
+        />
+      </svg>
+      <span className="u5-mono absolute text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
+        {Math.round(clamped)}%
+      </span>
+    </div>
+  );
+}
+
 export function KnowledgeMemoryPanel({
   initial,
 }: {
@@ -60,7 +87,7 @@ export function KnowledgeMemoryPanel({
           type="button"
           disabled={busy}
           onClick={() => void refreshNow()}
-          className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-40"
+          className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-40"
         >
           {busy ? tr("复核中…") : tr("实时复核")}
         </button>
@@ -68,9 +95,9 @@ export function KnowledgeMemoryPanel({
 
       {errMsg && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{errMsg}</div>}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        {/* Card 1: memfw Memory Vault */}
-        <div className="u5-m-card flex flex-col gap-3 p-4">
+      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+        {/* Column 1: memfw Memory Vault */}
+        <div className="flex flex-col justify-between gap-3 py-4 lg:py-5 lg:pr-6">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className={`h-2 w-2 rounded-full ${mem?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"}`} />
@@ -78,27 +105,25 @@ export function KnowledgeMemoryPanel({
                 {tr("memfw 记忆库")}
               </span>
             </div>
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {mem?.state || "-"}
-            </span>
+            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{mem?.state || "-"}</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 border-b border-[var(--u5-hairline)] pb-3">
+          <div className="flex items-baseline gap-6">
             <div>
               <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("有效记忆")}</div>
-              <div className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ink)]">
+              <div className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-none text-[var(--u5-ink)]">
                 {fmtInt(mem?.memories)}
               </div>
             </div>
             <div>
               <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("待审候选")}</div>
-              <div className={`u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight ${(mem?.pendingCandidates ?? 0) > 100 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink)]"}`}>
+              <div className={`u5-mono text-[length:var(--u5-fs-lg)] font-semibold leading-tight ${(mem?.pendingCandidates ?? 0) > 100 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink)]"}`}>
                 {fmtInt(mem?.pendingCandidates)}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-col gap-1.5 text-[length:var(--u5-fs-xs)]">
+          <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-2.5 text-[length:var(--u5-fs-xs)]">
             <div className="flex justify-between gap-2">
               <span className="text-[var(--u5-ink-3)]">{tr("历史会话")}</span>
               <span className="u5-mono text-[var(--u5-ink-2)]">
@@ -122,8 +147,8 @@ export function KnowledgeMemoryPanel({
           </div>
         </div>
 
-        {/* Card 2: QMD Unified Knowledge Base */}
-        <div className="u5-m-card flex flex-col gap-3 p-4">
+        {/* Column 2: QMD Unified Knowledge Base */}
+        <div className="flex flex-col justify-between gap-3 py-4 lg:px-6 lg:py-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className={`h-2 w-2 rounded-full ${qmd?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
@@ -131,31 +156,30 @@ export function KnowledgeMemoryPanel({
                 {tr("QMD 统一知识库")}
               </span>
             </div>
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {qmd?.builtOn || "-"}
-            </span>
+            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{qmd?.builtOn || "-"}</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 border-b border-[var(--u5-hairline)] pb-3">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("活跃文档")}</div>
-              <div className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ink)]">
+              <div className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-none text-[var(--u5-ink)]">
                 {fmtInt(qmd?.activeDocs)}
               </div>
             </div>
-            <div>
-              <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("向量覆盖率")}</div>
-              <div className={`u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight ${(qmd?.coveragePct ?? 0) >= 95 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
-                {typeof qmd?.coveragePct === "number" ? `${qmd.coveragePct.toFixed(1)}%` : "-"}
-              </div>
-            </div>
+            <CoverageRing pct={qmd?.coveragePct ?? 0} />
           </div>
 
-          <div className="flex flex-col gap-1.5 text-[length:var(--u5-fs-xs)]">
+          <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-2.5 text-[length:var(--u5-fs-xs)]">
             <div className="flex justify-between gap-2">
               <span className="text-[var(--u5-ink-3)]">{tr("已向量化")} / {tr("待补向量")}</span>
               <span className="u5-mono text-[var(--u5-ink-2)]">
                 {fmtInt(qmd?.vectorDocs)} / {fmtInt(qmd?.missingVectors)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-[var(--u5-ink-3)]">{tr("向量覆盖率")}</span>
+              <span className="u5-mono text-[var(--u5-ok)]">
+                {typeof qmd?.coveragePct === "number" ? `${qmd.coveragePct.toFixed(1)}%` : "-"}
               </span>
             </div>
             <div className="flex justify-between gap-2">
@@ -169,8 +193,8 @@ export function KnowledgeMemoryPanel({
           </div>
         </div>
 
-        {/* Card 3: Qdrant & LanceDB Engines */}
-        <div className="u5-m-card flex flex-col gap-3 p-4">
+        {/* Column 3: Vector & Retrieval Engines */}
+        <div className="flex flex-col justify-between gap-3 py-4 lg:py-5 lg:pl-6">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
               {tr("向量与检索底座")}
@@ -178,8 +202,8 @@ export function KnowledgeMemoryPanel({
             <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">HA500</span>
           </div>
 
-          <div className="flex flex-col divide-y divide-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
-            <div className="flex items-center justify-between gap-2 py-2.5">
+          <div className="flex flex-1 flex-col justify-center divide-y divide-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
+            <div className="flex items-center justify-between gap-2 py-3">
               <div className="flex items-center gap-2">
                 <span className={`h-2 w-2 rounded-full ${qdrant?.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
                 <div>
@@ -188,14 +212,14 @@ export function KnowledgeMemoryPanel({
                 </div>
               </div>
               <div className="text-right u5-mono">
-                <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{fmtInt(qdrant?.points)}</div>
+                <div className="text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">{fmtInt(qdrant?.points)}</div>
                 <div className={qdrant?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
                   {qdrant?.status || (qdrant?.online ? tr("在线") : tr("离线"))}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 py-2.5">
+            <div className="flex items-center justify-between gap-2 py-3">
               <div className="flex items-center gap-2">
                 <span className={`h-2 w-2 rounded-full ${lance?.online ? (lance.sources > 0 ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]") : "bg-[var(--u5-bad)]"}`} />
                 <div>
@@ -206,7 +230,7 @@ export function KnowledgeMemoryPanel({
                 </div>
               </div>
               <div className="text-right u5-mono">
-                <div className="text-[var(--u5-ink)]">
+                <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
                   {lance ? `${lance.sources}/${lance.chunks}/${lance.links}` : "-"}
                 </div>
                 <div className={lance?.sources === 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-3)]"}>

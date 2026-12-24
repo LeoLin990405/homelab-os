@@ -19,11 +19,11 @@
   }
 }
 
-/* Desktop Fixed 44px Top Bar (scrolls naturally on mobile) */
+/* Desktop Fixed 46px Top Bar (scrolls naturally on mobile) */
 .u5-topbar {
   position: relative;
   z-index: 40;
-  height: 44px;
+  height: 46px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -34,13 +34,23 @@
 
 .u5-brand-cell {
   width: 50px;
-  height: 44px;
+  height: 46px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   cursor: pointer;
-  transition: background-color 140ms ease, transform 120ms ease;
+  transition: background-color 140ms var(--u5-ease), transform 100ms ease-out;
+}
+
+@media (min-width: 1024px) {
+  .u5-brand-cell {
+    width: 196px;
+    justify-content: flex-start;
+    padding-left: 14px;
+    border-right: 1px solid var(--u5-hairline);
+  }
 }
 
 .u5-brand-cell:hover {
@@ -48,12 +58,35 @@
 }
 
 .u5-brand-cell:active {
-  transform: scale(0.92);
+  transform: scale(0.97);
+}
+
+.u5-search-pill {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: var(--u5-r-sm);
+  background: var(--u5-subtle);
+  border: 1px solid var(--u5-ctrl-line);
+  color: var(--u5-ink-3);
+  font-size: var(--u5-fs-sm);
+  transition: background-color 140ms var(--u5-ease), color 140ms var(--u5-ease), transform 100ms ease-out;
+}
+
+.u5-search-pill:hover {
+  background: var(--u5-hover);
+  color: var(--u5-ink);
+}
+
+.u5-search-pill:active {
+  transform: scale(0.985);
 }
 
 .u5-top-tab {
   position: relative;
-  height: 44px;
+  height: 46px;
   display: inline-flex;
   align-items: center;
   padding: 0 2px;
@@ -61,7 +94,7 @@
   font-weight: 400;
   color: var(--u5-ink-2);
   white-space: nowrap;
-  transition: color 140ms ease;
+  transition: color 140ms var(--u5-ease);
 }
 
 .u5-top-tab:hover {
@@ -83,7 +116,7 @@
   background: var(--u5-blue);
 }
 
-/* Desktop Fixed 50px Left Vertical Rail */
+/* Desktop Left Precision Sidebar (50px compact rail on tablet, 196px labeled sidebar on desktop) */
 .u5-rail {
   height: 100%;
   width: 50px;
@@ -96,19 +129,60 @@
   flex-direction: column;
   align-items: center;
   padding: 10px 0 12px;
-  gap: 4px;
+  gap: 3px;
   z-index: 30;
 }
 
+@media (min-width: 1024px) {
+  .u5-rail {
+    width: 196px;
+    align-items: stretch;
+    padding: 12px 10px 14px;
+    gap: 2px;
+  }
+}
+
+.u5-rail-section {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .u5-rail-section {
+    display: block;
+    padding: 8px 8px 4px;
+    font-size: var(--u5-fs-xs);
+    font-weight: 500;
+    color: var(--u5-ink-3);
+    letter-spacing: 0.02em;
+  }
+}
+
 .u5-rail-btn {
+  position: relative;
   width: 34px;
   height: 34px;
-  border-radius: 8px;
+  border-radius: var(--u5-r-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #788292;
-  transition: background-color 140ms ease, color 140ms ease;
+  color: var(--u5-ink-3);
+  transition: background-color 140ms var(--u5-ease), color 140ms var(--u5-ease), transform 100ms ease-out;
+}
+
+.u5-rail-btn:active {
+  transform: scale(0.98);
+}
+
+@media (min-width: 1024px) {
+  .u5-rail-btn {
+    width: 100%;
+    height: 32px;
+    justify-content: flex-start;
+    gap: 9px;
+    padding: 0 9px;
+    font-size: var(--u5-fs-base);
+    color: var(--u5-ink-2);
+  }
 }
 
 .u5-rail-btn:hover {
@@ -121,11 +195,175 @@
   color: var(--u5-blue);
 }
 
+@media (min-width: 1024px) {
+  .u5-rail-btn.on::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 2.5px;
+    border-radius: 0 2px 2px 0;
+    background: var(--u5-blue);
+  }
+}
+
+.u5-rail-label {
+  display: none;
+}
+
+.u5-rail-badge {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .u5-rail-label {
+    display: inline;
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+  }
+
+  .u5-rail-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--u5-fs-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--u5-ink-3);
+    padding: 1px 5px;
+    border-radius: var(--u5-r-xs);
+    background: var(--u5-subtle);
+  }
+
+  .u5-rail-btn.on .u5-rail-badge {
+    color: var(--u5-blue);
+    background: var(--u5-blue-soft);
+  }
+}
+
 .u5-rail-sep {
   width: 20px;
   height: 1px;
   background: var(--u5-hairline);
-  margin: 4px 0;
+  margin: 6px 0;
+}
+
+@media (min-width: 1024px) {
+  .u5-rail-sep {
+    width: auto;
+    margin: 8px 6px 4px;
+  }
+}
+
+/* Studio Open-Canvas Workspace & Precision Telemetry Primitives */
+.u5-studio-page {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: 24px;
+  padding: 16px;
+}
+
+@media (min-width: 768px) {
+  .u5-studio-page {
+    padding: 24px 28px;
+    gap: 28px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .u5-studio-page {
+    padding: 28px 36px;
+  }
+}
+
+.u5-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--u5-hairline);
+  border-bottom: 1px solid var(--u5-hairline);
+  background: var(--u5-surface);
+}
+
+@media (min-width: 1024px) {
+  .u5-kpi-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: transparent;
+  }
+}
+
+.u5-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  min-width: 0;
+  border-bottom: 1px solid var(--u5-hairline);
+  transition: background-color 140ms var(--u5-ease);
+}
+
+.u5-kpi-cell:nth-child(odd) {
+  border-right: 1px solid var(--u5-hairline);
+}
+
+@media (min-width: 1024px) {
+  .u5-kpi-cell {
+    padding: 14px 18px;
+    border-bottom: 0;
+  }
+
+  .u5-kpi-cell:first-child {
+    padding-left: 0;
+  }
+
+  .u5-kpi-cell:not(:last-child) {
+    border-right: 1px solid var(--u5-hairline);
+  }
+}
+
+.u5-tactile {
+  transition: background-color 140ms var(--u5-ease), border-color 140ms var(--u5-ease), color 140ms var(--u5-ease), transform 100ms ease-out;
+}
+
+.u5-tactile:active {
+  transform: scale(0.985);
+}
+
+.u5-meter-track {
+  height: 4px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--u5-r-pill);
+  background: var(--u5-subtle);
+}
+
+.u5-meter-fill {
+  height: 100%;
+  border-radius: var(--u5-r-pill);
+  transition: width 320ms var(--u5-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u5-tactile,
+  .u5-rail-btn,
+  .u5-brand-cell,
+  .u5-search-pill,
+  .u5-meter-fill {
+    transition: none !important;
+  }
+
+  .u5-tactile:active,
+  .u5-rail-btn:active,
+  .u5-brand-cell:active,
+  .u5-search-pill:active {
+    transform: none !important;
+  }
 }
 
 /* Independent vertical scroll containers for locked desktop/iPad app-shell panes */

@@ -268,6 +268,10 @@ export interface ShellTelemetrySlice {
   routerTempC: number;
   powerWatts: number;
   unreadAlarms: number;
+  fleetOnline: number;
+  fleetTotal: number;
+  k3sReady: number;
+  k3sTotal: number;
   freshness: SnapshotFreshness;
 }
 
@@ -329,10 +333,20 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
       unreadAlarms += 1;
     }
   }
+  const fleet = state.snap.fleetNodes ?? [];
+  let fleetOnline = 0;
+  for (const n of fleet) {
+    if (n.online) fleetOnline += 1;
+  }
+  const k3s = state.snap.spoke?.k3s;
   return {
     routerTempC,
     powerWatts,
     unreadAlarms,
+    fleetOnline,
+    fleetTotal: fleet.length,
+    k3sReady: k3s?.readyNodes ?? 0,
+    k3sTotal: k3s?.nodeCount ?? 0,
     freshness: state.snap.freshness,
   };
 };
