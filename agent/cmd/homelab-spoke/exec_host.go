@@ -37,10 +37,10 @@ func collectLocalHost(ctx context.Context, spokeID string) *model.SpokeHostDetai
 	if out, err := runCmd(ctx, "sw_vers", "-productVersion"); err == nil {
 		d.OS = "macOS " + strings.TrimSpace(string(out))
 	}
-	if out, err := runCmd(ctx, "sysctl", "-n", "machdep.cpu.brand_string"); err == nil {
+	if out, err := runCmd(ctx, "/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"); err == nil {
 		d.CPUModel = strings.TrimSpace(string(out))
 	}
-	if out, err := runCmd(ctx, "sysctl", "-n", "vm.loadavg"); err == nil {
+	if out, err := runCmd(ctx, "/usr/sbin/sysctl", "-n", "vm.loadavg"); err == nil {
 		fields := strings.Fields(strings.Trim(strings.TrimSpace(string(out)), "{}"))
 		if len(fields) >= 3 {
 			d.Load1, _ = strconv.ParseFloat(fields[0], 64)
@@ -48,7 +48,7 @@ func collectLocalHost(ctx context.Context, spokeID string) *model.SpokeHostDetai
 			d.Load15, _ = strconv.ParseFloat(fields[2], 64)
 		}
 	}
-	if out, err := runCmd(ctx, "sysctl", "-n", "kern.boottime"); err == nil {
+	if out, err := runCmd(ctx, "/usr/sbin/sysctl", "-n", "kern.boottime"); err == nil {
 		s := string(out)
 		if idx := strings.Index(s, "sec = "); idx >= 0 {
 			rest := s[idx+len("sec = "):]
@@ -70,7 +70,7 @@ func collectLocalHost(ctx context.Context, spokeID string) *model.SpokeHostDetai
 }
 
 func collectDarwinMemory(ctx context.Context, d *model.SpokeHostDetail) {
-	if out, err := runCmd(ctx, "sysctl", "-n", "hw.memsize"); err == nil {
+	if out, err := runCmd(ctx, "/usr/sbin/sysctl", "-n", "hw.memsize"); err == nil {
 		if totalBytes, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64); err == nil && totalBytes > 0 {
 			d.MemTotalGB = math.Round((totalBytes/(1024*1024*1024))*10) / 10
 		}
@@ -201,7 +201,7 @@ func collectLocalIPs(d *model.SpokeHostDetail) {
 }
 
 func collectDarwinPorts(ctx context.Context) []model.SpokeHostPort {
-	out, err := runCmd(ctx, "lsof", "-nP", "-iTCP", "-sTCP:LISTEN")
+	out, err := runCmd(ctx, "/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN")
 	if err != nil {
 		return nil
 	}
