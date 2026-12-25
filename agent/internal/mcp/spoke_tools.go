@@ -224,6 +224,42 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead, action: "machine.service_logs", tier: "L0",
+		def: toolDef{
+			Name:        "machine_service_logs",
+			Description: "Fetch recent native service logs across OpenWrt, Linux, macOS, and Windows hosts (m2 blocked).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "service": map[string]any{"type": "string", "maxLength": 128}, "lines": map[string]any{"type": "integer", "minimum": 1, "maximum": 200}}, "required": []string{"host", "service"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "machine.service_control", tier: "L1",
+		def: toolDef{
+			Name:        "machine_service_control",
+			Description: "Start, stop, or restart a native service across OpenWrt, Linux, macOS, and Windows hosts (critical services and m2 protected).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "service": map[string]any{"type": "string", "maxLength": 128}, "action": map[string]any{"type": "string", "enum": []string{"restart", "start", "stop"}}}, "required": []string{"host", "service", "action"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "machine.os_inspect", tier: "L0",
+		def: toolDef{
+			Name:        "machine_os_inspect",
+			Description: "Run read-only OS-native inspection (updates, wsl, uci, pmset, info) on an authorized host (m2 blocked).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "kind": map[string]any{"type": "string", "enum": []string{"updates", "wsl", "uci", "pmset", "info"}}}, "required": []string{"host", "kind"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "machine.power", tier: "L2",
+		def: toolDef{
+			Name:        "machine_power",
+			Description: "Guarded native host reboot requiring confirm=true (L2 action; m2 and macOS protected).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "action": map[string]any{"type": "string", "enum": []string{"reboot"}}, "confirm": map[string]any{"type": "boolean"}}, "required": []string{"host", "action", "confirm"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {
@@ -251,7 +287,7 @@ func (s *Server) handleSpokeToolCall(ctx context.Context, reqID json.RawMessage,
 	}
 	raw, err := s.Backend.DispatchAction(ctx, st.action, args, actor)
 	if err != nil {
-		if st.tier == "L1" {
+		if st.tier == "L1" || st.tier == "L2" {
 			s.emitAudit(AuditEvent{
 				Category: "operation", Level: "info", Summary: "MCP 控制面动作未执行",
 				TokenID: tok.ID, Source: "mcp", Tool: st.def.Name, Result: "rejected", ErrorKind: "dispatch_error",
@@ -259,7 +295,7 @@ func (s *Server) handleSpokeToolCall(ctx context.Context, reqID json.RawMessage,
 		}
 		return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 	}
-	if st.tier == "L1" {
+	if st.tier == "L1" || st.tier == "L2" {
 		s.emitAudit(AuditEvent{
 			Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP 执行控制面动作 %s", st.action),
 			TokenID: tok.ID, Source: "mcp", Tool: st.def.Name, Result: "ok",

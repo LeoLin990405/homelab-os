@@ -2816,4 +2816,18 @@ export const EN: Record<string, string> = {
   "跨机浏览器路由": "Browser routing table",
   "执行中…": "Running…",
   "峰值": "Peak",
+  // Native OS Controls (v3.4)
+  "服务日志": "Service logs",
+  "已重启服务 {0}": "Restarted service {0}",
+  "opkg 更新": "opkg updates",
+  "UCI 配置": "UCI config",
+  "Brew 更新": "Brew updates",
+  "电源状态": "Power status",
+  "WSL2 状态": "WSL2 status",
+  "系统信息": "System info",
+  "系统更新": "System updates",
+  "跨平台原生系统巡检（更新包 / UCI / pmset / WSL2 / 系统信息）": "Cross-OS native system inspect (updates / UCI / pmset / WSL2 / info)",
+  "受 L2 二次确认保护的远程主机重启": "Guarded remote host reboot requiring L2 confirmation",
+  "受关键服务保护的跨平台服务启停与重启": "Cross-OS service start, stop, or restart with critical-service protection",
+  "按平台原生方式拉取指定服务最近日志（journalctl / logread / WinEvent / macOS）": "Fetch recent service logs natively (journalctl / logread / WinEvent / macOS)",
 };

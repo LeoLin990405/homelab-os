@@ -156,10 +156,45 @@ function MachineStorageSection({
   );
 }
 
+interface OsInspectChip {
+  kind: "updates" | "uci" | "pmset" | "wsl" | "info";
+  label: string;
+}
+
+function getOsInspectChips(nodeId: string): OsInspectChip[] {
+  const id = nodeId.toLowerCase();
+  if (id === "r4s" || id === "datang" || id === "n100") {
+    return [
+      { kind: "updates", label: tr("opkg 更新") },
+      { kind: "uci", label: tr("UCI 配置") },
+    ];
+  }
+  if (id === "m5" || id === "m4a") {
+    return [
+      { kind: "updates", label: tr("Brew 更新") },
+      { kind: "pmset", label: tr("电源状态") },
+    ];
+  }
+  if (id === "n305" || id === "nucbox") {
+    return [
+      { kind: "wsl", label: tr("WSL2 状态") },
+      { kind: "info", label: tr("系统信息") },
+    ];
+  }
+  if (id.startsWith("leo-") || id.startsWith("vps-") || id === "ha500" || id === "gen8") {
+    return [
+      { kind: "updates", label: tr("系统更新") },
+      { kind: "info", label: tr("系统信息") },
+    ];
+  }
+  return [];
+}
+
 function MachineActionControls({
   node,
   showWol,
   isBrowserNode,
+  osInspectChips,
   ops,
   thermal,
   busyAction,
@@ -173,6 +208,7 @@ function MachineActionControls({
   node: FleetNode;
   showWol: boolean;
   isBrowserNode: boolean;
+  osInspectChips: OsInspectChip[];
   ops?: SpokeOpsHost;
   thermal?: SpokeThermalHost;
   busyAction: string | null;
@@ -216,6 +252,17 @@ function MachineActionControls({
             {tr("Ego-lite 测活")}
           </button>
         )}
+        {osInspectChips.map((chip) => (
+          <button
+            key={chip.kind}
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => onExec("machine.os_inspect", { host: node.id, kind: chip.kind })}
+            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+          >
+            {chip.label}
+          </button>
+        ))}
         {ops && (
           <button
             type="button"
@@ -334,8 +381,10 @@ export function MachineStatusPage({
   const uptimeSec = node.uptimeSec ?? effectiveHost?.uptimeSec;
   const batteryPct = effectiveHost?.batteryPct ?? thermal?.batteryPct;
   const isBrowserNode = ["m5", "m4a", "n305", "nucbox"].includes(lowId);
+  const osInspectChips = getOsInspectChips(node.id);
+  const hasOsInspect = osInspectChips.length > 0;
   const showWol = Boolean(node.mac && !localMode);
-  const hasActions = Boolean(showWol || node.crossdeskId || isBrowserNode || ops || thermal);
+  const hasActions = Boolean(showWol || node.crossdeskId || isBrowserNode || hasOsInspect || ops || thermal);
   const hasSystemMetrics = load1 != null || memPct !== null || diskPct !== null || typeof cpuTemp === "number";
   const fanText =
     typeof thermal?.fanRpm === "number"
@@ -359,7 +408,8 @@ export function MachineStatusPage({
       if (action === "machine.services" && rec.result && typeof rec.result === "object") {
         setLiveHostDetail(rec.result as SpokeHostDetail);
       } else {
-        setActionResult({ title: `${action} · ${node.id}`, data: rec.result ?? { ok: true, id: rec.id } });
+        const kindTag = typeof args.kind === "string" ? ` (${args.kind})` : "";
+        setActionResult({ title: `${action}${kindTag} · ${node.id}`, data: rec.result ?? { ok: true, id: rec.id } });
       }
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : tr("操作失败"));
@@ -535,6 +585,7 @@ export function MachineStatusPage({
               node={node}
               showWol={showWol}
               isBrowserNode={isBrowserNode}
+              osInspectChips={osInspectChips}
               ops={ops}
               thermal={thermal}
               busyAction={busyAction}

@@ -15,18 +15,21 @@ var (
 	safeTokenRe = regexp.MustCompile(`^[a-zA-Z0-9._:/-]{1,128}$`)
 	safeK8sRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,126}[a-z0-9]?$`)
 
-	blockedHosts      = []string{"m2"}
-	protectedK8sNS    = []string{"kube-system", "longhorn-system", "cert-manager", "kube-public", "kube-node-lease"}
-	allowedDockerActs = []string{"start", "stop", "restart"}
-	allowedEgoNodes   = []string{"m5", "m4a", "n305", "nucbox"}
-	allowedThermal    = []string{"server_balanced", "heavy_compute", "meeting_quiet"}
-	allowedBattery    = []string{"hold_65", "pause_charge", "topup_100"}
+	blockedHosts         = []string{"m2"}
+	protectedK8sNS       = []string{"kube-system", "longhorn-system", "cert-manager", "kube-public", "kube-node-lease"}
+	allowedDockerActs    = []string{"start", "stop", "restart"}
+	allowedServiceActs   = []string{"restart", "start", "stop"}
+	allowedInspectKinds  = []string{"updates", "wsl", "uci", "pmset", "info"}
+	criticalServices     = []string{"sshd", "ssh", "tailscaled", "tailscale", "tailscale.ipn", "dropbear", "dnsmasq", "network", "winmgmt", "rpcss"}
+	allowedEgoNodes      = []string{"m5", "m4a", "n305", "nucbox"}
+	allowedThermal       = []string{"server_balanced", "heavy_compute", "meeting_quiet"}
+	allowedBattery       = []string{"hold_65", "pause_charge", "topup_100"}
 )
 
 // ActionSpec describes one allowlisted control-plane action executed by a Spoke.
 type ActionSpec struct {
 	Name        string `json:"name"`
-	Tier        string `json:"tier"` // "L0" read-only | "L1" reversible write
+	Tier        string `json:"tier"` // "L0" read-only | "L1" reversible write | "L2" high-impact guarded
 	Scope       string `json:"scope"`
 	Capability  string `json:"capability"` // "fnos" | "k3s" | "thermal" | "ops"
 	Description string `json:"description"`
@@ -89,12 +92,68 @@ func validateProfileArg(args map[string]any) error {
 	return nil
 }
 
+// ValidateServiceName ensures a service/unit/label name is safe for cross-OS CLI use.
+func ValidateServiceName(service string) error {
+	svc := strings.TrimSpace(service)
+	if svc == "" {
+		return errors.New("service is required")
+	}
+	if strings.HasPrefix(svc, "-") || strings.Contains(svc, "/") || strings.Contains(svc, "..") {
+		return errors.New("invalid service identifier")
+	}
+	if !safeTokenRe.MatchString(svc) {
+		return errors.New("invalid service identifier")
+	}
+	return nil
+}
+
+// IsCriticalService reports whether stopping the service would risk host/network lockout.
+func IsCriticalService(service string) bool {
+	s := strings.ToLower(strings.TrimSpace(service))
+	s = strings.TrimSuffix(s, ".service")
+	if s == "" {
+		return false
+	}
+	if strings.HasPrefix(s, "systemd-") || strings.HasPrefix(s, "com.apple.") {
+		return true
+	}
+	return slices.Contains(criticalServices, s)
+}
+
+// CheckServiceControlAllowed enforces cross-OS service control guardrails.
+func CheckServiceControlAllowed(service, action string) error {
+	if err := ValidateServiceName(service); err != nil {
+		return err
+	}
+	act := strings.ToLower(strings.TrimSpace(action))
+	if !slices.Contains(allowedServiceActs, act) {
+		return errors.New("action must be restart, start, or stop")
+	}
+	low := strings.ToLower(strings.TrimSpace(service))
+	if strings.HasPrefix(low, "com.apple.") {
+		return fmt.Errorf("service %q is protected macOS system service", service)
+	}
+	if act == "stop" && IsCriticalService(service) {
+		return fmt.Errorf("stopping critical service %q is blocked by safety guard", service)
+	}
+	return nil
+}
+
+func requireAllowedHost(args map[string]any) error {
+	h := strings.ToLower(strArg(args, "host"))
+	if h == "" {
+		return errors.New("host is required")
+	}
+	return checkHostAllowed(h)
+}
+
 // DefaultSpecs returns the full allowlisted Spoke action catalog.
 func DefaultSpecs() map[string]ActionSpec {
 	var all []ActionSpec
 	all = append(all, nasSpecs()...)
 	all = append(all, computeSpecs()...)
 	all = append(all, thermalOpsSpecs()...)
+	all = append(all, machineNativeSpecs()...)
 	out := make(map[string]ActionSpec, len(all))
 	for _, s := range all {
 		out[s.Name] = s
@@ -347,13 +406,69 @@ func thermalOpsSpecs() []ActionSpec {
 		{
 			Name: "machine.services", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
 			Description: "Inspect live running services, listening TCP ports, and top processes on an authorized machine", TimeoutSec: 20,
+			validate: requireAllowedHost,
+		},
+	}
+}
+
+func machineNativeSpecs() []ActionSpec {
+	return []ActionSpec{
+		{
+			Name: "machine.service_logs", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
+			Description: "Fetch recent native service logs across OpenWrt, Linux, macOS, and Windows hosts", TimeoutSec: 20,
 			validate: func(args map[string]any) error {
-				h := strings.ToLower(strArg(args, "host"))
-				if h == "" {
-					return errors.New("host is required")
-				}
-				if err := checkHostAllowed(h); err != nil {
+				if err := requireAllowedHost(args); err != nil {
 					return err
+				}
+				if err := ValidateServiceName(strArg(args, "service")); err != nil {
+					return err
+				}
+				if args != nil && args["lines"] != nil {
+					lines, ok := intArg(args, "lines")
+					if !ok || lines < 1 || lines > 200 {
+						return errors.New("lines must be an integer between 1 and 200")
+					}
+				}
+				return nil
+			},
+		},
+		{
+			Name: "machine.service_control", Tier: "L1", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Start, stop, or restart a non-critical native service across OpenWrt, Linux, macOS, and Windows hosts", TimeoutSec: 25,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				return CheckServiceControlAllowed(strArg(args, "service"), strArg(args, "action"))
+			},
+		},
+		{
+			Name: "machine.os_inspect", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
+			Description: "Run read-only OS-native inspection (updates, wsl, uci, pmset, or info) on an authorized host", TimeoutSec: 20,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				kind := strings.ToLower(strArg(args, "kind"))
+				if !slices.Contains(allowedInspectKinds, kind) {
+					return errors.New("kind must be one of updates, wsl, uci, pmset, info")
+				}
+				return nil
+			},
+		},
+		{
+			Name: "machine.power", Tier: "L2", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Guarded native host reboot requiring explicit confirm=true (m2 and macOS protected)", TimeoutSec: 20,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				if strings.ToLower(strArg(args, "action")) != "reboot" {
+					return errors.New("action must be reboot")
+				}
+				confirmed, ok := args["confirm"].(bool)
+				if !ok || !confirmed {
+					return errors.New("confirm=true is required for machine.power")
 				}
 				return nil
 			},

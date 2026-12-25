@@ -572,4 +572,32 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
 		t.Fatalf("ops token nas_docker_action failed: %s", rec.Body.String())
 	}
+
+	// Native 4-OS tools: L0 allowed on readTok; L1/L2 denied on readTok & allowed on opsTok; full catalog = 40 tools.
+	for _, tc := range []struct{ name, args string }{
+		{"machine_service_logs", `{"host":"leo-01","service":"k3s","lines":50}`},
+		{"machine_os_inspect", `{"host":"m4a","kind":"pmset"}`},
+	} {
+		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
+		if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+			t.Fatalf("read token calling %s failed: %d %s", tc.name, rec.Code, rec.Body.String())
+		}
+	}
+	for _, tc := range []struct{ name, args string }{
+		{"machine_service_control", `{"host":"leo-01","service":"nginx","action":"restart"}`},
+		{"machine_power", `{"host":"n305","action":"reboot","confirm":true}`},
+	} {
+		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
+		if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+			t.Fatalf("read token should be denied %s: %s", tc.name, rec.Body.String())
+		}
+		rec = callMCP(srv, opsTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
+		if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+			t.Fatalf("ops token calling %s failed: %d %s", tc.name, rec.Code, rec.Body.String())
+		}
+	}
+	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
+	if got := len(listToolsForToken(fullTok)); got != 40 {
+		t.Fatalf("expected 40 total MCP tools for full token, got %d", got)
+	}
 }

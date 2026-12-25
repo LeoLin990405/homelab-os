@@ -80,6 +80,15 @@ func summarizeActionTarget(args map[string]any) string {
 		return ""
 	}
 	if h := strArg(args, "host"); h != "" {
+		if svc := strArg(args, "service"); svc != "" {
+			return h + "/" + svc
+		}
+		if kind := strArg(args, "kind"); kind != "" {
+			return h + "/" + kind
+		}
+		if act := strArg(args, "action"); act != "" {
+			return h + "/" + act
+		}
 		return h
 	}
 	if p := strArg(args, "profile"); p != "" {

@@ -21,6 +21,10 @@ const ACTION_DESC_ZH: Record<string, () => string> = {
   "compute.velero_status": () => tr("查看 Velero 备份存储位置（BSL）与近期备份状态"),
   "compute.workloads": () => tr("列出 K3s Deployment 与 StatefulSet 副本就绪数"),
   "knowledge.status": () => tr("只读查询知识库（QMD / LanceDB）与 memfw 记忆数量"),
+  "machine.os_inspect": () => tr("跨平台原生系统巡检（更新包 / UCI / pmset / WSL2 / 系统信息）"),
+  "machine.power": () => tr("受 L2 二次确认保护的远程主机重启"),
+  "machine.service_control": () => tr("受关键服务保护的跨平台服务启停与重启"),
+  "machine.service_logs": () => tr("按平台原生方式拉取指定服务最近日志（journalctl / logread / WinEvent / macOS）"),
   "machine.services": () => tr("实时抓取授权主机的运行服务、监听 TCP 端口与 Top 8 进程"),
   "nas.apps": () => tr("列出飞牛 NAS 应用中心已装应用及可更新数量"),
   "nas.docker_action": () => tr("受控启动、停止或重启飞牛 NAS Docker 容器"),
@@ -222,9 +226,11 @@ export function AIControlCenterView() {
                   </div>
                   <span
                     className={`u5-mono u5-badge shrink-0 ${
-                      item.tier === "L1"
-                        ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                        : "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                      item.tier === "L2"
+                        ? "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
+                        : item.tier === "L1"
+                          ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                          : "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
                     }`}
                   >
                     {item.tier} · {item.capability}

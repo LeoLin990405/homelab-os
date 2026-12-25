@@ -1,0 +1,543 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestLoadConfigSources(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "mcp.env")
+	content := strings.Join([]string{
+		"# HomelabOS config",
+		`HOMELAB_MCP_URL="https://hub.example.test:8443/mcp/"`,
+		`export HOMELAB_API_TOKEN='tok-from-file'`,
+	}, "\n")
+	if err := os.WriteFile(envPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write env file: %v", err)
+	}
+
+	t.Setenv("HOMELAB_HUB_URL", "")
+	t.Setenv("HOMELAB_MCP_URL", "")
+	t.Setenv("HOMELAB_API_TOKEN", "")
+
+	// 1. Derive Hub URL from HOMELAB_MCP_URL in mcp.env (stripping /mcp/).
+	cfg, err := loadConfig("", 0, false, envPath)
+	if err != nil {
+		t.Fatalf("loadConfig from file: %v", err)
+	}
+	if cfg.HubURL != "https://hub.example.test:8443" {
+		t.Fatalf("got HubURL %q, want stripped /mcp URL", cfg.HubURL)
+	}
+	if cfg.Token != "tok-from-file" {
+		t.Fatalf("got Token %q, want tok-from-file", cfg.Token)
+	}
+	if cfg.Timeout != 30*time.Second {
+		t.Fatalf("got Timeout %v, want 30s", cfg.Timeout)
+	}
+
+	// 2. Env vars override file; --hub overrides env.
+	t.Setenv("HOMELAB_HUB_URL", "https://env-hub.example.test/")
+	t.Setenv("HOMELAB_API_TOKEN", "tok-from-env")
+	cfg, err = loadConfig("", 12, true, envPath)
+	if err != nil {
+		t.Fatalf("loadConfig from env: %v", err)
+	}
+	if cfg.HubURL != "https://env-hub.example.test" || cfg.Token != "tok-from-env" || !cfg.JSONOut || cfg.Timeout != 12*time.Second {
+		t.Fatalf("unexpected env config: %+v", cfg)
+	}
+
+	cfg, err = loadConfig("https://flag-hub.example.test/", 5, false, envPath)
+	if err != nil {
+		t.Fatalf("loadConfig from flag: %v", err)
+	}
+	if cfg.HubURL != "https://flag-hub.example.test" {
+		t.Fatalf("expected --hub override, got %q", cfg.HubURL)
+	}
+
+	// 3. Missing hub or token errors clearly.
+	t.Setenv("HOMELAB_HUB_URL", "")
+	t.Setenv("HOMELAB_API_TOKEN", "")
+	if _, err := loadConfig("", 10, false, filepath.Join(dir, "missing.env")); err == nil {
+		t.Fatal("expected error when hub and token are missing")
+	}
+}
+
+func TestGlobalAndSubFlagParsing(t *testing.T) {
+	// Global flags can appear before or after the subcommand.
+	g, rest, err := extractGlobalFlags([]string{"ls", "--online", "--json", "--timeout", "15", "--hub=https://h.example.test"})
+	if err != nil {
+		t.Fatalf("extractGlobalFlags: %v", err)
+	}
+	if !g.jsonOut || g.timeoutSec != 15 || g.hub != "https://h.example.test" {
+		t.Fatalf("unexpected global opts: %+v", g)
+	}
+	if strings.Join(rest, " ") != "ls --online" {
+		t.Fatalf("unexpected rest args: %v", rest)
+	}
+
+	// Invalid --timeout rejected.
+	if _, _, err := extractGlobalFlags([]string{"--timeout", "0", "status"}); err == nil {
+		t.Fatal("expected error for --timeout 0")
+	}
+
+	// Subcommand flags after positionals (e.g. hl logs leo-01 k3s -n 15).
+	vals, pos, err := parseSubFlags([]string{"leo-01", "k3s", "-n", "15"}, map[string]bool{"lines": true}, map[string]string{"n": "lines"})
+	if err != nil {
+		t.Fatalf("parseSubFlags: %v", err)
+	}
+	if vals["lines"] != "15" || len(pos) != 2 || pos[0] != "leo-01" || pos[1] != "k3s" {
+		t.Fatalf("unexpected sub flags: vals=%v pos=%v", vals, pos)
+	}
+
+	// Unknown flag rejected.
+	if _, _, err := parseSubFlags([]string{"--bogus"}, map[string]bool{"online": false}, nil); err == nil {
+		t.Fatal("expected unknown flag error")
+	}
+}
+
+func TestCoerceArgValue(t *testing.T) {
+	cases := []struct {
+		in   string
+		want any
+	}{
+		{"true", true},
+		{"false", false},
+		{"0", int64(0)},
+		{"80", int64(80)},
+		{"-12", int64(-12)},
+		{"0123", "0123"},
+		{"leo-01", "leo-01"},
+		{"a=b", "a=b"},
+		{"True", "True"},
+	}
+	for _, tc := range cases {
+		got := coerceArgValue(tc.in)
+		if got != tc.want {
+			t.Errorf("coerceArgValue(%q) = %#v (%T), want %#v (%T)", tc.in, got, got, tc.want, tc.want)
+		}
+	}
+
+	parsed, err := parseKeyValueArgs([]string{"host=leo-01", "lines=50", "confirm=true", "filter=a=b"})
+	if err != nil {
+		t.Fatalf("parseKeyValueArgs: %v", err)
+	}
+	if parsed["host"] != "leo-01" || parsed["lines"] != int64(50) || parsed["confirm"] != true || parsed["filter"] != "a=b" {
+		t.Fatalf("unexpected parsed map: %#v", parsed)
+	}
+	if _, err := parseKeyValueArgs([]string{"noequals"}); err == nil {
+		t.Fatal("expected error for missing '='")
+	}
+}
+
+type recordedReq struct {
+	Method string
+	Path   string
+	Query  string
+	Auth   string
+	Body   map[string]any
+}
+
+func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
+	t.Helper()
+	var mu sync.Mutex
+	var reqs []recordedReq
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := recordedReq{
+			Method: r.Method,
+			Path:   r.URL.Path,
+			Query:  r.URL.RawQuery,
+			Auth:   r.Header.Get("Authorization"),
+		}
+		if r.Method == http.MethodPost {
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err == nil {
+				rec.Body = body
+			}
+		}
+		mu.Lock()
+		reqs = append(reqs, rec)
+		mu.Unlock()
+
+		if rec.Auth != "Bearer test-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v2/insights/live":
+			_, _ = w.Write([]byte(`{
+				"generatedAt": 1735000000000,
+				"healthScore": 94,
+				"statusLabel": "Healthy",
+				"summary": "2/3 online | 1 standby",
+				"items": [
+					{"id":"thermal-m5","severity":"warn","category":"thermal","nodeId":"m5","title":"m5 warm","summary":"CPU 83C","cause":"ollama 95%"}
+				]
+			}`))
+		case "/api/v2/machines":
+			_, _ = w.Write([]byte(`{
+				"fleet": {
+					"total": 3, "online": 2, "alertCount": 1,
+					"alerts": [{"nodeId":"m5","nodeName":"M5","kind":"temp_high","severity":"warn","detail":"CPU 83C"}],
+					"nodes": [
+						{"id":"leo-01","name":"Leo 01","group":"k3s","host":"198.51.100.11","online":true,"latencyMs":1.4,"load1":0.42,"memUsedGb":6.2,"memTotalGb":32,"diskUsedGb":40,"diskTotalGb":200,"tempC":44.5},
+						{"id":"m5","name":"M5 Max","group":"mac","host":"198.51.100.12","online":true,"latencyMs":0.8,"load1":3.10,"memUsedGb":48.0,"memTotalGb":64,"volumes":[{"mount":"/","usedGb":420,"totalGb":1000,"usedPct":42}],"tempC":83.2},
+						{"id":"n305","name":"N305 Win","group":"win","host":"198.51.100.13","mac":"02:00:00:00:00:11","powerMode":"on-demand","online":false}
+					]
+				},
+				"spoke": {
+					"source": "m4a",
+					"hosts": [
+						{"hostId":"leo-01","services":[{"name":"k3s","state":"running"},{"name":"sshd","state":"running"}]},
+						{"hostId":"m5","services":[{"name":"homelab-spoke","state":"running"}]}
+					]
+				},
+				"spokes": [
+					{"id":"m4a","capabilities":["fnos","k3s","ops","thermal"],"priority":10,"lastSeen":1735000000000,"online":true}
+				]
+			}`))
+		case "/api/v2/actions":
+			_, _ = w.Write([]byte(`{
+				"spokes": [{"id":"m4a","capabilities":["fnos","k3s","ops"],"priority":10,"lastSeen":1735000000000,"online":true}],
+				"catalog": [{"name":"machine.services","tier":"L0","scope":"read","capability":"ops","timeoutSec":20,"description":"Inspect services"}],
+				"recent": [{"id":"act_1","action":"machine.service_logs","target":"leo-01/k3s","tier":"L0","actor":"cli","spokeId":"m4a","status":"ok","durationMs":142,"createdAt":1735000000000}]
+			}`))
+		case "/api/v2/egress/audit":
+			_, _ = w.Write([]byte(`{
+				"checkedAt": 1735000000000,
+				"lanes": [
+					{"id":"direct","label":"Direct","online":true,"ip":"198.51.100.1","countryCode":"CN","city":"Shanghai","isp":"ISP","ipType":"Direct","purityScore":96,"grade":"A","latencyMs":12},
+					{"id":"proxy","label":"Proxy","online":true,"ip":"203.0.113.2","countryCode":"US","city":"LA","org":"Cloud","ipType":"DC","purityScore":62,"grade":"C","colo":"LAX","latencyMs":165},
+					{"id":"residential","label":"Resi","online":true,"ip":"192.0.2.3","countryCode":"US","city":"NY","isp":"ResiISP","ipType":"Residential","purityScore":92,"grade":"A","colo":"EWR","latencyMs":210}
+				],
+				"targets": [
+					{"name":"Claude Web","lane":"residential","url":"https://claude.ai/login","reachable":true,"httpStatus":200,"latencyMs":320},
+					{"name":"Anthropic API","lane":"residential","url":"https://api.anthropic.com/v1/messages","reachable":true,"httpStatus":405,"latencyMs":180}
+				],
+				"guardrails": {"stunReject":true,"resiConfigured":true,"resiProxyListening":true,"failoverCronActive":true,"peerWatchActive":true,"weeklyAuditActive":true}
+			}`))
+		case "/api/v2/fleet/history":
+			_, _ = w.Write([]byte(`{
+				"windowHours": 24, "stepSec": 300,
+				"nodes": {
+					"leo-01": [{"at":1735000000000,"online":true,"tempC":45.1,"load1":0.5,"memPct":21.3,"latencyMs":1.2}]
+				}
+			}`))
+		case "/api/v2/actions/run":
+			writeMockActionResponse(w, rec.Body)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"not found"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &reqs, &mu
+}
+
+func writeMockActionResponse(w http.ResponseWriter, body map[string]any) {
+	action, _ := body["action"].(string)
+	args, _ := body["args"].(map[string]any)
+	var result any
+	switch action {
+	case "machine.services":
+		result = map[string]any{
+			"hostId": "m5", "hostname": "m5.local", "os": "macOS 15.4", "arch": "arm64",
+			"load1": 2.1, "load5": 1.9, "load15": 1.7, "memUsedGb": 32.0, "memTotalGb": 64.0, "diskUsedGb": 400.0, "diskTotalGb": 1000.0, "diskPct": 40.0,
+			"services": []map[string]any{{"name": "com.leo.homelab-spoke", "state": "running", "kind": "launchd", "pid": 421}},
+			"ports":    []map[string]any{{"port": 52888, "process": "CrossDesk", "addr": "*", "pid": 512}},
+			"topProcs": []map[string]any{
+				{"pid": 1, "cpuPct": 45.2, "memPct": 8.1, "name": "ollama"},
+				{"pid": 2, "cpuPct": 12.0, "memPct": 2.0, "name": "go"},
+			},
+		}
+	case "machine.service_logs":
+		result = map[string]any{
+			"host": args["host"], "os": "linux", "service": args["service"], "lines": args["lines"],
+			"logs": "Dec 25 10:00:01 leo-01 k3s[100]: ready\nDec 25 10:00:02 leo-01 k3s[100]: synced",
+		}
+	case "compute.k3s_overview":
+		result = map[string]any{
+			"online": true, "nodeCount": 3, "readyNodes": 3, "totalPods": 40, "runningPods": 39, "unhealthyCount": 1,
+			"nodes":         []map[string]any{{"name": "leo-01", "ready": true, "roles": []string{"control-plane"}, "ip": "198.51.100.11", "version": "v1.31.1"}},
+			"namespaces":    []map[string]any{{"name": "default", "total": 10, "running": 10}},
+			"unhealthyPods": []map[string]any{{"namespace": "apps", "name": "worker-0", "phase": "Pending", "reason": "Unschedulable", "restarts": 2, "node": "leo-02"}},
+		}
+	case "compute.k3s_pods":
+		result = map[string]any{"total": 1, "pods": []map[string]any{{"namespace": "apps", "name": "web-1", "phase": "Running", "node": "leo-01", "restarts": 0}}}
+	case "compute.k3s_pod_logs":
+		result = map[string]any{"namespace": args["namespace"], "pod": args["pod"], "logs": "pod started ok"}
+	case "compute.velero_status":
+		result = map[string]any{
+			"healthyBsls": 1, "totalBsls": 1,
+			"bsls":          []map[string]any{{"name": "default", "phase": "Available", "bucket": "homelab-velero"}},
+			"recentBackups": []map[string]any{{"name": "daily-01", "phase": "Completed", "errors": 0, "warnings": 0, "startedAt": "2026-12-25T01:00:00Z"}},
+		}
+	case "compute.longhorn_status":
+		result = map[string]any{
+			"total": 1, "attached": 1, "degraded": 0,
+			"volumes": []map[string]any{{"name": "pvc-123", "pvc": "pg-data", "namespace": "db", "state": "attached", "robustness": "healthy", "node": "leo-01", "sizeGb": 20.0, "actualGb": 4.2}},
+		}
+	case "nas.status":
+		result = map[string]any{
+			"profile": args["profile"], "online": true, "cpuModel": "N100", "tempC": 41.0, "load1": 0.35, "memUsedGb": 8.0, "memTotalGb": 16.0,
+			"dockerRunning": 5, "dockerTotal": 6, "appsTotal": 12, "appsUpgradeable": 1,
+			"arrays": []map[string]any{{"name": "vol1", "level": "raid1", "mountpoint": "/vol1", "usedGb": 1000, "totalGb": 4000, "usedPct": 25.0}},
+			"disks":  []map[string]any{{"name": "sda", "model": "WDC Red", "sizeGb": 4000, "tempC": 34, "health": "PASSED", "powerOnHours": 1200}},
+		}
+	case "nas.storage":
+		result = map[string]any{
+			"profile": args["profile"],
+			"arrays":  []map[string]any{{"name": "vol1", "level": "raid1", "mountpoint": "/vol1", "usedGb": 1000, "totalGb": 4000, "usedPct": 25.0}},
+		}
+	case "nas.docker_ls":
+		result = map[string]any{
+			"profile": args["profile"], "available": true, "total": 1, "running": 1,
+			"containers": []map[string]any{{"id": "abc123456789", "name": "qdrant", "state": "running", "status": "Up 3 days", "project": "ai", "ports": []string{"6333->6333/tcp"}}},
+		}
+	case "thermal.status":
+		result = []map[string]any{{
+			"telemetry": map[string]any{
+				"host_id": "m5", "driver": "applesmc",
+				"temperatures": map[string]any{"cpu_avg": 52.3, "cpu_max": 64.1},
+				"fans":         []map[string]any{{"rpm": 1800}},
+			},
+			"policy": map[string]any{"thermal_profile": "server_balanced"},
+			"guard":  map[string]any{"hard_guard_triggered": false, "status": "clear"},
+		}}
+	default:
+		result = map[string]any{"ok": true, "echo": args}
+	}
+
+	rawResult, _ := json.Marshal(result)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id":         "act_test",
+		"action":     action,
+		"target":     "mock",
+		"tier":       "L0",
+		"actor":      "cli",
+		"spokeId":    "m4a",
+		"status":     "ok",
+		"durationMs": 42,
+		"result":     json.RawMessage(rawResult),
+	})
+}
+
+func runWithMock(t *testing.T, srvURL string, args ...string) (int, string, string) {
+	t.Helper()
+	t.Setenv("HOMELAB_HUB_URL", srvURL)
+	t.Setenv("HOMELAB_API_TOKEN", "test-token")
+	var out, errBuf bytes.Buffer
+	code := runCLI(args, &out, &errBuf, filepath.Join(t.TempDir(), "none.env"))
+	return code, out.String(), errBuf.String()
+}
+
+func TestStatusLsAndJSONRendering(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	// 1. hl status (table)
+	code, out, errOut := runWithMock(t, srv.URL, "status")
+	if code != 0 {
+		t.Fatalf("hl status failed (code=%d): %s", code, errOut)
+	}
+	for _, want := range []string{"Fleet Health: 94/100", "Smart Insights (1)", "m5 warm", "Online Spokes (1)", "Key Alerts (1)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("hl status missing %q in:\n%s", want, out)
+		}
+	}
+
+	// 2. hl status --json
+	code, out, errOut = runWithMock(t, srv.URL, "status", "--json")
+	if code != 0 {
+		t.Fatalf("hl status --json failed: %s", errOut)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("hl status --json not valid JSON: %v\n%s", err, out)
+	}
+
+	// 3. hl ls --group k3s --online --sort temp
+	code, out, errOut = runWithMock(t, srv.URL, "ls", "--group", "k3s", "--online", "--sort", "temp")
+	if code != 0 {
+		t.Fatalf("hl ls failed: %s", errOut)
+	}
+	idxM5 := strings.Index(out, "\nm5")
+	idxLeo := strings.Index(out, "\nleo-01")
+	if idxM5 < 0 || idxLeo < 0 || idxM5 > idxLeo {
+		t.Errorf("expected m5 (83.2C) sorted before leo-01 (44.5C):\n%s", out)
+	}
+	mu.Lock()
+	last := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if last.Path != "/api/v2/machines" || !strings.Contains(last.Query, "group=k3s") || !strings.Contains(last.Query, "onlineOnly=1") {
+		t.Errorf("unexpected ls query: %+v", last)
+	}
+
+	// 4. hl ls --json
+	code, out, errOut = runWithMock(t, srv.URL, "--json", "ls", "--sort", "services")
+	if code != 0 {
+		t.Fatalf("hl --json ls failed: %s", errOut)
+	}
+	var lsDoc MachinesResponse
+	if err := json.Unmarshal([]byte(out), &lsDoc); err != nil {
+		t.Fatalf("hl ls --json invalid: %v", err)
+	}
+	if len(lsDoc.Fleet.Nodes) != 3 || lsDoc.Fleet.Nodes[0].ID != "leo-01" {
+		t.Errorf("expected leo-01 (2 svcs) first when sorted by services, got %+v", lsDoc.Fleet.Nodes)
+	}
+}
+
+func TestPowerConfirmGuardAndWake(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	// L2 reboot without --confirm MUST refuse locally without touching Hub.
+	code, _, errOut := runWithMock(t, srv.URL, "power", "leo-01", "reboot")
+	if code == 0 {
+		t.Fatal("expected non-zero exit when rebooting without --confirm")
+	}
+	if !strings.Contains(errOut, "--confirm") {
+		t.Errorf("expected --confirm hint in stderr, got: %s", errOut)
+	}
+	mu.Lock()
+	reqCount := len(*reqs)
+	mu.Unlock()
+	if reqCount != 0 {
+		t.Fatalf("expected 0 HTTP calls when --confirm missing, got %d", reqCount)
+	}
+
+	// L2 reboot WITH --confirm calls machine.power with confirm:true.
+	code, _, errOut = runWithMock(t, srv.URL, "power", "leo-01", "reboot", "--confirm")
+	if code != 0 {
+		t.Fatalf("hl power reboot --confirm failed: %s", errOut)
+	}
+	mu.Lock()
+	rebootReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	args, _ := rebootReq.Body["args"].(map[string]any)
+	if rebootReq.Body["action"] != "machine.power" || args["host"] != "leo-01" || args["action"] != "reboot" || args["confirm"] != true {
+		t.Fatalf("unexpected reboot payload: %#v", rebootReq.Body)
+	}
+
+	// Wake resolves MAC from /api/v2/machines and dispatches machine.wake.
+	code, _, errOut = runWithMock(t, srv.URL, "power", "n305", "wake")
+	if code != 0 {
+		t.Fatalf("hl power wake failed: %s", errOut)
+	}
+	mu.Lock()
+	wakeReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	wArgs, _ := wakeReq.Body["args"].(map[string]any)
+	if wakeReq.Body["action"] != "machine.wake" || wArgs["mac"] != "02:00:00:00:00:11" || wArgs["nodeId"] != "n305" {
+		t.Fatalf("unexpected wake payload: %#v", wakeReq.Body)
+	}
+}
+
+func TestHostAndPlatformCommands(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	// ps
+	code, out, errOut := runWithMock(t, srv.URL, "ps", "m5")
+	if code != 0 || !strings.Contains(out, "com.leo.homelab-spoke") || !strings.Contains(out, "52888") || !strings.Contains(out, "ollama") {
+		t.Fatalf("hl ps failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+
+	// logs with -n after positionals
+	code, out, errOut = runWithMock(t, srv.URL, "logs", "leo-01", "k3s", "-n", "15")
+	if code != 0 || !strings.Contains(out, "leo-01 k3s[100]: ready") {
+		t.Fatalf("hl logs failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	mu.Lock()
+	logArgs, _ := (*reqs)[len(*reqs)-1].Body["args"].(map[string]any)
+	mu.Unlock()
+	if logArgs["lines"] != float64(15) {
+		t.Fatalf("expected lines=15, got %#v", logArgs)
+	}
+
+	// svc + os
+	if code, _, errOut := runWithMock(t, srv.URL, "svc", "leo-01", "nginx", "restart"); code != 0 {
+		t.Fatalf("hl svc failed: %s", errOut)
+	}
+	if code, _, _ := runWithMock(t, srv.URL, "svc", "leo-01", "nginx", "kill"); code == 0 {
+		t.Fatal("expected invalid svc action to fail")
+	}
+	if code, _, errOut := runWithMock(t, srv.URL, "os", "n305", "wsl"); code != 0 {
+		t.Fatalf("hl os failed: %s", errOut)
+	}
+	if code, _, _ := runWithMock(t, srv.URL, "os", "n305", "badkind"); code == 0 {
+		t.Fatal("expected invalid os kind to fail")
+	}
+
+	// egress --refresh
+	code, out, errOut = runWithMock(t, srv.URL, "egress", "--refresh")
+	if code != 0 || !strings.Contains(out, "residential") || !strings.Contains(out, "Claude Web") || !strings.Contains(out, "stun_reject=yes") {
+		t.Fatalf("hl egress failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	mu.Lock()
+	egReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if egReq.Path != "/api/v2/egress/audit" || egReq.Query != "refresh=1" {
+		t.Fatalf("unexpected egress request: %+v", egReq)
+	}
+}
+
+func TestK3sNASThermalAIRunAndHistory(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	for _, cmd := range [][]string{
+		{"k3s", "overview"},
+		{"k3s", "pods", "--ns", "apps", "--unhealthy"},
+		{"k3s", "logs", "apps", "web-1", "-n", "40"},
+		{"k3s", "restart", "apps", "web", "--kind", "deployment"},
+		{"k3s", "velero"},
+		{"k3s", "longhorn"},
+		{"nas", "ha500", "status"},
+		{"nas", "ha500", "storage"},
+		{"nas", "ha500", "docker"},
+		{"nas", "gen8", "files", "/vol1"},
+		{"thermal", "status", "m5"},
+		{"thermal", "diagnose", "m5"},
+		{"thermal", "policy", "m5", "--thermal", "heavy_compute", "--ttl", "60"},
+		{"ai", "spokes"},
+		{"ai", "audit"},
+		{"ai", "catalog"},
+		{"history", "leo-01"},
+	} {
+		code, out, errOut := runWithMock(t, srv.URL, cmd...)
+		if code != 0 {
+			t.Fatalf("hl %s failed (code=%d): %s", strings.Join(cmd, " "), code, errOut)
+		}
+		if strings.TrimSpace(out) == "" {
+			t.Errorf("hl %s produced empty output", strings.Join(cmd, " "))
+		}
+	}
+
+	// Verify hl run auto-coercion on wire payload.
+	code, _, errOut := runWithMock(t, srv.URL, "run", "compute.k3s_events", "namespace=apps", "warningsOnly=false", "limit=25")
+	if code != 0 {
+		t.Fatalf("hl run failed: %s", errOut)
+	}
+	mu.Lock()
+	runReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	args, _ := runReq.Body["args"].(map[string]any)
+	if runReq.Body["action"] != "compute.k3s_events" || args["warningsOnly"] != false || args["limit"] != float64(25) || args["namespace"] != "apps" {
+		t.Fatalf("unexpected hl run payload: %#v", runReq.Body)
+	}
+
+	// Verify --help returns 0 without needing config.
+	var out, errBuf bytes.Buffer
+	if code := runCLI([]string{"--help"}, &out, &errBuf, ""); code != 0 || !strings.Contains(out.String(), "HomelabOS Unified Control-Plane CLI") {
+		t.Fatalf("--help failed: code=%d out=%s", code, out.String())
+	}
+}

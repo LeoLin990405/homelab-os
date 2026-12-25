@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type {
   FleetNode,
@@ -6,6 +6,165 @@ import type {
   SpokeNASSnapshot,
   SpokeOpsHost,
 } from "../../types/network";
+import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
+
+const PROTECTED_SERVICES = new Set([
+  "sshd",
+  "ssh",
+  "tailscaled",
+  "tailscale",
+  "tailscale.ipn",
+  "dropbear",
+  "dnsmasq",
+  "network",
+  "winmgmt",
+  "rpcss",
+]);
+
+function isProtectedService(s: UnifiedServiceRow): boolean {
+  if (s.kind === "ops") return true;
+  const low = s.name.toLowerCase().replace(/\.service$/i, "");
+  if (PROTECTED_SERVICES.has(low)) return true;
+  if (low.startsWith("com.apple.")) return true;
+  return false;
+}
+
+interface ServiceLogState {
+  service: string;
+  os?: string;
+  text: string;
+}
+
+function ServiceLogPanel({
+  nodeId,
+  logPanel,
+  onClose,
+}: {
+  nodeId: string;
+  logPanel: ServiceLogState;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] border-t-2 border-t-[var(--u5-blue)] bg-[var(--u5-surface)] p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 u5-mono text-[length:var(--u5-fs-xs)]">
+          <span className="shrink-0 font-semibold text-[var(--u5-ink)]">{tr("服务日志")}</span>
+          <span className="truncate text-[var(--u5-blue)]">{logPanel.service}</span>
+          <span className="shrink-0 text-[var(--u5-ink-3)]">
+            {nodeId}
+            {logPanel.os ? ` · ${logPanel.os}` : ""}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="u5-tactile shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
+        >
+          {tr("关闭")}
+        </button>
+      </div>
+      <pre className="max-h-[260px] overflow-auto whitespace-pre-wrap break-all rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
+        {logPanel.text}
+      </pre>
+    </div>
+  );
+}
+
+function ServiceRowItem({
+  s,
+  canDeepProbe,
+  busyKey,
+  armedKey,
+  onLogs,
+  onRestart,
+}: {
+  s: UnifiedServiceRow;
+  canDeepProbe: boolean;
+  busyKey: string | null;
+  armedKey: string | null;
+  onLogs: (s: UnifiedServiceRow) => void;
+  onRestart: (s: UnifiedServiceRow) => void;
+}) {
+  const isProtected = isProtectedService(s);
+  const logKey = `logs:${s.key}`;
+  const restartKey = `restart:${s.key}`;
+  const isArmed = armedKey === restartKey;
+  return (
+    <div className="flex items-center justify-between gap-2.5 py-2 text-[length:var(--u5-fs-xs)]">
+      <div className="flex min-w-0 items-center gap-2">
+        <span
+          className={`h-2 w-2 shrink-0 rounded-full ${
+            s.state === "running"
+              ? "bg-[var(--u5-ok)]"
+              : s.state === "error"
+                ? "bg-[var(--u5-bad)]"
+                : s.state === "scheduled"
+                  ? "bg-[var(--u5-blue)]"
+                  : "bg-[var(--u5-ink-3)]"
+          }`}
+        />
+        <span title={s.title || s.name} className="truncate u5-mono font-medium text-[var(--u5-ink)]">
+          {s.name}
+        </span>
+        <span className="shrink-0 rounded-[4px] bg-[var(--u5-subtle)] px-1.5 py-0.5 u5-mono text-[var(--u5-ink-3)]">
+          {s.kind}
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-2 u5-mono whitespace-nowrap">
+        {s.meta && <span className="max-w-[120px] truncate text-[var(--u5-ink-3)]">{s.meta}</span>}
+        <span
+          className={
+            s.state === "running"
+              ? "text-[var(--u5-ok)]"
+              : s.state === "error"
+                ? "text-[var(--u5-bad)]"
+                : s.state === "scheduled"
+                  ? "text-[var(--u5-blue)]"
+                  : "text-[var(--u5-ink-3)]"
+          }
+        >
+          {s.state === "running"
+            ? tr("运行中")
+            : s.state === "error"
+              ? tr("异常")
+              : s.state === "scheduled"
+                ? tr("定时")
+                : tr("停止")}
+        </span>
+        {canDeepProbe && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={busyKey !== null}
+              onClick={() => onLogs(s)}
+              className="u5-tactile u5-badge shrink-0 bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-40"
+            >
+              {busyKey === logKey ? "…" : tr("日志")}
+            </button>
+            {isProtected ? (
+              <span className="u5-badge shrink-0 bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">
+                {tr("受保护")}
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => onRestart(s)}
+                className={`u5-tactile u5-badge shrink-0 disabled:opacity-40 ${
+                  isArmed
+                    ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                    : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+                }`}
+              >
+                {busyKey === restartKey ? "…" : isArmed ? tr("确认重启") : tr("重启")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface UnifiedServiceRow {
   key: string;
@@ -171,6 +330,72 @@ export function MachineServicesSection({
 }) {
   const [filter, setFilter] = useState<"all" | "running" | "error">("all");
   const [query, setQuery] = useState("");
+  const [logPanel, setLogPanel] = useState<ServiceLogState | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [armedKey, setArmedKey] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    setLogPanel(null);
+    setArmedKey(null);
+    setFeedback(null);
+  }, [node.id]);
+
+  useEffect(() => {
+    if (!armedKey) return;
+    const t = window.setTimeout(() => setArmedKey(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [armedKey]);
+
+  const fetchServiceLogs = async (s: UnifiedServiceRow) => {
+    const key = `logs:${s.key}`;
+    setBusyKey(key);
+    setFeedback(null);
+    try {
+      const rec = await runControlPlaneAction("machine.service_logs", {
+        host: node.id,
+        service: s.name,
+        lines: 80,
+      });
+      const res = rec.result as { logs?: string; output?: string; os?: string } | string | undefined;
+      const text =
+        typeof res === "string"
+          ? res
+          : res?.logs || res?.output || (res ? JSON.stringify(res, null, 2) : "");
+      setLogPanel({
+        service: s.name,
+        os: typeof res === "object" && res ? res.os : undefined,
+        text: text.trim() ? text : tr("日志为空"),
+      });
+    } catch (err) {
+      setFeedback({ ok: false, text: `${s.name}: ${err instanceof Error ? err.message : tr("操作失败")}` });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const triggerRestart = async (s: UnifiedServiceRow) => {
+    const key = `restart:${s.key}`;
+    if (armedKey !== key) {
+      setArmedKey(key);
+      return;
+    }
+    setArmedKey(null);
+    setBusyKey(key);
+    setFeedback(null);
+    try {
+      await runControlPlaneAction("machine.service_control", {
+        host: node.id,
+        service: s.name,
+        action: "restart",
+      });
+      setFeedback({ ok: true, text: tr("已重启服务 {0}", s.name) });
+    } catch (err) {
+      setFeedback({ ok: false, text: `${s.name}: ${err instanceof Error ? err.message : tr("操作失败")}` });
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   const allServices = useMemo(() => buildUnifiedServices(node, hostDetail, nas, ops), [node, hostDetail, nas, ops]);
   const runningCount = allServices.filter((s) => s.state === "running").length;
@@ -248,6 +473,29 @@ export function MachineServicesSection({
           </div>
         </div>
 
+        {feedback && (
+          <div
+            className={`flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] px-3 py-2 text-[length:var(--u5-fs-xs)] ${
+              feedback.ok
+                ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
+            }`}
+          >
+            <span className="truncate u5-mono">{feedback.text}</span>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="u5-tactile shrink-0 hover:underline"
+            >
+              {tr("关闭")}
+            </button>
+          </div>
+        )}
+
+        {logPanel && (
+          <ServiceLogPanel nodeId={node.id} logPanel={logPanel} onClose={() => setLogPanel(null)} />
+        )}
+
         {visibleServices.length === 0 ? (
           <div className="border-y border-[var(--u5-hairline)] py-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             {allServices.length === 0
@@ -259,49 +507,15 @@ export function MachineServicesSection({
         ) : (
           <div className="grid grid-cols-1 gap-x-8 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] md:grid-cols-2">
             {visibleServices.map((s) => (
-              <div key={s.key} className="flex items-center justify-between gap-3 py-2 text-[length:var(--u5-fs-xs)]">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`h-2 w-2 shrink-0 rounded-full ${
-                      s.state === "running"
-                        ? "bg-[var(--u5-ok)]"
-                        : s.state === "error"
-                          ? "bg-[var(--u5-bad)]"
-                          : s.state === "scheduled"
-                            ? "bg-[var(--u5-blue)]"
-                            : "bg-[var(--u5-ink-3)]"
-                    }`}
-                  />
-                  <span title={s.title || s.name} className="truncate u5-mono font-medium text-[var(--u5-ink)]">
-                    {s.name}
-                  </span>
-                  <span className="shrink-0 rounded-[4px] bg-[var(--u5-subtle)] px-1.5 py-0.5 u5-mono text-[var(--u5-ink-3)]">
-                    {s.kind}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2.5 u5-mono whitespace-nowrap">
-                  {s.meta && <span className="max-w-[150px] truncate text-[var(--u5-ink-3)]">{s.meta}</span>}
-                  <span
-                    className={
-                      s.state === "running"
-                        ? "text-[var(--u5-ok)]"
-                        : s.state === "error"
-                          ? "text-[var(--u5-bad)]"
-                          : s.state === "scheduled"
-                            ? "text-[var(--u5-blue)]"
-                            : "text-[var(--u5-ink-3)]"
-                    }
-                  >
-                    {s.state === "running"
-                      ? tr("运行中")
-                      : s.state === "error"
-                        ? tr("异常")
-                        : s.state === "scheduled"
-                          ? tr("定时")
-                          : tr("停止")}
-                  </span>
-                </div>
-              </div>
+              <ServiceRowItem
+                key={s.key}
+                s={s}
+                canDeepProbe={canDeepProbe}
+                busyKey={busyKey}
+                armedKey={armedKey}
+                onLogs={(row) => void fetchServiceLogs(row)}
+                onRestart={(row) => void triggerRestart(row)}
+              />
             ))}
           </div>
         )}

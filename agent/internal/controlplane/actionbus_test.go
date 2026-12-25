@@ -118,3 +118,93 @@ func TestActionBusPriorityAndFailover(t *testing.T) {
 		t.Fatalf("expected spokeId=m5, got %s", rec.SpokeID)
 	}
 }
+
+func TestMachineNativeValidationAndGuardrails(t *testing.T) {
+	bus := NewActionBus()
+
+	// Verify all 4 native actions exist with expected tier/scope/capability
+	for _, want := range []struct {
+		name string
+		tier string
+		cap  string
+	}{
+		{"machine.service_logs", "L0", "ops"},
+		{"machine.service_control", "L1", "ops"},
+		{"machine.os_inspect", "L0", "ops"},
+		{"machine.power", "L2", "ops"},
+	} {
+		spec, ok := bus.Spec(want.name)
+		if !ok {
+			t.Fatalf("missing spec %s", want.name)
+		}
+		if spec.Tier != want.tier || spec.Capability != want.cap {
+			t.Fatalf("spec %s = (%s, %s), want (%s, %s)", want.name, spec.Tier, spec.Capability, want.tier, want.cap)
+		}
+	}
+
+	// Reject invalid inputs, m2 host, critical service stop, com.apple.* control, and unconfirmed L2 power
+	rejectCases := []struct {
+		name   string
+		action string
+		args   map[string]any
+	}{
+		{"logs m2 blocked", "machine.service_logs", map[string]any{"host": "m2", "service": "ollama"}},
+		{"logs bad service traversal", "machine.service_logs", map[string]any{"host": "leo-01", "service": "../etc/passwd"}},
+		{"logs bad service shell", "machine.service_logs", map[string]any{"host": "leo-01", "service": "nginx;rm -rf /"}},
+		{"logs lines too high", "machine.service_logs", map[string]any{"host": "leo-01", "service": "nginx", "lines": 500}},
+		{"logs lines zero", "machine.service_logs", map[string]any{"host": "leo-01", "service": "nginx", "lines": 0}},
+		{"control m2 blocked", "machine.service_control", map[string]any{"host": "m2", "service": "ollama", "action": "restart"}},
+		{"control bad action", "machine.service_control", map[string]any{"host": "leo-01", "service": "nginx", "action": "kill"}},
+		{"control stop sshd", "machine.service_control", map[string]any{"host": "leo-01", "service": "sshd", "action": "stop"}},
+		{"control stop ssh.service", "machine.service_control", map[string]any{"host": "leo-01", "service": "ssh.service", "action": "stop"}},
+		{"control stop tailscaled", "machine.service_control", map[string]any{"host": "leo-01", "service": "tailscaled", "action": "stop"}},
+		{"control stop tailscale.ipn", "machine.service_control", map[string]any{"host": "n305", "service": "tailscale.ipn", "action": "stop"}},
+		{"control stop dropbear", "machine.service_control", map[string]any{"host": "r4s", "service": "dropbear", "action": "stop"}},
+		{"control stop dnsmasq", "machine.service_control", map[string]any{"host": "r4s", "service": "dnsmasq", "action": "stop"}},
+		{"control stop network", "machine.service_control", map[string]any{"host": "r4s", "service": "network", "action": "stop"}},
+		{"control stop winmgmt", "machine.service_control", map[string]any{"host": "n305", "service": "Winmgmt", "action": "stop"}},
+		{"control stop rpcss", "machine.service_control", map[string]any{"host": "n305", "service": "RpcSs", "action": "stop"}},
+		{"control stop systemd-*", "machine.service_control", map[string]any{"host": "leo-01", "service": "systemd-journald", "action": "stop"}},
+		{"control stop com.apple.*", "machine.service_control", map[string]any{"host": "m4a", "service": "com.apple.Finder", "action": "stop"}},
+		{"control restart com.apple.*", "machine.service_control", map[string]any{"host": "m4a", "service": "com.apple.WindowServer", "action": "restart"}},
+		{"inspect m2 blocked", "machine.os_inspect", map[string]any{"host": "m2", "kind": "info"}},
+		{"inspect invalid kind", "machine.os_inspect", map[string]any{"host": "m4a", "kind": "secrets"}},
+		{"power m2 blocked", "machine.power", map[string]any{"host": "m2", "action": "reboot", "confirm": true}},
+		{"power missing confirm", "machine.power", map[string]any{"host": "leo-01", "action": "reboot"}},
+		{"power confirm false", "machine.power", map[string]any{"host": "leo-01", "action": "reboot", "confirm": false}},
+		{"power wrong action", "machine.power", map[string]any{"host": "leo-01", "action": "halt", "confirm": true}},
+	}
+	for _, tc := range rejectCases {
+		if _, err := bus.Dispatch(context.Background(), tc.action, tc.args, "tester"); !errors.Is(err, ErrInvalidArguments) {
+			t.Fatalf("%s: expected ErrInvalidArguments, got %v", tc.name, err)
+		}
+	}
+
+	// Valid arguments pass validation and hit ErrNoOnlineSpoke when no spoke is registered
+	allowCases := []struct {
+		action string
+		args   map[string]any
+	}{
+		{"machine.service_logs", map[string]any{"host": "leo-01", "service": "k3s", "lines": 50}},
+		{"machine.service_control", map[string]any{"host": "leo-01", "service": "nginx", "action": "restart"}},
+		{"machine.service_control", map[string]any{"host": "leo-01", "service": "nginx", "action": "stop"}},
+		{"machine.os_inspect", map[string]any{"host": "r4s", "kind": "uci"}},
+		{"machine.power", map[string]any{"host": "leo-01", "action": "reboot", "confirm": true}},
+	}
+	for _, tc := range allowCases {
+		if _, err := bus.Dispatch(context.Background(), tc.action, tc.args, "tester"); !errors.Is(err, ErrNoOnlineSpoke) {
+			t.Fatalf("expected valid %s(%v) to reach ErrNoOnlineSpoke, got %v", tc.action, tc.args, err)
+		}
+	}
+
+	// Target summarization includes host/service, host/kind, host/action
+	if got := summarizeActionTarget(map[string]any{"host": "leo-01", "service": "k3s"}); got != "leo-01/k3s" {
+		t.Fatalf("summarizeActionTarget service = %q, want leo-01/k3s", got)
+	}
+	if got := summarizeActionTarget(map[string]any{"host": "m4a", "kind": "pmset"}); got != "m4a/pmset" {
+		t.Fatalf("summarizeActionTarget kind = %q, want m4a/pmset", got)
+	}
+	if got := summarizeActionTarget(map[string]any{"host": "n305", "action": "reboot", "confirm": true}); got != "n305/reboot" {
+		t.Fatalf("summarizeActionTarget action = %q, want n305/reboot", got)
+	}
+}

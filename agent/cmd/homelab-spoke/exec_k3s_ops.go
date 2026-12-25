@@ -363,6 +363,14 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 		return c.execOpsAction(ctx, action, args)
 	case action == "machine.services":
 		return c.execMachineServices(ctx, args)
+	case action == "machine.service_logs":
+		return c.execMachineServiceLogs(ctx, args)
+	case action == "machine.service_control":
+		return c.execMachineServiceControl(ctx, args)
+	case action == "machine.os_inspect":
+		return c.execMachineOSInspect(ctx, args)
+	case action == "machine.power":
+		return c.execMachinePower(ctx, args)
 	case action == "knowledge.status":
 		return c.collectKnowledge(ctx), nil
 	default:

@@ -1,0 +1,280 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+)
+
+type globalOpts struct {
+	hub        string
+	jsonOut    bool
+	timeoutSec int
+	help       bool
+}
+
+type appContext struct {
+	client *Client
+	out    io.Writer
+	errOut io.Writer
+	json   bool
+}
+
+func main() {
+	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr, ""))
+}
+
+func runCLI(args []string, stdout, stderr io.Writer, envFile string) int {
+	g, rest, err := extractGlobalFlags(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 2
+	}
+	if len(rest) == 0 || rest[0] == "help" {
+		printUsage(stdout)
+		return 0
+	}
+	if g.help && len(rest) == 1 && !strings.HasPrefix(rest[0], "-") {
+		printUsage(stdout)
+		return 0
+	}
+	if g.help {
+		printUsage(stdout)
+		return 0
+	}
+
+	subcmd := strings.ToLower(strings.TrimSpace(rest[0]))
+	subArgs := rest[1:]
+
+	// Allow L2 guard and usage checks before requiring live Hub config only when helpful,
+	// while keeping standard commands strictly config-validated.
+	cfg, err := loadConfig(g.hub, g.timeoutSec, g.jsonOut, envFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
+	defer cancel()
+
+	app := &appContext{
+		client: NewClient(cfg),
+		out:    stdout,
+		errOut: stderr,
+		json:   cfg.JSONOut,
+	}
+
+	if err := dispatchCommand(ctx, app, subcmd, subArgs); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args []string) error {
+	switch subcmd {
+	case "status":
+		return app.cmdStatus(ctx, args)
+	case "ls":
+		return app.cmdLs(ctx, args)
+	case "ps":
+		return app.cmdPS(ctx, args)
+	case "logs":
+		return app.cmdLogs(ctx, args)
+	case "svc":
+		return app.cmdSvc(ctx, args)
+	case "os":
+		return app.cmdOS(ctx, args)
+	case "power":
+		return app.cmdPower(ctx, args)
+	case "egress":
+		return app.cmdEgress(ctx, args)
+	case "k3s":
+		return app.cmdK3s(ctx, args)
+	case "nas":
+		return app.cmdNAS(ctx, args)
+	case "thermal":
+		return app.cmdThermal(ctx, args)
+	case "ai":
+		return app.cmdAI(ctx, args)
+	case "run":
+		return app.cmdRun(ctx, args)
+	case "history":
+		return app.cmdHistory(ctx, args)
+	default:
+		return fmt.Errorf("unknown subcommand %q (run 'hl --help' for usage)", subcmd)
+	}
+}
+
+func extractGlobalFlags(args []string) (globalOpts, []string, error) {
+	opts := globalOpts{timeoutSec: defaultTimeoutSec}
+	rest := make([]string, 0, len(args))
+	stopFlags := false
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if stopFlags {
+			rest = append(rest, arg)
+			continue
+		}
+		if arg == "--" {
+			stopFlags = true
+			rest = append(rest, arg)
+			continue
+		}
+		switch {
+		case arg == "-h" || arg == "--help":
+			opts.help = true
+		case arg == "--json":
+			opts.jsonOut = true
+		case strings.HasPrefix(arg, "--json="):
+			v, err := parseBoolFlag(strings.TrimPrefix(arg, "--json="), "--json")
+			if err != nil {
+				return opts, nil, err
+			}
+			opts.jsonOut = v
+		case arg == "--hub":
+			if i+1 >= len(args) {
+				return opts, nil, errors.New("flag --hub requires a value")
+			}
+			i++
+			opts.hub = args[i]
+		case strings.HasPrefix(arg, "--hub="):
+			opts.hub = strings.TrimPrefix(arg, "--hub=")
+		case arg == "--timeout":
+			if i+1 >= len(args) {
+				return opts, nil, errors.New("flag --timeout requires a value")
+			}
+			i++
+			sec, err := parsePositiveInt(args[i], "--timeout")
+			if err != nil {
+				return opts, nil, err
+			}
+			opts.timeoutSec = sec
+		case strings.HasPrefix(arg, "--timeout="):
+			sec, err := parsePositiveInt(strings.TrimPrefix(arg, "--timeout="), "--timeout")
+			if err != nil {
+				return opts, nil, err
+			}
+			opts.timeoutSec = sec
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return opts, rest, nil
+}
+
+// parseSubFlags parses subcommand flags appearing before or after positional arguments.
+// specs maps canonical flag name (without leading dashes) -> true if it expects a value.
+func parseSubFlags(args []string, specs map[string]bool, aliases map[string]string) (map[string]string, []string, error) {
+	vals := make(map[string]string)
+	pos := make([]string, 0, len(args))
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			pos = append(pos, arg)
+			continue
+		}
+
+		rawName := strings.TrimLeft(arg, "-")
+		name, inlineVal, hasEq := strings.Cut(rawName, "=")
+		if canon, ok := aliases[name]; ok {
+			name = canon
+		}
+		takesVal, known := specs[name]
+		if !known {
+			return nil, nil, fmt.Errorf("unknown flag: %s", arg)
+		}
+		if !takesVal {
+			if hasEq {
+				b, err := parseBoolFlag(inlineVal, arg)
+				if err != nil {
+					return nil, nil, err
+				}
+				if b {
+					vals[name] = "true"
+				} else {
+					vals[name] = "false"
+				}
+			} else {
+				vals[name] = "true"
+			}
+			continue
+		}
+		if hasEq {
+			vals[name] = inlineVal
+			continue
+		}
+		if i+1 >= len(args) {
+			return nil, nil, fmt.Errorf("flag %s requires a value", arg)
+		}
+		i++
+		vals[name] = args[i]
+	}
+	return vals, pos, nil
+}
+
+func parseBoolFlag(raw, flagName string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "true", "1", "yes":
+		return true, nil
+	case "false", "0", "no":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid boolean for %s: %q", flagName, raw)
+	}
+}
+
+func parsePositiveInt(raw, flagName string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("invalid positive integer for %s: %q", flagName, raw)
+	}
+	return n, nil
+}
+
+func printUsage(w io.Writer) {
+	const usage = `hl - HomelabOS Unified Control-Plane CLI
+
+Usage:
+  hl [global flags] <command> [args...]
+
+Global Flags:
+  --hub <url>        Hub base URL (default: HOMELAB_HUB_URL or HOMELAB_MCP_URL minus /mcp)
+  --json             Machine-readable JSON output for scripts and AI agents
+  --timeout <sec>    HTTP timeout in seconds (default: 30)
+  -h, --help         Show this help message
+
+Commands:
+  status                                           Fleet health score, smart insights, online Spokes, and key alerts
+  ls [--group <g>] [--tag <t>] [--online] [--alerts] [--sort load|mem|disk|temp|latency|services]
+                                                   Sorted fleet node table
+  ps <host>                                        Host OS, services, listening TCP ports, and top 8 processes
+  logs <host> <service> [-n 80]                    Fetch service logs from Linux, macOS, OpenWrt, or Windows
+  svc <host> <service> <restart|start|stop>        Control a non-protected service on a host
+  os <host> <updates|wsl|uci|pmset|info>           OS-native host inspection
+  power <host> wake                                Send Wake-on-LAN by resolving MAC from Hub
+  power <host> reboot --confirm                    Guarded L2 host reboot (requires --confirm)
+  egress [--refresh]                               3-lane egress purity audit, 8 AI probes, and guardrails
+  k3s <overview|pods|logs|restart|velero|longhorn> K3s cluster inspection and workload rollout control
+  nas <ha500|gen8> <status|storage|docker|files>   fnOS NAS status, storage/SMART, Docker, and files
+  thermal <status|diagnose|policy> [host] [flags]  Hardware-direct thermal telemetry, diagnosis, and policy
+  ai <spokes|audit|catalog>                        Control-plane Spoke presence, audit log, and action catalog
+  run <action> [key=value ...]                     Generic ActionBus runner with bool/int auto-coercion
+  history [nodeId]                                 24h fleet telemetry history snapshot
+
+Config:
+  Reads HOMELAB_HUB_URL (or HOMELAB_MCP_URL) and HOMELAB_API_TOKEN from
+  environment variables or ~/.config/homelab-os/mcp.env.
+`
+	fmt.Fprint(w, usage)
+}
