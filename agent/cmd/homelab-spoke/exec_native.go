@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,7 +23,7 @@ var (
 	nativeHostIDRe  = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
 	uciSecretKeyRe  = regexp.MustCompile(`(?i)(pass|password|secret|token|psk|private|privkey|key|credential|auth|pwd)`)
 	nativeSSHRunner = runSSHScript
-	nativeCmdRunner = runCmd
+	nativeCmdRunner = runLocalStdout
 )
 
 type nativeHostTarget struct {
@@ -62,26 +63,34 @@ func resolveNativeHost(spokeID, rawHost string) (nativeHostTarget, error) {
 	}
 }
 
+func execStdout(cmd *exec.Cmd) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := firstNonEmpty(trimBound(stderr.String(), 360), trimBound(stdout.String(), 360), err.Error())
+		return stdout.Bytes(), errors.New(msg)
+	}
+	return stdout.Bytes(), nil
+}
+
 func runSSHScript(ctx context.Context, sshTarget, remoteCmd, stdin string) ([]byte, error) {
 	tctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, "ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", sshTarget, remoteCmd)
+	cmd := exec.CommandContext(tctx, "ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", sshTarget, remoteCmd)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := trimBound(string(out), 360)
-		if msg == "" {
-			msg = err.Error()
-		}
-		return out, errors.New(msg)
-	}
-	return out, nil
+	return execStdout(cmd)
+}
+
+func runLocalStdout(ctx context.Context, bin string, args ...string) ([]byte, error) {
+	return execStdout(exec.CommandContext(ctx, bin, args...))
 }
 
 func runWindowsPS(ctx context.Context, sshTarget, psScript string) ([]byte, error) {
-	return nativeSSHRunner(ctx, sshTarget, "powershell -NoProfile -NonInteractive -EncodedCommand "+encodePowerShellUTF16LE(psScript), "")
+	const preamble = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $OutputEncoding=[System.Text.Encoding]::UTF8;\n"
+	return nativeSSHRunner(ctx, sshTarget, "powershell -NoProfile -NonInteractive -EncodedCommand "+encodePowerShellUTF16LE(preamble+psScript), "")
 }
 
 func runLocalOrSSH(ctx context.Context, target nativeHostTarget, sshScript, localBin string, localArgs ...string) ([]byte, error) {
@@ -102,9 +111,6 @@ func intField(args map[string]any, key string) (int, bool) {
 		return int(v), true
 	case float64:
 		return int(v), true
-	case json.Number:
-		n, err := v.Int64()
-		return int(n), err == nil
 	default:
 		return 0, false
 	}
@@ -364,11 +370,11 @@ func inspectMacOS(ctx context.Context, target nativeHostTarget, kind string) (an
 func inspectWindows(ctx context.Context, target nativeHostTarget, kind string) (any, error) {
 	switch kind {
 	case "wsl":
-		raw, err := runWindowsPS(ctx, target.SSHTarget, "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $env:WSL_UTF8='1'; wsl.exe --list --verbose 2>&1\n")
+		raw, err := runWindowsPS(ctx, target.SSHTarget, "$env:WSL_UTF8='1'; wsl.exe --list --verbose\n")
 		if err != nil {
 			return nil, err
 		}
-		clean := strings.ReplaceAll(string(raw), "\x00", "")
+		clean := strings.ReplaceAll(strings.TrimPrefix(string(raw), "\ufeff"), "\x00", "")
 		items := parseWSLList(clean)
 		return map[string]any{"host": target.Host, "os": target.OS, "kind": kind, "count": len(items), "summary": fmt.Sprintf("%d WSL distributions", len(items)), "items": items, "raw": trimBound(clean, 3000)}, nil
 	case "info":
@@ -377,18 +383,26 @@ func inspectWindows(ctx context.Context, target nativeHostTarget, kind string) (
 		if err != nil {
 			return nil, err
 		}
-		s := strings.TrimSpace(string(raw))
-		if idx := strings.IndexByte(s, '{'); idx > 0 {
-			s = s[idx:]
-		}
+		s := extractJSONObject(string(raw))
 		var info map[string]any
 		if err := json.Unmarshal([]byte(s), &info); err != nil {
-			return map[string]any{"host": target.Host, "os": target.OS, "kind": kind, "raw": trimBound(s, 2000)}, nil
+			return map[string]any{"host": target.Host, "os": target.OS, "kind": kind, "raw": trimBound(string(raw), 2000)}, nil
 		}
 		return map[string]any{"host": target.Host, "os": target.OS, "kind": kind, "hostname": info["hostname"], "osName": info["osName"], "version": info["version"], "build": info["build"], "arch": info["arch"], "totalMemGb": info["totalMemGb"], "info": info, "raw": trimBound(s, 2000)}, nil
 	default:
 		return nil, fmt.Errorf("inspect kind %q is not supported on windows", kind)
 	}
+}
+
+func extractJSONObject(raw string) string {
+	s := strings.TrimSpace(strings.TrimPrefix(raw, "\ufeff"))
+	if start := strings.IndexByte(s, '{'); start >= 0 {
+		s = s[start:]
+	}
+	if end := strings.LastIndexByte(s, '}'); end >= 0 {
+		s = s[:end+1]
+	}
+	return s
 }
 
 func (c spokeConfig) execMachinePower(ctx context.Context, args map[string]any) (any, error) {
@@ -509,7 +523,7 @@ func parseBrewOutdated(raw []byte) []map[string]any {
 			CurrentVersion    string `json:"current_version"`
 		} `json:"casks"`
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := json.Unmarshal([]byte(extractJSONObject(string(raw))), &doc); err != nil {
 		return nil
 	}
 	var items []map[string]any
@@ -522,13 +536,10 @@ func parseBrewOutdated(raw []byte) []map[string]any {
 	}
 	for _, c := range doc.Casks {
 		cur := ""
-		switch v := c.InstalledVersions.(type) {
-		case string:
-			cur = v
-		case []any:
-			if len(v) > 0 {
-				cur = fmt.Sprint(v[0])
-			}
+		if s, ok := c.InstalledVersions.(string); ok {
+			cur = s
+		} else if list, ok := c.InstalledVersions.([]any); ok && len(list) > 0 {
+			cur = fmt.Sprint(list[0])
 		}
 		items = append(items, map[string]any{"name": c.Name, "kind": "cask", "current": cur, "latest": c.CurrentVersion})
 	}
@@ -553,15 +564,20 @@ func parsePmsetOutput(raw string) (map[string]any, []map[string]any) {
 }
 
 func parseWSLList(raw string) []map[string]any {
+	clean := strings.ReplaceAll(strings.ReplaceAll(strings.TrimPrefix(raw, "\ufeff"), "\x00", ""), "\r", "")
 	var items []map[string]any
-	for idx, line := range strings.Split(raw, "\n") {
+	for _, line := range strings.Split(clean, "\n") {
 		s := strings.TrimSpace(line)
-		if s == "" || (idx == 0 && strings.Contains(strings.ToUpper(s), "NAME") && strings.Contains(strings.ToUpper(s), "STATE")) {
+		upper := strings.ToUpper(s)
+		if s == "" || strings.HasPrefix(s, "**") || strings.HasPrefix(s, "#<") || (strings.Contains(upper, "NAME") && strings.Contains(upper, "STATE") && strings.Contains(upper, "VERSION")) {
 			continue
 		}
 		isDefault := strings.HasPrefix(s, "*")
-		if fields := strings.Fields(strings.TrimSpace(strings.TrimPrefix(s, "*"))); len(fields) >= 3 {
-			items = append(items, map[string]any{"name": fields[0], "state": fields[1], "version": fields[2], "default": isDefault})
+		fields := strings.Fields(strings.TrimSpace(strings.TrimPrefix(s, "*")))
+		if len(fields) >= 3 {
+			if _, err := strconv.Atoi(fields[2]); err == nil {
+				items = append(items, map[string]any{"name": fields[0], "state": fields[1], "version": fields[2], "default": isDefault})
+			}
 		}
 	}
 	return items

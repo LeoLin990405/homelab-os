@@ -266,3 +266,47 @@ func TestExecNativePowerConfirmAndGuards(t *testing.T) {
 		t.Fatalf("unexpected windows reboot: target=%s ps=%s res=%+v", lastTarget, ps, res)
 	}
 }
+
+func TestNativeStdoutNoiseResilienceAndPSPreamble(t *testing.T) {
+	origSSH := nativeSSHRunner
+	defer func() { nativeSSHRunner = origSSH }()
+
+	// 1. WSL parser ignores SSH warnings, blank lines, \r/\x00, and NAME STATE VERSION header at non-zero index.
+	noisyWSL := "** WARNING: connection is not using a post-quantum key exchange algorithm.\n" +
+		"** This session may be vulnerable to \"store now, decrypt later\" attacks.\n" +
+		"** The server may need to be upgraded.\n\n" +
+		"  NAME      STATE           VERSION\r\n" +
+		"* Ubuntu\x00    Running         2\r\n" +
+		"  Debian    Stopped         2\r\n"
+	wslItems := parseWSLList(noisyWSL)
+	if len(wslItems) != 2 || wslItems[0]["name"] != "Ubuntu" || wslItems[0]["state"] != "Running" || wslItems[0]["default"] != true || wslItems[1]["name"] != "Debian" {
+		t.Fatalf("unexpected parsed WSL items: %+v", wslItems)
+	}
+
+	// 2. Brew parser tolerates stderr prefix before JSON object.
+	noisyBrew := "==> Downloading Homebrew API data\n✔ JSON API formula.jws.json\n" +
+		`{"formulae":[{"name":"jq","installed_versions":["1.7"],"current_version":"1.7.1"}],"casks":[]}`
+	brewItems := parseBrewOutdated([]byte(noisyBrew))
+	if len(brewItems) != 1 || brewItems[0]["name"] != "jq" {
+		t.Fatalf("unexpected parsed brew items: %+v", brewItems)
+	}
+
+	// 3. Windows PowerShell runner prepends UTF-8 + silent progress preamble and tolerates trailing CLIXML.
+	var capturedPS string
+	nativeSSHRunner = func(_ context.Context, sshTarget, remoteCmd, stdin string) ([]byte, error) {
+		capturedPS = decodePowerShellEncodedCmd(t, remoteCmd)
+		return []byte(`{"hostname":"N305","osName":"Windows 11 Pro","version":"10.0.26100","build":"26100","arch":"AMD64","totalMemGb":32,"uptimeSec":1200}` + "\n#< CLIXML\n<Objs Version=\"1.1.0.1\"></Objs>"), nil
+	}
+	cfg := spokeConfig{SpokeID: "other-spoke"}
+	infoRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "n305", "kind": "info"})
+	if err != nil {
+		t.Fatalf("windows info failed: %v", err)
+	}
+	if !strings.Contains(capturedPS, "$ProgressPreference='SilentlyContinue'") || !strings.Contains(capturedPS, "[System.Text.Encoding]::UTF8") {
+		t.Fatalf("expected UTF-8 + silent progress preamble in PS script: %s", capturedPS)
+	}
+	infoMap := infoRes.(map[string]any)
+	if infoMap["hostname"] != "N305" || infoMap["osName"] != "Windows 11 Pro" {
+		t.Fatalf("failed to parse windows info with trailing CLIXML: %+v", infoMap)
+	}
+}
