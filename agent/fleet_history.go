@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,7 +21,66 @@ type FleetHistorySample struct {
 	At        int64    `json:"at"`
 	Online    bool     `json:"online"`
 	TempC     *float64 `json:"tempC,omitempty"`
+	Load1     *float64 `json:"load1,omitempty"`
+	MemPct    *float64 `json:"memPct,omitempty"`
 	LatencyMs *float64 `json:"latencyMs,omitempty"`
+}
+
+func (a *Agent) fleetHistoryPath() string {
+	if a == nil || strings.TrimSpace(a.life.cfg.DataDir) == "" {
+		return ""
+	}
+	return filepath.Join(a.life.cfg.DataDir, "fleet-history.json")
+}
+
+func (a *Agent) loadFleetHistory() {
+	p := a.fleetHistoryPath()
+	if p == "" {
+		return
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil || len(raw) == 0 || len(raw) > 2<<20 {
+		return
+	}
+	var saved map[string][]FleetHistorySample
+	if json.Unmarshal(raw, &saved) != nil {
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour).UnixMilli()
+	cleaned := make(map[string][]FleetHistorySample, len(saved))
+	for id, list := range saved {
+		var keep []FleetHistorySample
+		for _, s := range list {
+			if s.At >= cutoff {
+				keep = append(keep, s)
+			}
+		}
+		if len(keep) > fleetHistoryMaxPoints {
+			keep = keep[len(keep)-fleetHistoryMaxPoints:]
+		}
+		if len(keep) > 0 {
+			cleaned[id] = keep
+		}
+	}
+	a.cache.mu.Lock()
+	a.cache.fleetHistory = cleaned
+	a.cache.mu.Unlock()
+}
+
+func (a *Agent) saveFleetHistorySnapshot(data map[string][]FleetHistorySample) {
+	p := a.fleetHistoryPath()
+	if p == "" || len(data) == 0 {
+		return
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, p)
 }
 
 func (a *Agent) recordFleetHistoryAndNotify(nodes []FleetNodeTelemetry) {
@@ -27,6 +89,7 @@ func (a *Agent) recordFleetHistoryAndNotify(nodes []FleetNodeTelemetry) {
 		kind, key, label, detail string
 	}
 	var events []notifyEvent
+	var persistCopy map[string][]FleetHistorySample
 
 	a.cache.mu.Lock()
 	if a.cache.fleetHistory == nil {
@@ -35,26 +98,20 @@ func (a *Agent) recordFleetHistoryAndNotify(nodes []FleetNodeTelemetry) {
 	if a.cache.fleetAlertState == nil {
 		a.cache.fleetAlertState = make(map[string]bool, len(nodes))
 	}
-	spokeThermal := make(map[string]*float64)
-	if a.cache.spoke != nil {
-		for _, th := range a.cache.spoke.Thermal {
-			if th.CPUMaxC != nil {
-				v := *th.CPUMaxC
-				k := strings.ToLower(strings.TrimSpace(th.Host))
-				spokeThermal[k] = &v
-				if trimmed := strings.TrimSuffix(k, "-direct"); trimmed != k {
-					spokeThermal[trimmed] = &v
-				}
+	enriched := enrichFleetNodesFromSpoke(nodes, a.cache.spoke.WithFreshness(time.Now()))
+	dirty := false
+	for _, fn := range enriched {
+		tempVal := fn.TempC
+		if tempVal == nil {
+			tempVal = fn.MaxTempC
+		}
+		var memPct *float64
+		if fn.MemUsedGB != nil && fn.MemTotalGB != nil && *fn.MemTotalGB > 0 {
+			v := round1((*fn.MemUsedGB / *fn.MemTotalGB) * 100.0)
+			if v > 100 {
+				v = 100
 			}
-		}
-	}
-	for _, fn := range nodes {
-		hot := fn.MaxTempC
-		if hot == nil {
-			hot = fn.TempC
-		}
-		if hot == nil {
-			hot = spokeThermal[strings.ToLower(fn.ID)]
+			memPct = &v
 		}
 		series := a.cache.fleetHistory[fn.ID]
 		needSample := len(series) == 0 ||
@@ -64,7 +121,9 @@ func (a *Agent) recordFleetHistoryAndNotify(nodes []FleetNodeTelemetry) {
 			sample := FleetHistorySample{
 				At:        nowMs,
 				Online:    fn.Online,
-				TempC:     hot,
+				TempC:     tempVal,
+				Load1:     fn.Load1,
+				MemPct:    memPct,
 				LatencyMs: fn.LatencyMs,
 			}
 			series = append(series, sample)
@@ -72,6 +131,7 @@ func (a *Agent) recordFleetHistoryAndNotify(nodes []FleetNodeTelemetry) {
 				series = series[len(series)-fleetHistoryMaxPoints:]
 			}
 			a.cache.fleetHistory[fn.ID] = series
+			dirty = true
 		}
 
 		// Transition-based alert push for critical fleet events (respects on-demand standby).
@@ -101,8 +161,17 @@ func (a *Agent) recordFleetHistoryAndNotify(nodes []FleetNodeTelemetry) {
 			}
 		}
 	}
+	if dirty {
+		persistCopy = make(map[string][]FleetHistorySample, len(a.cache.fleetHistory))
+		for k, s := range a.cache.fleetHistory {
+			persistCopy[k] = append([]FleetHistorySample(nil), s...)
+		}
+	}
 	a.cache.mu.Unlock()
 
+	if persistCopy != nil {
+		a.saveFleetHistorySnapshot(persistCopy)
+	}
 	if a.sub.notify != nil {
 		for _, ev := range events {
 			a.sub.notify.publish(ev.kind, ev.key, ev.label, ev.detail)

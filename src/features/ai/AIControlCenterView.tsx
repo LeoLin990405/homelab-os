@@ -7,6 +7,9 @@ import {
   type ActionSpecItem,
   type SpokePresence,
 } from "../../engine/api/controlPlaneApi";
+import { StructuredResultView } from "../../components/v5/StructuredResultView";
+
+let cachedAIState: { spokes: SpokePresence[]; catalog: ActionSpecItem[]; recent: ActionAuditRecord[] } | null = null;
 
 const ACTION_DESC_ZH: Record<string, () => string> = {
   "compute.k3s_events": () => tr("查询 K3s 集群近期事件与告警"),
@@ -35,21 +38,23 @@ const ACTION_DESC_ZH: Record<string, () => string> = {
 };
 
 export function AIControlCenterView() {
-  const [spokes, setSpokes] = useState<SpokePresence[]>([]);
-  const [catalog, setCatalog] = useState<ActionSpecItem[]>([]);
-  const [recent, setRecent] = useState<ActionAuditRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [spokes, setSpokes] = useState<SpokePresence[]>(() => cachedAIState?.spokes ?? []);
+  const [catalog, setCatalog] = useState<ActionSpecItem[]>(() => cachedAIState?.catalog ?? []);
+  const [recent, setRecent] = useState<ActionAuditRecord[]>(() => cachedAIState?.recent ?? []);
+  const [loading, setLoading] = useState(() => !cachedAIState);
   const [tierFilter, setTierFilter] = useState<"all" | "L0" | "L1">("all");
-  const [testOutput, setTestOutput] = useState("");
+  const [testResult, setTestResult] = useState<{ title: string; data: unknown } | null>(null);
   const [testErr, setTestErr] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     fetchV2Actions()
       .then((res) => {
-        setSpokes(res.spokes ?? []);
-        setCatalog(res.catalog ?? []);
-        setRecent(res.recent ?? []);
+        const next = { spokes: res.spokes ?? [], catalog: res.catalog ?? [], recent: res.recent ?? [] };
+        cachedAIState = next;
+        setSpokes(next.spokes);
+        setCatalog(next.catalog);
+        setRecent(next.recent);
       })
       .catch((err) => {
         console.warn("Failed to load control-plane actions", err);
@@ -69,10 +74,10 @@ export function AIControlCenterView() {
   const runQuick = async (action: string, args: Record<string, unknown> = {}) => {
     setBusyAction(action);
     setTestErr("");
-    setTestOutput("");
+    setTestResult(null);
     try {
       const rec = await runControlPlaneAction(action, args);
-      setTestOutput(JSON.stringify(rec.result ?? rec, null, 2));
+      setTestResult({ title: `${action} (${rec.durationMs}ms)`, data: rec.result ?? rec });
       reload();
     } catch (err) {
       setTestErr(err instanceof Error ? err.message : tr("操作失败"));
@@ -173,10 +178,12 @@ export function AIControlCenterView() {
           )}
 
           {testErr && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{testErr}</div>}
-          {testOutput && (
-            <pre className="max-h-[220px] overflow-auto rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-3 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
-              {testOutput}
-            </pre>
+          {testResult && (
+            <StructuredResultView
+              title={testResult.title}
+              data={testResult.data}
+              onClose={() => setTestResult(null)}
+            />
           )}
         </section>
 

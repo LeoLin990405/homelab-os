@@ -4,6 +4,7 @@ import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../stor
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { SpokeHealthStrip } from "../overview/SpokeHealthStrip";
 import { MachineStatusPage } from "./MachineStatusPage";
+import { MachinesRankTable, type MachineSortKey } from "./MachinesRankTable";
 
 const selectMachinesSlice = (s: TelemetryState) => ({
   fleetNodes: s.snap.fleetNodes,
@@ -26,6 +27,8 @@ export function MachinesView({
   const { fleetNodes, spoke } = useTelemetrySlice(selectMachinesSlice, shallowEqual);
   const [groupFilter, setGroupFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"cards" | "rank">("cards");
+  const [sortBy, setSortBy] = useState<MachineSortKey>("load");
 
   const list = useMemo(() => fleetNodes ?? [], [fleetNodes]);
   const thermalByHost = useMemo(() => {
@@ -136,8 +139,28 @@ export function MachinesView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tr("筛选主机 / IP / 角色")}
-              className="u5-input h-[28px] w-[190px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]"
+              className="u5-input h-[28px] w-[180px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]"
             />
+            <div className="flex items-center gap-1 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-0.5 text-[length:var(--u5-fs-xs)]">
+              <button
+                type="button"
+                onClick={() => setViewMode("cards")}
+                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-0.5 font-medium ${
+                  viewMode === "cards" ? "bg-[var(--u5-surface)] text-[var(--u5-ink)]" : "text-[var(--u5-ink-3)]"
+                }`}
+              >
+                {tr("卡片")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("rank")}
+                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-0.5 font-medium ${
+                  viewMode === "rank" ? "bg-[var(--u5-surface)] text-[var(--u5-ink)]" : "text-[var(--u5-ink-3)]"
+                }`}
+              >
+                {tr("排行表")}
+              </button>
+            </div>
             <div className="max-w-full overflow-x-auto">
               {compact ? (
                 <OutlineSeg ariaLabel={tr("机器分组筛选")} value={groupFilter} onChange={setGroupFilter} options={options} />
@@ -148,7 +171,18 @@ export function MachinesView({
           </div>
         </header>
 
-        <div className="flex flex-col gap-6">
+        {viewMode === "rank" ? (
+          <MachinesRankTable
+            nodes={visible}
+            sortBy={sortBy}
+            onChangeSort={setSortBy}
+            hostDetailById={hostDetailById}
+            thermalByHost={thermalByHost}
+            nasById={nasById}
+            onSelectMachine={onSelectMachine}
+          />
+        ) : (
+          <div className="flex flex-col gap-6">
           {groupedVisible.map((grp) => (
             <section key={grp.label} className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between border-b border-[var(--u5-hairline)] pb-1.5 text-[length:var(--u5-fs-xs)]">
@@ -304,6 +338,7 @@ export function MachinesView({
             </section>
           ))}
         </div>
+        )}
 
         {groupFilter === "all" && !query.trim() && <SpokeHealthStrip spoke={spoke} compact={compact} />}
       </div>

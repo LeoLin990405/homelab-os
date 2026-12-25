@@ -12,7 +12,34 @@ export interface FleetHistorySample {
   at: number;
   online: boolean;
   tempC?: number;
+  load1?: number;
+  memPct?: number;
   latencyMs?: number;
+}
+
+export interface SmartInsightAction {
+  label: string;
+  action: string;
+  args?: Record<string, unknown>;
+}
+
+export interface SmartInsightItem {
+  id: string;
+  severity: "critical" | "warn" | "info" | string;
+  category: string;
+  nodeId?: string;
+  title: string;
+  summary: string;
+  cause?: string;
+  action?: SmartInsightAction;
+}
+
+export interface LiveInsightsResponse {
+  generatedAt: number;
+  healthScore: number;
+  statusLabel: string;
+  summary: string;
+  items: SmartInsightItem[];
 }
 
 export interface FleetHistoryResponse {
@@ -118,6 +145,15 @@ export function fetchV2Actions(signal?: AbortSignal): Promise<V2ActionsPayload> 
 export function fetchFleetHistory(nodeId?: string, signal?: AbortSignal): Promise<FleetHistoryResponse> {
   const qs = nodeId ? `?nodeId=${encodeURIComponent(nodeId)}` : "";
   return httpGet<FleetHistoryResponse>(`/api/v2/fleet/history${qs}`, {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 8000,
+  });
+}
+
+export function fetchLiveInsights(signal?: AbortSignal): Promise<LiveInsightsResponse> {
+  return httpGet<LiveInsightsResponse>("/api/v2/insights/live", {
     signal,
     cache: "no-store",
     credentials: "same-origin",

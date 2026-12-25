@@ -5,11 +5,21 @@ import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../stor
 import { fmtCompactRate } from "../../lib/format";
 import {
   fetchEgressAudit,
+  fetchLiveInsights,
   fetchV2Actions,
+  runControlPlaneAction,
   type ActionAuditRecord,
   type EgressAuditResult,
+  type LiveInsightsResponse,
+  type SmartInsightAction,
   type SpokePresence,
 } from "../../engine/api/controlPlaneApi";
+import { StructuredResultView } from "../../components/v5/StructuredResultView";
+
+let cachedSpokes: SpokePresence[] = [];
+let cachedRecent: ActionAuditRecord[] = [];
+let cachedEgress: EgressAuditResult | null = null;
+let cachedInsights: LiveInsightsResponse | null = null;
 
 const selectCommandSlice = (s: TelemetryState) => ({
   router: s.snap.router,
@@ -39,12 +49,16 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
       out.push({ id: `off-${n.id}`, source: n.name, severity: "critical", text: tr("离线节点"), target: "machines" });
       continue;
     }
-    const hot = n.maxTempC ?? n.tempC;
-    if (typeof hot === "number" && hot >= 70) {
+    const lowId = n.id.toLowerCase();
+    const isMac = lowId === "m5" || lowId === "m4a";
+    const hot = isMac ? n.tempC : (n.maxTempC ?? n.tempC);
+    const warnThresh = isMac ? 82 : 72;
+    const critThresh = isMac ? 92 : 82;
+    if (typeof hot === "number" && hot >= warnThresh) {
       out.push({
         id: `tmp-${n.id}`,
         source: n.name,
-        severity: hot >= 80 ? "critical" : "warn",
+        severity: hot >= critThresh ? "critical" : "warn",
         text: `${tr("温度偏高")} ${Math.round(hot)}°C`,
         target: "machines",
       });
@@ -104,9 +118,129 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
 
 function nodeDotTone(n: FleetNode): string {
   if (!n.online) return n.powerMode === "on-demand" ? "bg-[var(--u5-offline)]" : "bg-[var(--u5-bad)]";
-  const hot = n.maxTempC ?? n.tempC;
-  if ((typeof hot === "number" && hot >= 70) || (n.failedUnits ?? 0) > 0) return "bg-[var(--u5-warn)]";
+  const lowId = n.id.toLowerCase();
+  const isMac = lowId === "m5" || lowId === "m4a";
+  const hot = isMac ? n.tempC : (n.maxTempC ?? n.tempC);
+  if ((typeof hot === "number" && hot >= (isMac ? 82 : 72)) || (n.failedUnits ?? 0) > 0) return "bg-[var(--u5-warn)]";
   return "bg-[var(--u5-ok)]";
+}
+
+function SmartInsightsColumn({
+  insights,
+  alerts,
+  busyInsight,
+  onTriggerAction,
+  onOpenEgress,
+  onOpenMachines,
+  onOpenStorage,
+  onOpenCompute,
+}: {
+  insights: LiveInsightsResponse | null;
+  alerts: AlertRow[];
+  busyInsight: string | null;
+  onTriggerAction: (act: SmartInsightAction) => void;
+  onOpenEgress: () => void;
+  onOpenMachines: () => void;
+  onOpenStorage: () => void;
+  onOpenCompute: () => void;
+}) {
+  return (
+    <div className="flex flex-col justify-between gap-3 border-t border-[var(--u5-hairline)] pt-4 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+            {tr("智能诊断与态势")}
+          </span>
+          {insights && (
+            <span
+              className={`u5-mono u5-badge ${
+                insights.healthScore >= 92
+                  ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                  : insights.healthScore >= 70
+                    ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                    : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
+              }`}
+            >
+              {insights.healthScore} {tr("分")}
+            </span>
+          )}
+        </div>
+        <button type="button" onClick={onOpenEgress} className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline">
+          {tr("出口情报室")}
+        </button>
+      </div>
+      {(insights?.items?.length ?? 0) > 0 ? (
+        <div className="flex flex-col divide-y divide-[var(--u5-hairline)]">
+          {insights!.items.slice(0, 3).map((it) => (
+            <div key={it.id} className="flex flex-col gap-1 py-2 text-[length:var(--u5-fs-xs)]">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (it.category === "k3s") onOpenCompute();
+                    else if (it.category === "knowledge" || it.category === "storage") onOpenStorage();
+                    else onOpenMachines();
+                  }}
+                  className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                >
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      it.severity === "critical"
+                        ? "bg-[var(--u5-bad)]"
+                        : it.severity === "warn"
+                          ? "bg-[var(--u5-warn)]"
+                          : "bg-[var(--u5-blue)]"
+                    }`}
+                  />
+                  <span className="truncate font-medium text-[var(--u5-ink)]">{it.title}</span>
+                </button>
+                {it.action && (
+                  <button
+                    type="button"
+                    disabled={busyInsight !== null}
+                    onClick={() => onTriggerAction(it.action!)}
+                    className="u5-tactile shrink-0 whitespace-nowrap rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-2 py-0.5 text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+                  >
+                    {busyInsight === it.action.action ? "…" : it.action.label}
+                  </button>
+                )}
+              </div>
+              <span className="truncate u5-mono text-[var(--u5-ink-2)]">{it.summary}</span>
+              {it.cause && <span className="truncate u5-mono text-[var(--u5-ink-3)]">{it.cause}</span>}
+            </div>
+          ))}
+        </div>
+      ) : alerts.length === 0 ? (
+        <div className="flex flex-1 items-center gap-2 rounded-[var(--u5-r-sm)] bg-[var(--u5-ok-soft)] px-4 py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ok)]">
+          <span className="h-2 w-2 rounded-full bg-[var(--u5-ok)]" />
+          <span>{insights?.summary || tr("全网正常")}</span>
+        </div>
+      ) : (
+        <div className="flex flex-col divide-y divide-[var(--u5-hairline)]">
+          {alerts.slice(0, 4).map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              onClick={() => {
+                if (a.target === "compute") onOpenCompute();
+                else if (a.target === "egress") onOpenEgress();
+                else onOpenMachines();
+              }}
+              className="u5-tactile flex items-center justify-between gap-3 rounded-[var(--u5-r-xs)] px-1.5 py-2 text-left hover:bg-[var(--u5-hover)]"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${a.severity === "critical" ? "bg-[var(--u5-bad)]" : "bg-[var(--u5-warn)]"}`} />
+                <span className="truncate text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">{a.source}</span>
+              </div>
+              <span className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${a.severity === "critical" ? "text-[var(--u5-bad)]" : "text-[var(--u5-warn)]"}`}>
+                {a.text}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function CommandCenterView({
@@ -125,17 +259,22 @@ export function CommandCenterView({
   onOpenAI: () => void;
 }) {
   const { router, wanOnline, mihomo, fleetNodes, spoke, clients } = useTelemetrySlice(selectCommandSlice, shallowEqual);
-  const [spokes, setSpokes] = useState<SpokePresence[]>([]);
-  const [recent, setRecent] = useState<ActionAuditRecord[]>([]);
-  const [egress, setEgress] = useState<EgressAuditResult | null>(null);
+  const [spokes, setSpokes] = useState<SpokePresence[]>(() => cachedSpokes);
+  const [recent, setRecent] = useState<ActionAuditRecord[]>(() => cachedRecent);
+  const [egress, setEgress] = useState<EgressAuditResult | null>(() => cachedEgress);
+  const [insights, setInsights] = useState<LiveInsightsResponse | null>(() => cachedInsights);
+  const [busyInsight, setBusyInsight] = useState<string | null>(null);
+  const [insightResult, setInsightResult] = useState<{ title: string; data: unknown } | null>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
     fetchV2Actions(ctrl.signal)
       .then((res) => {
         if (!ctrl.signal.aborted) {
-          setSpokes(res.spokes ?? []);
-          setRecent((res.recent ?? []).slice(0, 8));
+          cachedSpokes = res.spokes ?? [];
+          cachedRecent = (res.recent ?? []).slice(0, 8);
+          setSpokes(cachedSpokes);
+          setRecent(cachedRecent);
         }
       })
       .catch((err) => {
@@ -143,13 +282,38 @@ export function CommandCenterView({
       });
     fetchEgressAudit(false, ctrl.signal)
       .then((res) => {
-        if (!ctrl.signal.aborted) setEgress(res);
+        if (!ctrl.signal.aborted) {
+          cachedEgress = res;
+          setEgress(res);
+        }
       })
       .catch((err) => {
         if (!ctrl.signal.aborted) console.warn("Failed to load egress summary", err);
       });
+    fetchLiveInsights(ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) {
+          cachedInsights = res;
+          setInsights(res);
+        }
+      })
+      .catch((err) => {
+        if (!ctrl.signal.aborted) console.warn("Failed to load live insights", err);
+      });
     return () => ctrl.abort();
   }, []);
+
+  const triggerInsightAction = async (act: SmartInsightAction) => {
+    setBusyInsight(act.action);
+    try {
+      const rec = await runControlPlaneAction(act.action, act.args ?? {});
+      setInsightResult({ title: `${act.label} (${act.action})`, data: rec.result ?? rec });
+    } catch (err) {
+      setInsightResult({ title: act.label, data: { error: err instanceof Error ? err.message : tr("操作失败") } });
+    } finally {
+      setBusyInsight(null);
+    }
+  };
 
   const nodes = useMemo(() => fleetNodes ?? [], [fleetNodes]);
   const onlineMachines = useMemo(() => nodes.filter((n) => n.online).length, [nodes]);
@@ -228,47 +392,25 @@ export function CommandCenterView({
             </div>
           </div>
 
-          {/* Right Triage Column */}
-          <div className="flex flex-col justify-between gap-3 border-t border-[var(--u5-hairline)] pt-4 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
-            <div className="flex items-center justify-between">
-              <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                {alerts.length > 0 ? `${tr("待处理异常与告警")} (${alerts.length})` : tr("全网运行态势")}
-              </span>
-              <button type="button" onClick={onOpenEgress} className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline">
-                {tr("出口情报室")}
-              </button>
-            </div>
-            {alerts.length === 0 ? (
-              <div className="flex flex-1 items-center gap-2 rounded-[var(--u5-r-sm)] bg-[var(--u5-ok-soft)] px-4 py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ok)]">
-                <span className="h-2 w-2 rounded-full bg-[var(--u5-ok)]" />
-                <span>{tr("全网正常")}</span>
-              </div>
-            ) : (
-              <div className="flex flex-col divide-y divide-[var(--u5-hairline)]">
-                {alerts.slice(0, 4).map((a) => (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => {
-                      if (a.target === "compute") onOpenCompute();
-                      else if (a.target === "egress") onOpenEgress();
-                      else onOpenMachines();
-                    }}
-                    className="u5-tactile flex items-center justify-between gap-3 rounded-[var(--u5-r-xs)] px-1.5 py-2 text-left hover:bg-[var(--u5-hover)]"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${a.severity === "critical" ? "bg-[var(--u5-bad)]" : "bg-[var(--u5-warn)]"}`} />
-                      <span className="truncate text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">{a.source}</span>
-                    </div>
-                    <span className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${a.severity === "critical" ? "text-[var(--u5-bad)]" : "text-[var(--u5-warn)]"}`}>
-                      {a.text}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <SmartInsightsColumn
+            insights={insights}
+            alerts={alerts}
+            busyInsight={busyInsight}
+            onTriggerAction={(act) => void triggerInsightAction(act)}
+            onOpenEgress={onOpenEgress}
+            onOpenMachines={onOpenMachines}
+            onOpenStorage={onOpenStorage}
+            onOpenCompute={onOpenCompute}
+          />
         </section>
+
+        {insightResult && (
+          <StructuredResultView
+            title={insightResult.title}
+            data={insightResult.data}
+            onClose={() => setInsightResult(null)}
+          />
+        )}
 
         {/* Unified 4-Column Hairline Telemetry Pulse Strip */}
         <section className="u5-kpi-strip">

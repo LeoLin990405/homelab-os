@@ -167,16 +167,22 @@ type SpokeK3sSnapshot struct {
 }
 
 type SpokeThermalHost struct {
-	Host        string   `json:"host"`
-	Driver      string   `json:"driver,omitempty"`
-	Quality     string   `json:"quality,omitempty"`
-	CPUMaxC     *float64 `json:"cpuMaxC,omitempty"`
-	GPUMaxC     *float64 `json:"gpuMaxC,omitempty"`
-	StorageMaxC *float64 `json:"storageMaxC,omitempty"`
-	FanRPM      *int     `json:"fanRpm,omitempty"`
-	BatteryPct  *int     `json:"batteryPct,omitempty"`
-	Policy      string   `json:"policy,omitempty"`
-	HardGuard   string   `json:"hardGuard,omitempty"`
+	Host         string   `json:"host"`
+	Driver       string   `json:"driver,omitempty"`
+	Quality      string   `json:"quality,omitempty"`
+	CPUMaxC      *float64 `json:"cpuMaxC,omitempty"`
+	CPUAvgC      *float64 `json:"cpuAvgC,omitempty"`
+	GPUMaxC      *float64 `json:"gpuMaxC,omitempty"`
+	BoardMaxC    *float64 `json:"boardMaxC,omitempty"`
+	BatteryMaxC  *float64 `json:"batteryMaxC,omitempty"`
+	AirflowC     *float64 `json:"airflowC,omitempty"`
+	StorageMaxC  *float64 `json:"storageMaxC,omitempty"`
+	FanRPM       *int     `json:"fanRpm,omitempty"`
+	Fan2RPM      *int     `json:"fan2Rpm,omitempty"`
+	BatteryPct   *int     `json:"batteryPct,omitempty"`
+	Policy       string   `json:"policy,omitempty"`
+	HardGuard    string   `json:"hardGuard,omitempty"`
+	GuardReasons []string `json:"guardReasons,omitempty"`
 }
 
 type SpokeOpsHost struct {

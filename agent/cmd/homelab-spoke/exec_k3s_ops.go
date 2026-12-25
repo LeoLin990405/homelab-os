@@ -242,8 +242,20 @@ func collectThermal(ctx context.Context) []model.SpokeThermalHost {
 		if v := numField(temps, "cpu_max"); v > 0 {
 			h.CPUMaxC = ptrF(round1(v))
 		}
+		if v := numField(temps, "cpu_avg"); v > 0 {
+			h.CPUAvgC = ptrF(round1(v))
+		}
 		if v := numField(temps, "gpu_max"); v > 0 {
 			h.GPUMaxC = ptrF(round1(v))
+		}
+		if v := numField(temps, "board_max"); v > 0 {
+			h.BoardMaxC = ptrF(round1(v))
+		}
+		if v := numField(temps, "battery_max"); v > 0 {
+			h.BatteryMaxC = ptrF(round1(v))
+		}
+		if v := numField(temps, "airflow_left"); v > 0 {
+			h.AirflowC = ptrF(round1(v))
 		}
 		if v := numField(temps, "storage_max"); v > 0 {
 			h.StorageMaxC = ptrF(round1(v))
@@ -252,8 +264,12 @@ func collectThermal(ctx context.Context) []model.SpokeThermalHost {
 			for _, fi := range fans {
 				if fm, ok := fi.(map[string]any); ok && numField(fm, "rpm") > 0 {
 					rpm := int(numField(fm, "rpm"))
-					h.FanRPM = &rpm
-					break
+					if h.FanRPM == nil {
+						h.FanRPM = &rpm
+					} else if h.Fan2RPM == nil {
+						h.Fan2RPM = &rpm
+						break
+					}
 				}
 			}
 		}
@@ -267,13 +283,24 @@ func collectThermal(ctx context.Context) []model.SpokeThermalHost {
 			}
 		}
 		if pol, ok := it["policy"].(map[string]any); ok {
-			h.Policy = firstNonEmpty(strField(pol, "thermal_mode"), strField(pol, "thermal"))
+			h.Policy = firstNonEmpty(strField(pol, "thermal_profile"), strField(pol, "thermal_mode"), strField(pol, "thermal"))
 		}
 		if g, ok := it["guard"].(map[string]any); ok {
-			if trig, _ := g["triggered"].(bool); trig {
+			trig, _ := g["hard_guard_triggered"].(bool)
+			if !trig {
+				trig, _ = g["triggered"].(bool)
+			}
+			if trig {
 				h.HardGuard = "triggered"
 			} else if st := strField(g, "status"); st != "" {
 				h.HardGuard = st
+			}
+			if rs, ok := g["guard_reasons"].([]any); ok {
+				for _, r := range rs {
+					if s, ok := r.(string); ok && strings.TrimSpace(s) != "" {
+						h.GuardReasons = append(h.GuardReasons, strings.TrimSpace(s))
+					}
+				}
 			}
 		}
 		out = append(out, h)

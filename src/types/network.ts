@@ -638,12 +638,18 @@ export interface SpokeThermalHost {
   driver?: string;
   quality?: string;
   cpuMaxC?: number;
+  cpuAvgC?: number;
   gpuMaxC?: number;
+  boardMaxC?: number;
+  batteryMaxC?: number;
+  airflowC?: number;
   storageMaxC?: number;
   fanRpm?: number;
+  fan2Rpm?: number;
   batteryPct?: number;
   policy?: string;
   hardGuard?: string;
+  guardReasons?: string[];
 }
 
 export interface SpokeOpsHost {

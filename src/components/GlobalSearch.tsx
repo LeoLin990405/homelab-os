@@ -35,6 +35,8 @@ import {
   type UIIconProps,
 } from "./v5/KubaiIcons";
 import { DeviceIcon } from "./DeviceIcon";
+import { StructuredResultView } from "./v5/StructuredResultView";
+import { runControlPlaneAction } from "../engine/api/controlPlaneApi";
 import { safeLocalGet, safeLocalRemove, safeLocalSet } from "../lib/storage";
 import { telemetryStore } from "../store/telemetryStore";
 import type { ClientDevice, DeviceKind, NetworkSnapshot } from "../types/network";
@@ -382,19 +384,59 @@ function historyDevice(entry: SearchHistoryEntry) {
   return <DeviceIcon kind={kind} name={entry.label} size={20} />;
 }
 
+const QUICK_COMMANDS: Array<{ id: string; label: string; action: string; args?: Record<string, unknown> }> = [
+  { id: "cmd:tri", label: tr("全网三层体检"), action: "ops.tri_layer_status" },
+  { id: "cmd:know", label: tr("复核知识库与记忆"), action: "knowledge.status" },
+  { id: "cmd:k3s", label: tr("K3s 告警事件"), action: "compute.k3s_events", args: { warningsOnly: true } },
+  { id: "cmd:velero", label: tr("复核 Velero 备份"), action: "compute.velero_status" },
+  { id: "cmd:ego", label: tr("跨机浏览器路由"), action: "ops.ego_route" },
+];
+
 function SearchEmptyPanel({
   recentItems,
   activeDevices,
+  busyCmd,
+  cmdResult,
+  onRunCommand,
+  onClearCmdResult,
   onClearHistory,
   onSelect,
 }: {
   recentItems: SearchHistoryEntry[];
   activeDevices: ClientDevice[];
+  busyCmd: string | null;
+  cmdResult: { title: string; data: unknown } | null;
+  onRunCommand: (cmd: (typeof QUICK_COMMANDS)[number]) => void;
+  onClearCmdResult: () => void;
   onClearHistory: () => void;
   onSelect: (entry: SearchHistoryEntry) => void;
 }) {
   return (
     <div className="flex flex-col gap-5">
+      <div>
+        <div className="mb-2.5 text-[length:var(--u5-fs-sm)] font-semibold tracking-wide text-[var(--u5-ink-3)]">
+          {tr("一键智能运维指令")}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {QUICK_COMMANDS.map((cmd) => (
+            <button
+              key={cmd.id}
+              type="button"
+              disabled={busyCmd !== null}
+              onClick={() => onRunCommand(cmd)}
+              className="u5-btn u5-btn-secondary disabled:opacity-50"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--u5-blue)]" />
+              <span>{busyCmd === cmd.id ? tr("执行中…") : cmd.label}</span>
+            </button>
+          ))}
+        </div>
+        {cmdResult && (
+          <div className="mt-3">
+            <StructuredResultView title={cmdResult.title} data={cmdResult.data} onClose={onClearCmdResult} />
+          </div>
+        )}
+      </div>
       {recentItems.length > 0 && (
         <div>
           <div className="mb-2.5 flex items-center justify-between">
@@ -496,7 +538,22 @@ function SearchLayer({
   const [active, setActive] = useState(0);
   const [recentItems, setRecentItems] = useState<SearchHistoryEntry[]>(() => readSearchHistory());
   const [initialSnap] = useState<NetworkSnapshot>(() => telemetryStore.getSnapshot());
+  const [busyCmd, setBusyCmd] = useState<string | null>(null);
+  const [cmdResult, setCmdResult] = useState<{ title: string; data: unknown } | null>(null);
   const activeSnap = snap ?? initialSnap;
+
+  const handleRunQuickCmd = useCallback(async (cmd: (typeof QUICK_COMMANDS)[number]) => {
+    setBusyCmd(cmd.id);
+    setCmdResult(null);
+    try {
+      const rec = await runControlPlaneAction(cmd.action, cmd.args ?? {});
+      setCmdResult({ title: `${cmd.label} (${rec.durationMs}ms)`, data: rec.result ?? rec });
+    } catch (err) {
+      setCmdResult({ title: cmd.label, data: { error: err instanceof Error ? err.message : tr("操作失败") } });
+    } finally {
+      setBusyCmd(null);
+    }
+  }, []);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -652,6 +709,10 @@ function SearchLayer({
             <SearchEmptyPanel
               recentItems={recentItems}
               activeDevices={activeDevices}
+              busyCmd={busyCmd}
+              cmdResult={cmdResult}
+              onRunCommand={(cmd) => void handleRunQuickCmd(cmd)}
+              onClearCmdResult={() => setCmdResult(null)}
               onClearHistory={() => {
                 clearSearchHistory();
                 setRecentItems([]);

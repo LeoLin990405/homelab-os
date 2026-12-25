@@ -2,6 +2,7 @@ import { useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { FleetNode, SpokeNASSnapshot, SpokeSnapshot } from "../../types/network";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
+import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { KnowledgeMemoryPanel } from "./KnowledgeMemoryPanel";
 
 function fmtSize(gb: number): string {
@@ -23,7 +24,7 @@ export function DualNasPanel({
   fleetNodes?: FleetNode[];
 }) {
   const [inspectTitle, setInspectTitle] = useState("");
-  const [inspectBody, setInspectBody] = useState("");
+  const [inspectData, setInspectData] = useState<unknown>(null);
   const [inspectErr, setInspectErr] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [fileQuery, setFileQuery] = useState("");
@@ -40,11 +41,11 @@ export function DualNasPanel({
     const key = `${profile}:${disk}`;
     setBusyKey(key);
     setInspectErr("");
-    setInspectBody("");
+    setInspectData(null);
     try {
       const rec = await runControlPlaneAction("nas.storage", { profile, disk, smart: false });
       setInspectTitle(`${profile.toUpperCase()} / ${disk}`);
-      setInspectBody(JSON.stringify(rec.result ?? rec, null, 2));
+      setInspectData(rec.result ?? rec);
     } catch (err) {
       setInspectErr(err instanceof Error ? err.message : tr("操作失败"));
     } finally {
@@ -58,11 +59,11 @@ export function DualNasPanel({
     const key = `search:${profile}`;
     setBusyKey(key);
     setInspectErr("");
-    setInspectBody("");
+    setInspectData(null);
     try {
       const rec = await runControlPlaneAction("nas.files", { profile, query: q });
       setInspectTitle(`${profile.toUpperCase()} · ${tr("文件检索")} "${q}"`);
-      setInspectBody(JSON.stringify(rec.result ?? rec, null, 2));
+      setInspectData(rec.result ?? rec);
     } catch (err) {
       setInspectErr(err instanceof Error ? err.message : tr("操作失败"));
     } finally {
@@ -108,18 +109,8 @@ export function DualNasPanel({
       </div>
 
       {inspectErr && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{inspectErr}</div>}
-      {inspectBody && (
-        <div className="flex flex-col gap-2 border-y border-t-2 border-t-[var(--u5-blue)] border-b-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">{inspectTitle}</span>
-            <button type="button" onClick={() => setInspectBody("")} className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
-              {tr("关闭")}
-            </button>
-          </div>
-          <pre className="max-h-[220px] overflow-auto rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
-            {inspectBody}
-          </pre>
-        </div>
+      {inspectData != null && (
+        <StructuredResultView title={inspectTitle} data={inspectData} onClose={() => setInspectData(null)} />
       )}
 
       <KnowledgeMemoryPanel initial={spoke?.knowledge} />

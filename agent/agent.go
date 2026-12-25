@@ -350,6 +350,7 @@ func (a *Agent) initRuntime(cfg Config) {
 	a.sub.autopilot.onEvent = (auditRoutes{a}).auditAutopilot
 	a.loadAliases()
 	a.loadSpokeCache()
+	a.loadFleetHistory()
 	a.clients.clientModels = loadClientModels(cfg.DataDir)
 	a.restoreRates()
 	a.sub.fan.RestorePersisted()

@@ -396,12 +396,19 @@ func enrichFleetNodesFromSpoke(nodes []FleetNodeTelemetry, spoke *model.SpokeSna
 				n.Services = svcs
 			}
 		}
-		if th, ok := thermalByID[id]; ok && th.CPUMaxC != nil {
+		if th, ok := thermalByID[id]; ok {
+			// For Apple Silicon Macs, report sustained CPUAvgC as TempC and CPUMaxC as MaxTempC
+			// so transient single-core bursts don't mask sustained package temperature.
 			if n.TempC == nil {
-				v := round1(*th.CPUMaxC)
-				n.TempC = &v
+				if (id == "m5" || id == "m4a") && th.CPUAvgC != nil {
+					v := round1(*th.CPUAvgC)
+					n.TempC = &v
+				} else if th.CPUMaxC != nil {
+					v := round1(*th.CPUMaxC)
+					n.TempC = &v
+				}
 			}
-			if n.MaxTempC == nil {
+			if n.MaxTempC == nil && th.CPUMaxC != nil {
 				v := round1(*th.CPUMaxC)
 				n.MaxTempC = &v
 			}

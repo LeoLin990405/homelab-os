@@ -14,38 +14,71 @@ import {
   runControlPlaneAction,
   type FleetHistorySample,
 } from "../../engine/api/controlPlaneApi";
+import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { MachineServicesSection } from "./MachineServicesSection";
 
 function formatSizeGb(gb: number): string {
   return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
 }
 
-function TempTrendStrip({ samples }: { samples: FleetHistorySample[] }) {
-  const temps = samples.filter((s) => typeof s.tempC === "number");
+type TrendMetricKey = "tempC" | "load1" | "memPct" | "latencyMs";
+
+function MultiMetricTrendStrip({ samples }: { samples: FleetHistorySample[] }) {
+  const available: Array<{ id: TrendMetricKey; label: string; unit: string }> = [];
+  if (samples.some((s) => typeof s.tempC === "number")) available.push({ id: "tempC", label: tr("温度"), unit: "°C" });
+  if (samples.some((s) => typeof s.load1 === "number")) available.push({ id: "load1", label: tr("负载"), unit: "" });
+  if (samples.some((s) => typeof s.memPct === "number")) available.push({ id: "memPct", label: tr("内存"), unit: "%" });
+  if (samples.some((s) => typeof s.latencyMs === "number")) available.push({ id: "latencyMs", label: tr("延迟"), unit: "ms" });
+
+  const [picked, setPicked] = useState<TrendMetricKey>("tempC");
+  const activeMeta = available.find((m) => m.id === picked) ?? available[0];
+  const vals = activeMeta
+    ? samples.map((s) => s[activeMeta.id]).filter((v): v is number => typeof v === "number")
+    : [];
   const onlinePct = samples.length > 0 ? Math.round((samples.filter((s) => s.online).length / samples.length) * 100) : 0;
-  const vals = temps.map((s) => s.tempC as number);
-  const minT = vals.length > 0 ? Math.min(...vals) : 0;
-  const maxT = vals.length > 0 ? Math.max(...vals) : 0;
-  const span = Math.max(4, maxT - minT);
+  const minV = vals.length > 0 ? Math.min(...vals) : 0;
+  const maxV = vals.length > 0 ? Math.max(...vals) : 0;
+  const span = Math.max(activeMeta?.id === "load1" ? 0.5 : 4, maxV - minV);
+  const fmtV = (v: number) => (activeMeta?.id === "load1" ? v.toFixed(2) : `${Math.round(v)}`);
 
   const pts =
     vals.length >= 2
       ? vals
           .map((v, i) => {
             const x = (i / (vals.length - 1)) * 320;
-            const y = 34 - ((v - minT) / span) * 26;
+            const y = 34 - ((v - minV) / span) * 26;
             return `${x.toFixed(1)},${y.toFixed(1)}`;
           })
           .join(" ")
       : "";
 
   return (
-    <div className="flex flex-col gap-1.5 text-[length:var(--u5-fs-xs)]">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-semibold text-[var(--u5-ink)]">{tr("24h 运行趋势")}</span>
+    <div className="flex flex-col gap-2 text-[length:var(--u5-fs-xs)]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-[var(--u5-ink)]">{tr("24h 运行趋势")}</span>
+          {available.length > 1 && (
+            <div className="flex items-center gap-1">
+              {available.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPicked(m.id)}
+                  className={`u5-tactile rounded-[var(--u5-r-xs)] px-1.5 py-0.5 ${
+                    activeMeta?.id === m.id
+                      ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
+                      : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)]"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <span className="u5-mono text-[var(--u5-ink-2)]">
           {tr("在线率")} {onlinePct}%
-          {vals.length > 0 ? ` · ${Math.round(minT)}–${Math.round(maxT)}°C` : ""}
+          {vals.length > 0 && activeMeta ? ` · ${fmtV(minV)}–${fmtV(maxV)}${activeMeta.unit}` : ""}
         </span>
       </div>
       {pts ? (
@@ -123,6 +156,121 @@ function MachineStorageSection({
   );
 }
 
+function MachineActionControls({
+  node,
+  showWol,
+  isBrowserNode,
+  ops,
+  thermal,
+  busyAction,
+  copiedId,
+  errMsg,
+  actionResult,
+  onCopyCrossDesk,
+  onExec,
+  onCloseResult,
+}: {
+  node: FleetNode;
+  showWol: boolean;
+  isBrowserNode: boolean;
+  ops?: SpokeOpsHost;
+  thermal?: SpokeThermalHost;
+  busyAction: string | null;
+  copiedId: boolean;
+  errMsg: string;
+  actionResult: { title: string; data: unknown } | null;
+  onCopyCrossDesk: () => void;
+  onExec: (action: string, args: Record<string, unknown>) => void;
+  onCloseResult: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2.5 lg:col-span-6 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-6">
+      <span className="text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">{tr("运维与温控操作")}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {showWol && (
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => onExec("machine.wake", { mac: node.mac, nodeId: node.id })}
+            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+          >
+            {tr("WoL 远程唤醒")}
+          </button>
+        )}
+        {node.crossdeskId && (
+          <button
+            type="button"
+            onClick={onCopyCrossDesk}
+            className="u5-tactile u5-badge min-w-[126px] justify-center bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+          >
+            {copiedId ? tr("已复制 CrossDesk ID") : tr("复制 CrossDesk ID")}
+          </button>
+        )}
+        {isBrowserNode && (
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => onExec("ops.ego_check", { node: node.id.toLowerCase() })}
+            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+          >
+            {tr("Ego-lite 测活")}
+          </button>
+        )}
+        {ops && (
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={() => onExec("ops.tri_layer_status", { only: ops.host })}
+            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+          >
+            {tr("实时三层体检")}
+          </button>
+        )}
+        {thermal && (
+          <>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => onExec("thermal.diagnose", { host: thermal.host })}
+              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+            >
+              {tr("实时温控诊断")}
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => onExec("thermal.set_policy", { host: thermal.host, thermal: "server_balanced", ttl: 120 })}
+              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+            >
+              {tr("温控: 均衡")}
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => onExec("thermal.set_policy", { host: thermal.host, thermal: "heavy_compute", ttl: 120 })}
+              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+            >
+              {tr("温控: 重算")}
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => onExec("thermal.set_policy", { host: thermal.host, thermal: "meeting_quiet", ttl: 120 })}
+              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+            >
+              {tr("温控: 静音")}
+            </button>
+          </>
+        )}
+      </div>
+      {errMsg && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{errMsg}</div>}
+      {actionResult && (
+        <StructuredResultView title={actionResult.title} data={actionResult.data} onClose={onCloseResult} />
+      )}
+    </div>
+  );
+}
+
 export function MachineStatusPage({
   node,
   hostDetail,
@@ -147,13 +295,13 @@ export function MachineStatusPage({
   const [history, setHistory] = useState<FleetHistorySample[]>([]);
   const [liveHostDetail, setLiveHostDetail] = useState<SpokeHostDetail | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [output, setOutput] = useState("");
+  const [actionResult, setActionResult] = useState<{ title: string; data: unknown } | null>(null);
   const [errMsg, setErrMsg] = useState("");
   const [copiedId, setCopiedId] = useState(false);
 
   useEffect(() => {
     setLiveHostDetail(null);
-    setOutput("");
+    setActionResult(null);
     setErrMsg("");
     const ctrl = new AbortController();
     fetchFleetHistory(node.id, ctrl.signal)
@@ -180,28 +328,38 @@ export function MachineStatusPage({
       : diskUsed != null && diskTotal != null && diskTotal > 0
         ? Math.min(100, Math.round((diskUsed / diskTotal) * 100))
         : null;
-  const cpuTemp = node.tempC ?? thermal?.cpuMaxC;
+  const lowId = node.id.toLowerCase();
+  const isMac = lowId === "m5" || lowId === "m4a";
+  const cpuTemp = isMac ? (thermal?.cpuAvgC ?? node.tempC ?? thermal?.cpuMaxC) : (node.tempC ?? thermal?.cpuMaxC);
   const uptimeSec = node.uptimeSec ?? effectiveHost?.uptimeSec;
   const batteryPct = effectiveHost?.batteryPct ?? thermal?.batteryPct;
-  const isBrowserNode = ["m5", "m4a", "n305", "nucbox"].includes(node.id.toLowerCase());
+  const isBrowserNode = ["m5", "m4a", "n305", "nucbox"].includes(lowId);
   const showWol = Boolean(node.mac && !localMode);
   const hasActions = Boolean(showWol || node.crossdeskId || isBrowserNode || ops || thermal);
   const hasSystemMetrics = load1 != null || memPct !== null || diskPct !== null || typeof cpuTemp === "number";
+  const fanText =
+    typeof thermal?.fanRpm === "number"
+      ? typeof thermal?.fan2Rpm === "number"
+        ? `${thermal.fanRpm}/${thermal.fan2Rpm} RPM`
+        : `${thermal.fanRpm} RPM`
+      : "";
   const thermalParts = [
-    typeof thermal?.gpuMaxC === "number" ? `GPU ${Math.round(thermal.gpuMaxC)}°C` : "",
-    typeof thermal?.fanRpm === "number" ? `${thermal.fanRpm} RPM` : "",
+    isMac && typeof thermal?.cpuMaxC === "number" ? `${tr("峰值")} ${Math.round(thermal.cpuMaxC)}°C` : "",
+    typeof thermal?.batteryMaxC === "number" ? `${tr("机身")} ${Math.round(thermal.batteryMaxC)}°C` : "",
+    typeof thermal?.gpuMaxC === "number" && !isMac ? `GPU ${Math.round(thermal.gpuMaxC)}°C` : "",
+    fanText,
   ].filter(Boolean);
 
   const execAction = async (action: string, args: Record<string, unknown>) => {
     setBusyAction(action);
     setErrMsg("");
-    setOutput("");
+    setActionResult(null);
     try {
       const rec = await runControlPlaneAction(action, args);
       if (action === "machine.services" && rec.result && typeof rec.result === "object") {
         setLiveHostDetail(rec.result as SpokeHostDetail);
       } else {
-        setOutput(JSON.stringify(rec.result ?? { ok: true, id: rec.id }, null, 2));
+        setActionResult({ title: `${action} · ${node.id}`, data: rec.result ?? { ok: true, id: rec.id } });
       }
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : tr("操作失败"));
@@ -370,95 +528,23 @@ export function MachineStatusPage({
         {/* Trend + Safe Control Actions */}
         <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className={hasActions ? "lg:col-span-6" : "lg:col-span-12"}>
-            <TempTrendStrip samples={history} />
+            <MultiMetricTrendStrip samples={history} />
           </div>
           {hasActions && (
-            <div className="flex flex-col gap-2.5 lg:col-span-6 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-6">
-              <span className="text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">{tr("运维与温控操作")}</span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {showWol && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void execAction("machine.wake", { mac: node.mac, nodeId: node.id })}
-                    className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                  >
-                    {tr("WoL 远程唤醒")}
-                  </button>
-                )}
-                {node.crossdeskId && (
-                  <button
-                    type="button"
-                    onClick={copyCrossDesk}
-                    className="u5-tactile u5-badge min-w-[126px] justify-center bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
-                  >
-                    {copiedId ? tr("已复制 CrossDesk ID") : tr("复制 CrossDesk ID")}
-                  </button>
-                )}
-                {isBrowserNode && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void execAction("ops.ego_check", { node: node.id.toLowerCase() })}
-                    className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                  >
-                    {tr("Ego-lite 测活")}
-                  </button>
-                )}
-                {ops && (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void execAction("ops.tri_layer_status", { only: ops.host })}
-                    className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                  >
-                    {tr("实时三层体检")}
-                  </button>
-                )}
-                {thermal && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => void execAction("thermal.diagnose", { host: thermal.host })}
-                      className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                    >
-                      {tr("实时温控诊断")}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => void execAction("thermal.set_policy", { host: thermal.host, thermal: "server_balanced", ttl: 120 })}
-                      className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                    >
-                      {tr("温控: 均衡")}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => void execAction("thermal.set_policy", { host: thermal.host, thermal: "heavy_compute", ttl: 120 })}
-                      className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                    >
-                      {tr("温控: 重算")}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => void execAction("thermal.set_policy", { host: thermal.host, thermal: "meeting_quiet", ttl: 120 })}
-                      className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                    >
-                      {tr("温控: 静音")}
-                    </button>
-                  </>
-                )}
-              </div>
-              {errMsg && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{errMsg}</div>}
-              {output && (
-                <pre className="max-h-[180px] overflow-auto rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
-                  {output}
-                </pre>
-              )}
-            </div>
+            <MachineActionControls
+              node={node}
+              showWol={showWol}
+              isBrowserNode={isBrowserNode}
+              ops={ops}
+              thermal={thermal}
+              busyAction={busyAction}
+              copiedId={copiedId}
+              errMsg={errMsg}
+              actionResult={actionResult}
+              onCopyCrossDesk={copyCrossDesk}
+              onExec={(act, args) => void execAction(act, args)}
+              onCloseResult={() => setActionResult(null)}
+            />
           )}
         </section>
 
