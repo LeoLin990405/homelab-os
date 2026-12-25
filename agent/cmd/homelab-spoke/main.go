@@ -113,14 +113,24 @@ func loadConfig(hubFlag, idFlag string, priority, intervalSec int) (spokeConfig,
 		Priority:  priority,
 		Interval:  time.Duration(intervalSec) * time.Second,
 		Profiles:  profiles,
-		Caps:      detectCapabilities(),
+		Caps:      detectCapabilities(profiles),
 		NASProbes: parseNASProbeDefs(rawProbes),
 	}, nil
 }
 
-func detectCapabilities() []string {
+func hasFnosSession(bin string, profiles []string) bool {
+	if bin == "" || len(profiles) == 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	_, err := runCmd(ctx, bin, "--allow-insecure-http", "--profile", profiles[0], "system", "info")
+	return err == nil
+}
+
+func detectCapabilities(profiles []string) []string {
 	var caps []string
-	if findFnosCLI() != "" {
+	if bin := findFnosCLI(); bin != "" && hasFnosSession(bin, profiles) {
 		caps = append(caps, "fnos")
 	}
 	if findKubectl() != "" {
