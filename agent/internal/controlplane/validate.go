@@ -349,6 +349,9 @@ func thermalOpsSpecs() []ActionSpec {
 			Description: "Inspect live running services, listening TCP ports, and top processes on an authorized machine", TimeoutSec: 20,
 			validate: func(args map[string]any) error {
 				h := strings.ToLower(strArg(args, "host"))
+				if h == "" {
+					return errors.New("host is required")
+				}
 				if err := checkHostAllowed(h); err != nil {
 					return err
 				}

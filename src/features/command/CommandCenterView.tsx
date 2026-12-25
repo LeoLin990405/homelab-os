@@ -308,7 +308,7 @@ export function CommandCenterView({
               {onlineSpokes.length > 0 ? onlineSpokes.map((s) => s.id).join(" + ") : tr("离线")}
             </span>
             <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 35` : tr("等待双向 Spoke 接入")}
+              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 36` : tr("等待双向 Spoke 接入")}
             </span>
           </button>
         </section>

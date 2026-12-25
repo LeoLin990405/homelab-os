@@ -35,10 +35,22 @@ func (a *Agent) recordFleetHistoryAndNotify(nodes []FleetNodeTelemetry) {
 	if a.cache.fleetAlertState == nil {
 		a.cache.fleetAlertState = make(map[string]bool, len(nodes))
 	}
+	spokeThermal := make(map[string]*float64)
+	if a.cache.spoke != nil {
+		for _, th := range a.cache.spoke.Thermal {
+			if th.CPUMaxC != nil {
+				v := *th.CPUMaxC
+				spokeThermal[strings.ToLower(th.Host)] = &v
+			}
+		}
+	}
 	for _, fn := range nodes {
 		hot := fn.MaxTempC
 		if hot == nil {
 			hot = fn.TempC
+		}
+		if hot == nil {
+			hot = spokeThermal[strings.ToLower(fn.ID)]
 		}
 		series := a.cache.fleetHistory[fn.ID]
 		needSample := len(series) == 0 ||

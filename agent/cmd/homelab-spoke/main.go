@@ -301,6 +301,26 @@ func recoverTask(name string) {
 	}
 }
 
+func acquireSpokeLock(spokeID string) (*os.File, error) {
+	dir := os.TempDir()
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		cdir := filepath.Join(home, "Library", "Caches")
+		if st, err := os.Stat(cdir); err == nil && st.IsDir() {
+			dir = cdir
+		}
+	}
+	lockPath := filepath.Join(dir, "homelab-spoke-"+strings.ToLower(spokeID)+".lock")
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("another homelab-spoke instance already holds %s", lockPath)
+	}
+	return f, nil
+}
+
 func main() {
 	hubFlag := flag.String("hub", "", "Hub base URL (defaults to HOMELAB_MCP_URL from ~/.config/homelab-os/mcp.env)")
 	idFlag := flag.String("spoke-id", "", "Spoke ID (defaults to local hostname)")
@@ -312,6 +332,13 @@ func main() {
 	cfg, err := loadConfig(*hubFlag, *idFlag, *priorityFlag, *intervalSec)
 	if err != nil {
 		log.Fatalf("[spoke] config error: %v", err)
+	}
+	if !*once {
+		lockFile, err := acquireSpokeLock(cfg.SpokeID)
+		if err != nil {
+			log.Fatalf("[spoke] %v", err)
+		}
+		defer lockFile.Close()
 	}
 	log.Printf("[spoke] starting id=%s priority=%d hub=%s caps=%v", cfg.SpokeID, cfg.Priority, cfg.HubURL, cfg.Caps)
 

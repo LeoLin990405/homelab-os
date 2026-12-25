@@ -449,11 +449,14 @@ func (a *Agent) refreshAsyncMetrics() {
 
 	if needFleetCheck {
 		fleetCfg := append([]config.FleetNodeConfig(nil), a.siteConfig().FleetNodes...)
+		a.cache.mu.RLock()
+		prevFleet := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)
+		a.cache.mu.RUnlock()
 		wg.Add(1)
 		go func() {
 			defer recoverTask("async.fleet")
 			defer wg.Done()
-			fleet = probeFleetNodes(a.life.ctx, fleetCfg)
+			fleet = probeFleetNodesWithPrev(a.life.ctx, fleetCfg, prevFleet)
 			fleetOK = true
 		}()
 	}

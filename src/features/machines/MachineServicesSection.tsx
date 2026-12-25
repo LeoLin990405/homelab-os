@@ -150,6 +150,10 @@ export function MachineServicesSection({
 
   const ports = hostDetail?.ports ?? [];
   const topProcs = hostDetail?.topProcs ?? [];
+  const lowId = node.id.toLowerCase();
+  const canDeepProbe =
+    !(node.tags ?? []).includes("ap") &&
+    !["ha500-lancedb", "gatus", "gen8-ilo", "ap-upstairs", "ap-downstairs"].includes(lowId);
 
   return (
     <div className="flex flex-col gap-6 border-t border-[var(--u5-hairline)] pt-5">
@@ -193,21 +197,25 @@ export function MachineServicesSection({
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              disabled={probing}
-              onClick={onDeepProbe}
-              className="u5-btn u5-btn-secondary h-[28px] min-w-[110px] px-2.5 text-[length:var(--u5-fs-xs)]"
-            >
-              {probing ? tr("拉取中…") : tr("深度拉取服务与端口")}
-            </button>
+            {canDeepProbe && (
+              <button
+                type="button"
+                disabled={probing}
+                onClick={onDeepProbe}
+                className="u5-btn u5-btn-secondary h-[28px] min-w-[110px] px-2.5 text-[length:var(--u5-fs-xs)]"
+              >
+                {probing ? tr("拉取中…") : tr("深度拉取服务与端口")}
+              </button>
+            )}
           </div>
         </div>
 
         {visibleServices.length === 0 ? (
           <div className="border-y border-[var(--u5-hairline)] py-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             {allServices.length === 0
-              ? tr("该节点暂未自动上报服务明细，点击右上角「深度拉取服务与端口」即可按需实时抓取。")
+              ? canDeepProbe
+                ? tr("该节点暂未自动上报服务明细，点击右上角「深度拉取服务与端口」即可按需实时抓取。")
+                : tr("该节点为网络/Web 端点监控目标，当前通过 HTTP/TCP 探活监测连通性与延迟。")
               : tr("当前筛选条件下无匹配服务")}
           </div>
         ) : (

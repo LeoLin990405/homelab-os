@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"homelab-agent/internal/model"
 )
@@ -433,6 +435,135 @@ func collectDarwinTopProcs(ctx context.Context) []model.SpokeHostProc {
 	return procs
 }
 
+func encodePowerShellUTF16LE(script string) string {
+	u16 := utf16.Encode([]rune(script))
+	b := make([]byte, len(u16)*2)
+	for i, v := range u16 {
+		b[i*2] = byte(v)
+		b[i*2+1] = byte(v >> 8)
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func probeWindowsHostServices(ctx context.Context, host, sshTarget string) (*model.SpokeHostDetail, error) {
+	ps := `
+$totMem = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory
+if (-not $totMem -or $totMem -le 0) { $totMem = 16GB }
+$svcs = Get-Service -ErrorAction SilentlyContinue | Where-Object {
+  $_.Name -match 'CrossDesk|Tailscale|sshd|Docker|Wsl|node_exporter|windows_exporter|LanmanServer|W32Time|Winmgmt|Spooler|TermService'
+} | ForEach-Object {
+  @{ name = $_.Name; state = if ($_.Status -eq 'Running') { 'running' } else { 'stopped' }; kind = 'windows' }
+}
+$ports = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object {
+  $_.LocalPort -lt 49000 -or $_.LocalPort -eq 52888
+} | Sort-Object LocalPort -Unique | Select-Object -First 24 | ForEach-Object {
+  $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+  @{ port = [int]$_.LocalPort; process = if ($p) { $p.ProcessName } else { 'tcp' }; addr = $_.LocalAddress; pid = [int]$_.OwningProcess }
+}
+$procs = Get-Process -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 | ForEach-Object {
+  @{ pid = [int]$_.Id; name = $_.ProcessName; cpuPct = 0.0; memPct = [math]::Round(($_.WorkingSet64 / $totMem) * 100, 1) }
+}
+$out = @{ hostname = $env:COMPUTERNAME; os = 'Windows'; arch = $env:PROCESSOR_ARCHITECTURE; services = @($svcs); ports = @($ports); topProcs = @($procs) }
+$out | ConvertTo-Json -Depth 4 -Compress
+`
+	enc := encodePowerShellUTF16LE(ps)
+	tctx, cancel := context.WithTimeout(ctx, 14*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, "ssh", "-o", "ConnectTimeout=4", "-o", "BatchMode=yes", sshTarget, "powershell -NoProfile -EncodedCommand "+enc)
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, errors.New("windows service probe failed for " + host)
+	}
+	s := strings.TrimSpace(string(raw))
+	if idx := strings.IndexByte(s, '{'); idx > 0 {
+		s = s[idx:]
+	}
+	var detail model.SpokeHostDetail
+	if err := json.Unmarshal([]byte(s), &detail); err != nil {
+		return nil, err
+	}
+	detail.HostID = host
+	detail.UpdatedAt = time.Now().UnixMilli()
+	return &detail, nil
+}
+
+func probeOpenWrtRouterServices(ctx context.Context, host, sshTarget string) (*model.SpokeHostDetail, error) {
+	shScript := `
+echo "HOST=$(uname -n)"
+echo "OS=$(uname -sr)"
+echo "ARCH=$(uname -m)"
+for p in sing-box homelab-agent tailscaled dnsmasq dropbear uhttpd nginx node_exporter dockerd containerd openclash mihomo; do
+  pid=$(pidof "$p" 2>/dev/null | awk '{print $1}')
+  if [ -n "$pid" ]; then
+    echo "SVC|$p|$pid"
+  fi
+done
+netstat -tlnp 2>/dev/null | awk 'NR>2 {print "PORT|"$4"|"$7}' | head -30
+`
+	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, "ssh", "-o", "ConnectTimeout=4", "-o", "BatchMode=yes", sshTarget, "sh -s")
+	cmd.Stdin = strings.NewReader(shScript)
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, errors.New("router service probe failed for " + host)
+	}
+	d := &model.SpokeHostDetail{HostID: host, UpdatedAt: time.Now().UnixMilli()}
+	seenPort := make(map[string]bool)
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "HOST="):
+			d.Hostname = strings.TrimPrefix(line, "HOST=")
+		case strings.HasPrefix(line, "OS="):
+			d.OS = strings.TrimPrefix(line, "OS=")
+		case strings.HasPrefix(line, "ARCH="):
+			d.Arch = strings.TrimPrefix(line, "ARCH=")
+		case strings.HasPrefix(line, "SVC|"):
+			parts := strings.Split(line, "|")
+			if len(parts) >= 3 {
+				pid, _ := strconv.Atoi(parts[2])
+				d.Services = append(d.Services, model.SpokeHostService{
+					Name: parts[1], State: "running", Kind: "openwrt", PID: pid,
+				})
+			}
+		case strings.HasPrefix(line, "PORT|"):
+			parts := strings.Split(line, "|")
+			if len(parts) >= 3 {
+				addrPort := parts[1]
+				colon := strings.LastIndexByte(addrPort, ':')
+				if colon < 0 {
+					continue
+				}
+				portNum, err := strconv.Atoi(addrPort[colon+1:])
+				if err != nil || portNum <= 0 {
+					continue
+				}
+				proc := parts[2]
+				if slash := strings.IndexByte(proc, '/'); slash >= 0 {
+					proc = proc[slash+1:]
+				}
+				if proc == "" || proc == "-" {
+					proc = "tcp"
+				}
+				k := strconv.Itoa(portNum) + ":" + proc
+				if seenPort[k] {
+					continue
+				}
+				seenPort[k] = true
+				d.Ports = append(d.Ports, model.SpokeHostPort{
+					Port: portNum, Process: proc, Addr: addrPort[:colon],
+				})
+			}
+		}
+	}
+	sort.Slice(d.Ports, func(i, j int) bool { return d.Ports[i].Port < d.Ports[j].Port })
+	if len(d.Ports) > 24 {
+		d.Ports = d.Ports[:24]
+	}
+	return d, nil
+}
+
 func (c spokeConfig) execMachineServices(ctx context.Context, args map[string]any) (any, error) {
 	host := strings.ToLower(strings.TrimSpace(strField(args, "host")))
 	targetAddr := strings.TrimSpace(strField(args, "addr"))
@@ -449,59 +580,96 @@ func (c spokeConfig) execMachineServices(ctx context.Context, args map[string]an
 		}
 		return d, nil
 	}
-	// Resolve SSH target from host ID or passed address
+
+	// Both m5 and m4a maintain matching Tailscale SSH aliases in ~/.ssh/config;
+	// VPS nodes without local aliases connect directly via Tailscale root@<addr>.
 	sshTarget := host
-	if targetAddr != "" && !strings.HasPrefix(targetAddr, "-") {
-		if strings.HasPrefix(host, "vps-") || strings.HasPrefix(host, "leo-") || host == "r4s" || host == "datang" || host == "n100" {
+	switch host {
+	case "n305", "nucbox":
+		return probeWindowsHostServices(ctx, host, sshTarget)
+	case "r4s":
+		return probeOpenWrtRouterServices(ctx, host, "r4s-direct")
+	case "datang":
+		return probeOpenWrtRouterServices(ctx, host, "datang-direct")
+	case "n100":
+		return probeOpenWrtRouterServices(ctx, host, "n100")
+	case "gen8":
+		sshTarget = "farm-gen8-readonly"
+	case "vps-bwg", "vps-gcp", "vps-hostodo", "vps-racknerd", "vps-kimi":
+		sshTarget = host
+	default:
+		if strings.HasPrefix(host, "vps-") && targetAddr != "" && !strings.HasPrefix(targetAddr, "-") {
 			sshTarget = "root@" + targetAddr
 		}
 	}
-	if host == "gen8" {
-		sshTarget = "farm-gen8-readonly"
-	} else if host == "r4s" {
-		sshTarget = "r4s-direct"
-	} else if host == "datang" {
-		sshTarget = "datang-direct"
-	}
 
 	probeScript := `python3 - <<'PY'
-import json, os, platform, shutil, socket, subprocess, time
+import json, os, platform, shutil, socket, subprocess
 out = {"hostname": socket.gethostname(), "os": platform.platform(), "arch": platform.machine(), "services": [], "ports": [], "topProcs": []}
-if shutil.which("systemctl"):
-    r = subprocess.run(["systemctl", "list-units", "--type=service", "--all", "--no-pager", "--no-legend"], capture_output=True, text=True, timeout=5)
-    kws = ("k3s","docker","containerd","tailscale","sing-box","xray","mihomo","nginx","caddy","ssh","ha500","fleet","memfw","qmd","lancedb","postgres","redis","minio","node_exporter","prometheus","crossdesk","gitea","cloudflared","frp","hysteria","v2ray","smb","ollama","qdrant","xray","vless","trojan")
-    for line in r.stdout.splitlines():
-        p = line.split(None, 4)
-        if len(p) < 4: continue
-        unit, load, active, sub = p[0].lstrip("● "), p[1], p[2], p[3]
-        low = unit.lower()
-        if active == "failed" or (active == "active" and any(k in low for k in kws)):
-            out["services"].append({"name": unit.removesuffix(".service"), "state": "error" if active=="failed" else "running", "kind": "systemd"})
-if shutil.which("ss"):
-    r = subprocess.run(["ss", "-tlnp"], capture_output=True, text=True, timeout=4)
+if platform.system() == "Darwin":
+    r = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=5)
+    kws = ("homelab","crossdesk","ego.lite","memfw","ollama","codex","conductor","orca","tailscale","qmd","gitea","redis","postgres")
+    for line in r.stdout.splitlines()[1:]:
+        p = line.split()
+        if len(p) < 3: continue
+        lbl = p[2]
+        low = lbl.lower()
+        if low.startswith("com.apple.") or not any(k in low for k in kws): continue
+        pid = int(p[0]) if p[0].isdigit() else 0
+        out["services"].append({"name": lbl, "state": "running" if pid > 0 else "scheduled", "kind": "launchd", "pid": pid})
+    r = subprocess.run(["/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN"], capture_output=True, text=True, timeout=5)
     seen = set()
     for line in r.stdout.splitlines()[1:]:
         p = line.split()
-        if len(p) < 4: continue
-        local = p[3]
-        if ":" not in local: continue
-        addr, port_s = local.rsplit(":", 1)
-        try: port = int(port_s)
+        if len(p) < 9: continue
+        tok = next((x for x in reversed(p) if ":" in x), "")
+        if ":" not in tok: continue
+        addr, ps = tok.rsplit(":", 1)
+        try: port = int(ps)
         except: continue
-        proc = ""
-        if len(p) >= 6 and 'users:(("' in p[5]:
-            proc = p[5].split('users:(("', 1)[1].split('"', 1)[0]
-        key = f"{port}:{proc}"
-        if key in seen or port <= 0: continue
-        seen.add(key)
-        out["ports"].append({"port": port, "process": proc or "tcp", "addr": addr})
-    out["ports"] = sorted(out["ports"], key=lambda x: x["port"])[:24]
-r = subprocess.run(["ps", "-eo", "pid=,pcpu=,pmem=,comm=", "--sort=-pcpu"], capture_output=True, text=True, timeout=4)
-for line in r.stdout.splitlines()[:8]:
-    p = line.split(None, 3)
-    if len(p) == 4:
-        try: out["topProcs"].append({"pid": int(p[0]), "cpuPct": float(p[1]), "memPct": float(p[2]), "name": p[3]})
-        except: pass
+        if port >= 49000 and port != 52888: continue
+        k = f"{port}:{p[0]}"
+        if k in seen: continue
+        seen.add(k)
+        out["ports"].append({"port": port, "process": p[0], "addr": addr})
+    r = subprocess.run(["ps", "-Ao", "pid=,pcpu=,pmem=,comm=", "-r"], capture_output=True, text=True, timeout=4)
+    for line in r.stdout.splitlines()[:8]:
+        p = line.split(None, 3)
+        if len(p) == 4:
+            try: out["topProcs"].append({"pid": int(p[0]), "cpuPct": float(p[1]), "memPct": float(p[2]), "name": p[3].rsplit("/", 1)[-1]})
+            except: pass
+else:
+    if shutil.which("systemctl"):
+        r = subprocess.run(["systemctl", "list-units", "--type=service", "--all", "--no-pager", "--no-legend"], capture_output=True, text=True, timeout=5)
+        kws = ("k3s","docker","containerd","tailscale","sing-box","xray","mihomo","nginx","caddy","ssh","ha500","fleet","memfw","qmd","lancedb","postgres","redis","minio","node_exporter","prometheus","crossdesk","gitea","cloudflared","frp","hysteria","v2ray","smb","ollama","qdrant","vless","trojan")
+        for line in r.stdout.splitlines():
+            p = line.split(None, 4)
+            if len(p) < 4: continue
+            unit, active = p[0].lstrip("● "), p[2]
+            low = unit.lower()
+            if active == "failed" or (active == "active" and any(k in low for k in kws)):
+                out["services"].append({"name": unit.removesuffix(".service"), "state": "error" if active=="failed" else "running", "kind": "systemd"})
+    if shutil.which("ss"):
+        r = subprocess.run(["ss", "-tlnp"], capture_output=True, text=True, timeout=4)
+        seen = set()
+        for line in r.stdout.splitlines()[1:]:
+            p = line.split()
+            if len(p) < 4 or ":" not in p[3]: continue
+            addr, port_s = p[3].rsplit(":", 1)
+            try: port = int(port_s)
+            except: continue
+            proc = p[5].split('users:(("', 1)[1].split('"', 1)[0] if len(p) >= 6 and 'users:(("' in p[5] else "tcp"
+            key = f"{port}:{proc}"
+            if key in seen or port <= 0: continue
+            seen.add(key)
+            out["ports"].append({"port": port, "process": proc, "addr": addr})
+        out["ports"] = sorted(out["ports"], key=lambda x: x["port"])[:24]
+    r = subprocess.run(["ps", "-eo", "pid=,pcpu=,pmem=,comm=", "--sort=-pcpu"], capture_output=True, text=True, timeout=4)
+    for line in r.stdout.splitlines()[:8]:
+        p = line.split(None, 3)
+        if len(p) == 4:
+            try: out["topProcs"].append({"pid": int(p[0]), "cpuPct": float(p[1]), "memPct": float(p[2]), "name": p[3]})
+            except: pass
 out["services"] = out["services"][:32]
 print(json.dumps(out))
 PY`

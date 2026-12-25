@@ -21,13 +21,14 @@ import (
 )
 
 const (
-	fleetProbeTimeout    = 5 * time.Second
-	fleetOnDemandTimeout = 1500 * time.Millisecond
-	fleetProbeInterval   = 30 * time.Second
-	fleetMaxConcurrency  = 10
-	fleetDefaultTCPPort  = 22
-	fleetHTTPClientLimit = 64
-	fleetMetricsMaxBytes = 512 << 10
+	fleetProbeTimeout            = 5 * time.Second
+	fleetOnDemandTimeout         = 1500 * time.Millisecond
+	fleetOnDemandOfflineInterval = 5 * time.Minute
+	fleetProbeInterval           = 30 * time.Second
+	fleetMaxConcurrency          = 10
+	fleetDefaultTCPPort          = 22
+	fleetHTTPClientLimit         = 64
+	fleetMetricsMaxBytes         = 512 << 10
 )
 
 func sanitizeHTTPURL(raw string) string {
@@ -449,16 +450,31 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 }
 
 func probeFleetNodes(ctx context.Context, nodes []config.FleetNodeConfig) []FleetNodeTelemetry {
+	return probeFleetNodesWithPrev(ctx, nodes, nil)
+}
+
+func probeFleetNodesWithPrev(ctx context.Context, nodes []config.FleetNodeConfig, prev []FleetNodeTelemetry) []FleetNodeTelemetry {
 	if len(nodes) == 0 {
 		return nil
 	}
 	if len(nodes) > fleetHTTPClientLimit {
 		nodes = nodes[:fleetHTTPClientLimit]
 	}
+	prevByID := make(map[string]FleetNodeTelemetry, len(prev))
+	for _, p := range prev {
+		prevByID[p.ID] = p
+	}
+	nowMs := time.Now().UnixMilli()
 	out := make([]FleetNodeTelemetry, len(nodes))
 	sem := make(chan struct{}, fleetMaxConcurrency)
 	var wg sync.WaitGroup
 	for i, n := range nodes {
+		if strings.EqualFold(strings.TrimSpace(n.PowerMode), "on-demand") {
+			if p, ok := prevByID[strings.TrimSpace(n.ID)]; ok && !p.Online && p.CheckedAt > 0 && nowMs-p.CheckedAt < fleetOnDemandOfflineInterval.Milliseconds() {
+				out[i] = p
+				continue
+			}
+		}
 		wg.Add(1)
 		go func(idx int, cfg config.FleetNodeConfig) {
 			defer recoverTask("fleet.probe")
