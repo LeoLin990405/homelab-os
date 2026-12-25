@@ -2757,6 +2757,7 @@ export const EN: Record<string, string> = {
   "筛选服务名 / 类型": "Filter service / kind",
   "深度拉取服务与端口": "Deep probe services & ports",
   "该节点暂未自动上报服务明细，点击右上角「深度拉取服务与端口」即可按需实时抓取。": "No automatic service telemetry yet. Click Deep probe services & ports to fetch live services on demand.",
+  "该节点为网络/Web 端点监控目标，当前通过 HTTP/TCP 探活监测连通性与延迟。": "Network/Web endpoint monitor target; tracked via HTTP/TCP reachability and latency probes.",
   "当前筛选条件下无匹配服务": "No matching services for current filter",
   "定时": "Scheduled",
   "监听 TCP 端口": "Listening TCP ports",
