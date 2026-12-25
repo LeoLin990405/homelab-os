@@ -1,8 +1,13 @@
 # Site Configuration (`site.json`)
 
-`homelab-agent` separates deployment-specific topology (IPs, domains, AP hardware, storage mounts, room labels, probe targets) from source code. At startup, the agent reads `<DataDir>/site.json`.
+`homelab-agent` separates deployment-specific topology (IPs, domains, AP hardware, fleet inventory, storage mounts, room labels, probe targets, proxy autopilot) from source code. At startup, the Hub reads `<DataDir>/site.json` (`agent/internal/config/site.go`).
 
 A synthetic template is provided in [site.example.json](site.example.json). Real site files MUST stay outside git and remain readable only by root (`chmod 600`).
+
+> **What lives in `site.json` vs Spoke `mcp.env`**:
+> - `site.json` declares the gateway's static topology, `fleetNodes`, `hostServices`, `apNodes`, `storageMounts`, `driveRoots`, `probeTargets`, and `autopilot` rules.
+> - Live **Spoke** telemetry (`spokes`, `nas`, `k3s`, `thermal`, `ops`, `knowledge`) is pushed dynamically by `homelab-spoke` to `POST /api/v1/spokes/ingest` (configured via `~/.config/homelab-os/mcp.env`: `HOMELAB_HUB_URL`/`HOMELAB_MCP_URL`, `HOMELAB_API_TOKEN`, optional `HOMELAB_FNOS_PROFILES` and `HOMELAB_NAS_PROBES`).
+> - **Egress Audit** (`GET /api/v2/egress/audit`) runs dynamically on the Hub across 3 lanes (`direct`, `proxy`, and optional residential `:7899` listener on the gateway's LAN IP) and reads `/etc/sing-box/config.json` + `/etc/crontabs/root` for guardrail status.
 
 ---
 
@@ -14,36 +19,60 @@ A synthetic template is provided in [site.example.json](site.example.json). Real
 | --- | --- | --- |
 | `hostName` | `string` | Display hardware/host name shown in telemetry (fallback: OS hostname / `"HomeLab Gateway"`). |
 | `routerLabel` | `string` | Label for router-owned IPs in client/traffic views (default: `"主路由本机"`). |
-| `gatewayIp` | `string` | Primary LAN gateway IPv4 address (e.g. `192.0.2.1`). Also added to `allowedHosts` and used for rescue listener binding. |
+| `gatewayIp` | `string` | Primary LAN gateway IPv4 address (e.g. `192.0.2.1`). Added to `allowedHosts` and used for rescue listener binding. |
 | `lanSubnet` | `string` | LAN CIDR block (e.g. `192.0.2.0/24`). Controls LAN trust scope, static DHCP validation, port-forward target validation, and WoL directed broadcast. |
 | `modemIp` | `string` | Optional upstream optical modem management IP. |
 | `rescuePort` | `int` | TLS port for the LAN-only rescue endpoint (default: `4443`, valid range `1..65535`). |
+| `kernelDirectTracking` | `bool` | Enables kernel-level direct traffic tracking when supported by the gateway nftables setup. |
 
 ### 2. Host & Domain Policies
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `allowedHosts` | `string[]` | Hostnames/IPs permitted in HTTP `Host` / `Origin` checks (anti-DNS-rebinding). Loopback (`127.0.0.1`, `localhost`, `::1`) is always allowed. |
+| `allowedHosts` | `string[]` | Hostnames/IPs permitted in HTTP `Host` / `Origin` checks (anti-DNS-rebinding). Include your Tailscale HTTPS hostname (e.g. `hub.example.ts.net`). Loopback (`127.0.0.1`, `localhost`, `::1`) is always allowed. |
 | `speedHosts` | `string[]` | Dedicated speedtest virtual hosts (automatically included in `allowedHosts`). |
 | `privateDomains` | `string[]` | Internal/private root domains excluded from external DNS/analytics classification. |
 | `protectedDomains` | `string[]` | Domains protected against accidental local DNS rewrites (`homeassistant.local`, `localhost`, `local`, plus `allowedHosts` and `speedHosts` are always included). |
 
-### 3. Wireless Infrastructure (`apNodes`, `infraMacs`, `infraMacMasks`)
+### 3. Fleet Inventory (`fleetNodes`) — HomelabOS v3
 
-- `apNodes[]`: Managed APs and Mesh satellites.
-  - `id`, `name`, `model`, `ip`, `mac`, `isMesh`, `location`
-  - `sshHost`, `sshUser`, `sshKeyPath`: SSH coordinates used for radio telemetry on the primary AP (Xiaomi firmware: `trafficd`, `iwinfo`). Without `sshKeyPath` the AP is not polled.
-  - `radioMacPrefix`: Lowercase substring identifying BSSIDs belonging to this AP.
-  - `uplinkNode`, `uplinkBand`, `uplinkSsid`: Topology edge metadata.
-  - `radios[]`: Maps wireless interface names (`ifname` exact match or `ifnamePrefix` prefix match) to `uplinkNode`, `band` (`5g` / `2.4g` / `iot`), and `ssid`.
+Array of managed Homelab machines probed periodically by the Hub (`GET /api/v2/machines`, `GET /api/v2/insights/live`, `GET /api/v2/fleet/history`, `hl ls`) and enriched with live Spoke telemetry (`FleetNodeConfig` in `agent/internal/config/site.go`):
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Unique machine ID (e.g. `router-primary`, `k3s-01`, `nas-primary`, `mac-mini`, `win-box`, `vps-us`). |
+| `name` | `string` | Human-readable display name. |
+| `role` | `string` | Short role description shown in Machine Matrix cards. |
+| `group` | `string` | Display group label (e.g. `"K3s Cluster"`, `"NAS & Storage"`, `"Cloud VPS"`, `"Workstations"`, `"Routers & Network"`). `hl ls --group` supports short aliases (`k3s`, `vps`, `nas`, `router`, `desktop`) and case-insensitive substrings. |
+| `host` | `string` | Probe target IP or hostname (LAN or private mesh address). |
+| `port` | `int` | Optional TCP probe port (defaults to `22` when `url` is unset). |
+| `url` | `string` | Optional HTTP/HTTPS liveness probe URL (e.g. for web services or iLO/BMC endpoints). |
+| `metricsUrl` | `string` | Optional Prometheus `node_exporter` metrics URL for load, memory, disk volumes, CPU/hotspot temperature, and failed systemd unit counts. |
+| `webUrl` | `string` | Optional management UI link shown on the machine card. |
+| `mac` | `string` | Optional normalized MAC address used by Wake-on-LAN (`hl power <host> wake`, `homelab_wake_device`). |
+| `powerMode` | `string` | `"always-on"` (default) or `"on-demand"`. Offline `"on-demand"` workstations show as `standby` instead of triggering critical offline alerts or penalizing Health Score. |
+| `crossdeskId` | `string` | Optional remote desktop identifier displayed on workstation cards. |
+| `provider` | `string` | Optional hosting provider name for VPS ledger entries (e.g. `"Example Cloud"`). |
+| `renewalDate` | `string` | Optional VPS renewal date (`YYYY-MM-DD`); triggers live insight warnings at <=30 days and critical alerts at <=7 days. |
+| `billingCycle` | `string` | Optional billing cadence label (e.g. `"yearly"`, `"monthly"`). |
+| `volumes` | `string[]` | Mount points to track from `metricsUrl` (e.g. `["/", "/mnt/data"]`); triggers disk alerts at >=85% (warn) and >=92% (critical). |
+| `tags` | `string[]` | Filter/classification tags (e.g. `["k3s", "ubuntu"]`, `["router"]`, `["nas"]`, `["vps", "us"]`, `["macos", "ego"]`, `["windows", "ego"]`). |
+
+### 4. Gateway Host Daemons (`hostServices`)
+
+Array of `{ "id": "<init.d-script>", "name": "<display-name>" }` entries describing OpenWrt `/etc/init.d/<id>` daemons reported by `/api/v1/gateway/services` and `homelab_gateway_services`.
+
+### 5. Wireless Infrastructure (`apNodes`, `infraMacs`, `infraMacMasks`)
+
+- `apNodes[]`: Managed APs and Mesh satellites (`id`, `name`, `model`, `ip`, `mac`, `isMesh`, `location`, `sshHost`, `sshUser`, `sshKeyPath`, `radioMacPrefix`, `uplinkNode`, `uplinkBand`, `uplinkSsid`, `radios[]`). Without `sshKeyPath` the AP is not polled over SSH.
 - `infraMacs[]`: Additional infrastructure device MACs excluded from regular client controls.
 - `infraMacMasks[][2]`: `[mask, expected]` 6-byte MAC bitmask pairs identifying multi-BSSID AP radios.
 
-### 4. Floorplan Room Presence (`roomPresence`)
+### 6. Floorplan Room Presence (`roomPresence`)
 
 Map of keyword/area name to `{ "roomId", "roomName", "order" }`. Longer keys are matched before shorter substrings when mapping Home Assistant entities to floorplan rooms.
 
-### 5. File Browser Roots (`driveRoots`)
+### 7. File Browser Roots (`driveRoots`)
 
 Array of storage volumes exposed to the Drive API (`/api/v1/files/*`) and Samba path validation:
 
@@ -53,65 +82,103 @@ Array of storage volumes exposed to the Drive API (`/api/v1/files/*`) and Samba 
 | `label` | `string` | Primary UI display title. |
 | `subtitle` | `string` | Secondary UI description. |
 | `path` | `string` | Absolute mount path (e.g. `/mnt/nvme-docker`). |
-| `filesystem` | `string` | Filesystem hint (`ext4`, `exfat`, `vfat`, etc.; `exfat`/`vfat` triggers case-insensitive rename conflict checks). |
+| `filesystem` | `string` | Filesystem hint (`ext4`, `exfat`, `vfat`; `exfat`/`vfat` enables case-insensitive rename conflict checks). |
 | `requireMount` | `bool` | When `true`, writes refuse to proceed unless `path` is actively mounted. |
 
-When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed) rather than hardcoding host mount points.
+When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed).
 
-### 6. Storage Mounts & Router Data Directory (`storageMounts`)
+### 8. Storage Mounts & Router Data Directory (`storageMounts`)
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `primaryMount` | `string` | Primary application/Docker volume mount point (e.g. `/mnt/nvme-docker`). Used for mount readiness checks, Samba allowlist (subdirectories only, excluding `apps`/`caddy`/`docker`/`homelab`), and storage telemetry. |
-| `secondaryMount` | `string` | Secondary bulk/HDD volume mount point (e.g. `/mnt/sata-data`). Never stat'd for symlink checks during Samba validation to avoid waking spun-down disks. |
-| `overlayMount` | `string` | Router system overlay mount (e.g. `/overlay`). |
+| `primaryMount`, `secondaryMount`, `overlayMount` | `string` | Primary Docker/app mount, secondary bulk HDD mount (never stat'd for symlink checks to avoid waking spun-down disks), and system overlay mount. |
 | `primaryBlockDev`, `secondaryBlockDev`, `overlayBlockDev` | `string` | Block device paths for I/O and disk health telemetry. |
 | `primaryFs`, `secondaryFs`, `overlayFs` | `string` | Filesystem labels for display. |
 | `primaryLabel`, `secondaryLabel`, `overlayLabel` | `string` | Human-readable volume titles. |
 | `primaryRole`, `secondaryRole`, `overlayRole` | `string` | Short role descriptions. |
 | `routerDataDir` | `string` | Canonical persistent data directory passed via `-data` on the installed router (e.g. `/mnt/nvme-docker/apps/hl-home`). |
 
-### 7. Home Assistant & Probes
+### 9. Home Assistant, Probes, Speed Test & Proxy View
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `haRecorderDb` | `string` | Path to Home Assistant SQLite recorder database (read-only). |
-| `haStorageDir` | `string` | Path to Home Assistant `.storage` directory (read-only). |
-| `probeTargets.localUrl` | `string` | Local gateway URL/host:port probed by guardian. |
-| `probeTargets.externalHost` | `string` | Domain resolved through `localDns` during guardian verification. |
-| `probeTargets.extraTcp` | `string[]` | Extra `host:port` TCP targets probed by guardian. |
-| `probeTargets.localDns` | `string` | Local DNS server address for guardian resolution checks (default `127.0.0.1:53`). |
-| `probeTargets.pingHosts` | `string[]` | Public IP addresses pinged to tell whether the line is up, the first one also gives the WAN latency. Names and LAN addresses are ignored; `1.1.1.1` and `8.8.8.8` are asked when these stay silent (shorthand array form `["198.51.100.53"]` is also accepted). |
-| `probeTargets.proxyGroups` | `string[]` | Mihomo groups whose current exit is shown in the latency panel (default `["GLOBAL"]`). |
-| `speedNodeLabel` | `string` | Display label for WAN speedtest node (default `"外网测速节点"`). |
+- `haRecorderDb`, `haStorageDir`: Optional read-only paths to Home Assistant SQLite DB and `.storage` directory.
+- `probeTargets`: `localUrl`, `externalHost`, `extraTcp[]`, `localDns` (default `127.0.0.1:53`), `pingHosts[]`, `proxyGroups[]`.
+- `speedNodeLabel`, `speedTest` (`serverId`, `preferredRegions[]`, `proxyGroup`), `proxyView` (`expandedGroups[]`, `hiddenGroups[]`, `nodeProviders{}`).
+- `containers`: Map of container name to `{ "role", "webUrl" }`.
+- `escapeInterface`: Physical LAN port (e.g. `eth5`) exempted from device restrictions.
+- `autopilot`: `hosts[]` (`id`, `groupName`, `label`, `tier`: `core`|`bulk`, `protocols[]`) and `lanes[]` (`id`, `groupName`, `priorityHosts[]`, `allowPublic`, `syncWithCore`, `pinnedHost`, `eligibilityKey`).
 
-### 8. Speed Test & Proxy View (`speedTest`, `proxyView`)
+---
 
-All optional. Without them the agent picks a nearby server and the UI lists every group the same way.
+## Sanitized v3 Example Snippet (`fleetNodes` & `hostServices`)
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `speedTest.serverId` | `string` | Preferred Speedtest server ID. Empty means automatic. |
-| `speedTest.preferredRegions` | `string[]` | City or region words, in any language, preferred when the first server fails. |
-| `speedTest.proxyGroup` | `string` | Mihomo selector the proxy speed test runs through. |
-| `proxyView.expandedGroups` | `string[]` | Groups opened by default. |
-| `proxyView.hiddenGroups` | `string[]` | Helper groups folded away from the main list. |
-| `proxyView.nodeProviders` | `object` | Word in a node name mapped to the hosting provider shown next to it. |
-
-### 9. Containers (`containers`)
-
-Map of container name to `{ "role", "webUrl" }`: a short description and the address its "open" button uses.
-
-### 10. Rescue Interface (`escapeInterface`)
-
-A physical LAN port, such as `eth5`, that device policies never restrict, so a wired computer there can always reach the console. Leave empty when you have no spare port.
-
-### 11. Exit Autopilot (`autopilot`)
-
-Off until both lists are filled in. It only switches Mihomo selectors that you name here.
-
-- `hosts[]`: one per exit server. `groupName` is a selector holding that server's protocols, `tier` is `core` or `bulk`. Each `protocols[]` entry names the proxy (`nodeName`), a group containing only that proxy (`probeGroup`), and the local listener bound to that group (`port`).
-- `lanes[]`: one per selector to manage. `priorityHosts` lists host groups in order of preference. `allowPublic` permits an entry that is not a managed host, `syncWithCore` follows the `core` lane, and `pinnedHost` keeps the lane on one host once it is there.
+```json
+{
+  "hostName": "router-primary",
+  "gatewayIp": "192.0.2.1",
+  "lanSubnet": "192.0.2.0/24",
+  "rescuePort": 4443,
+  "allowedHosts": [
+    "hub.example.ts.net",
+    "homelab.example",
+    "192.0.2.1"
+  ],
+  "hostServices": [
+    { "id": "sing-box", "name": "sing-box Proxy" },
+    { "id": "tailscale", "name": "Tailscale Mesh" },
+    { "id": "dnsmasq", "name": "DHCP / DNS" }
+  ],
+  "fleetNodes": [
+    {
+      "id": "k3s-01",
+      "name": "K3s Control Node 01",
+      "role": "K3s Control Plane",
+      "group": "K3s Cluster",
+      "host": "192.0.2.11",
+      "port": 22,
+      "metricsUrl": "http://192.0.2.11:9100/metrics",
+      "powerMode": "always-on",
+      "volumes": ["/", "/var/lib/longhorn"],
+      "tags": ["k3s", "ubuntu"]
+    },
+    {
+      "id": "nas-primary",
+      "name": "Primary NAS",
+      "role": "Storage & Docker NAS",
+      "group": "NAS & Storage",
+      "host": "192.0.2.20",
+      "metricsUrl": "http://192.0.2.20:9100/metrics",
+      "webUrl": "https://nas-primary.example",
+      "powerMode": "always-on",
+      "volumes": ["/", "/vol1"],
+      "tags": ["nas", "primary"]
+    },
+    {
+      "id": "win-box",
+      "name": "Windows Workstation",
+      "role": "Win11 + WSL2",
+      "group": "Workstations",
+      "host": "192.0.2.30",
+      "mac": "02:00:00:00:01:30",
+      "powerMode": "on-demand",
+      "tags": ["windows", "ego"]
+    },
+    {
+      "id": "vps-us",
+      "name": "VPS US-West",
+      "role": "Interactive Egress Node",
+      "group": "Cloud VPS",
+      "host": "198.51.100.10",
+      "metricsUrl": "http://198.51.100.10:9100/metrics",
+      "provider": "Example Cloud",
+      "renewalDate": "2027-01-15",
+      "billingCycle": "yearly",
+      "powerMode": "always-on",
+      "volumes": ["/"],
+      "tags": ["vps", "us"]
+    }
+  ]
+}
+```
 
 ---
 
@@ -119,63 +186,23 @@ Off until both lists are filled in. It only switches Mihomo selectors that you n
 
 ### Missing `site.json`
 
-When `<DataDir>/site.json` does not exist:
-
 1. `config.Load` logs a warning and returns `config.Default()`.
-2. `ContainsLANIP` trusts **only** loopback (`127.0.0.0/8`, `::1/128`) and Tailscale CGNAT (`100.64.0.0/10`) — never wildcard RFC 1918 subnets.
-3. `IsLANHostIP` returns `false` (blocking port-forward/static-DHCP LAN targets until `lanSubnet` is configured).
-4. `IsAllowedHost` allows **only** loopback (`127.0.0.1`, `localhost`, `::1`) to prevent DNS rebinding.
-5. `drive.RootsFromSite` returns an empty slice, and `validateSambaPath` rejects all paths until `storageMounts` or `driveRoots` is configured.
-6. **Router protection stays active**: in `prepareRouter`, if `site.json` is missing or omits `storageMounts.routerDataDir` on an installed router (detected via `HOMELAB_ROUTER_MODE=1`, `/etc/openwrt_release`, or `-data` matching `/etc/init.d/homelab-agent`), the agent binds `routerDataDir` to `-data` and emits a loud `WARN` log so cgroup limits, guardian recovery, and policy6 enforcement never silently turn off.
+2. `ContainsLANIP` trusts **only** loopback (`127.0.0.0/8`, `::1/128`) and Tailscale CGNAT (`100.64.0.0/10`)—never wildcard RFC 1918 subnets.
+3. `IsLANHostIP` returns `false`, `IsAllowedHost` allows **only** loopback (`127.0.0.1`, `localhost`, `::1`), and Drive/Samba roots default to empty.
+4. On an installed router, `prepareRouter` binds `routerDataDir` to `-data` and emits a `WARN` log so cgroup limits, guardian recovery, and policy6 enforcement never silently turn off.
 
 ### Corrupt `site.json`
 
-When `<DataDir>/site.json` exists on disk but fails to read or parse as JSON:
-
-1. `config.Load` logs the parse/read error and returns `config.Default()` with `Corrupt = true` and `CorruptReason` populated.
-2. `ContainsLANIP` and `IsLANHostIP` return `false` for all addresses (including loopback/Tailscale).
-3. `IsAllowedHost` restricts access strictly to loopback (`127.0.0.1`, `localhost`, `::1`).
-4. Fix the JSON syntax error (validate with `jq . <DataDir>/site.json`) and restart `homelab-agent`.
+1. `config.Load` returns `config.Default()` with `Corrupt = true`.
+2. `ContainsLANIP` and `IsLANHostIP` return `false` for all addresses; `IsAllowedHost` allows loopback only.
+3. Validate syntax (`jq . <DataDir>/site.json`) and restart `homelab-agent`.
 
 ---
 
-## Authentication (`auth.json`)
+## Authentication (`auth.json`) & Deployment Checklist
 
-The first installation asks for a password. By hand, on the gateway: `printf %s "$PASSWORD" | homelab-agent --init-auth -out <DataDir>/auth.json`. Until it exists, or if it is damaged, the console stays locked. To turn authentication off on purpose, write `{"enabled": false}`. A file damaged while the agent runs keeps the last good login, or locks the console if authentication was off.
-
-To reset a lost password, run `--init-auth` again. It writes a new file: everybody is signed out, trusted devices and custom session times are gone and have to be added again, and Caddy needs the new secret. Copy `proxySecretHex` to `HL_PROXY_SECRET` in `.env`, then run `docker compose up -d --force-recreate caddy-tls`.
-
-## Hardware Limits
-
-- Interface names are fixed: `eth0` with `pppoe-wan` is WAN, `br-lan` is LAN, and the port view shows `eth0` to `eth5`.
-- Usage and SMART views expect the `driveRoots` keys `nvme` and `sata`.
-- Daily totals and schedules use Beijing time (UTC+8).
-
----
-
-## Deployment Checklist
-
-1. Copy the template to the router's persistent data directory (matching `-data` in `/etc/init.d/homelab-agent`):
-   ```sh
-   cp site.example.json /path/to/dataDir/site.json
-   chmod 600 /path/to/dataDir/site.json
-   chown root:root /path/to/dataDir/site.json
-   ```
-2. Edit `/path/to/dataDir/site.json` with your real deployment values:
-   - `gatewayIp`, `lanSubnet`, `allowedHosts`, `speedHosts`, `privateDomains`, `protectedDomains`
-   - `apNodes`, `infraMacs`, `infraMacMasks`, `roomPresence`
-   - `driveRoots` and `storageMounts` (including `primaryMount`, `secondaryMount`, and `routerDataDir`)
-   - `haRecorderDb`, `haStorageDir`, `probeTargets`, `speedNodeLabel`
-3. Verify JSON validity before starting:
-   ```sh
-   jsonfilter -i /path/to/dataDir/site.json -e '@.storageMounts.routerDataDir'
-   ```
-4. Confirm `/etc/init.d/homelab-agent` passes `-data` equal to `storageMounts.routerDataDir`. For `homelab-guardian`, either set `HOMELAB_DATA_DIR=/path/to/dataDir` in `/etc/init.d/homelab-guardian` or ensure `/etc/init.d/homelab-agent` specifies `-data` so guardian can auto-discover `site.json`.
-5. Restart services and verify protection is active:
-   ```sh
-   /etc/init.d/homelab-guardian restart
-   /etc/init.d/homelab-agent restart
-   curl -fsS http://127.0.0.1:4180/api/v1/health
-   cat /proc/$(pidof homelab-agent)/cgroup
-   ```
-6. Ensure `site.json` is listed in `.gitignore` and never committed to git.
+1. Copy `agent/site.example.json` to `<DataDir>/site.json` (`chmod 600`, `chown root:root`) and populate your real topology.
+2. Validate JSON (`jq . <DataDir>/site.json`) and verify `-data` in `/etc/init.d/homelab-agent` matches `storageMounts.routerDataDir`.
+3. Initialize console password via `--init` during install or `printf %s "$PASSWORD" | homelab-agent --init-auth -out <DataDir>/auth.json` (re-running `--init-auth` rotates `sessionSecretHex` and invalidates all browser sessions and API tokens).
+4. Restart `homelab-guardian` and `homelab-agent`, then verify `curl -fsS http://127.0.0.1:4180/api/v1/health`.
+5. Keep `site.json`, `auth.json`, and `api-tokens.json` strictly out of git.

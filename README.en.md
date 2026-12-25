@@ -1,90 +1,149 @@
-# HomeLab OS
+# HomeLab OS v3
 
-A self-hosted console for a home gateway running OpenWrt. See what every device is doing, control it, and change the network without locking yourself out. One Go program and one web page, no external database, no cloud account.
+A self-hosted **Whole-Homelab Control Plane** built on and evolved from [imetn/homelab-os](https://github.com/imetn/homelab-os). A single zero-DB Go Hub binary with an embedded React 19 UI, paired with dual-active Go Spokes, a unified pure-Go CLI (`hl`), a native macOS menu bar companion, and a 40-tool AI MCP gateway for observing and safely operating OpenWrt, Linux, macOS, Windows, K3s, dual NAS, and multi-lane egress from one place.
 
 [中文](README.md) | English
 
-**[Live demo](https://homelab-os.yizhe.me)**: all data is made up. Click anything, a reload resets it.
-
 ![Overview on a laptop and a phone, with fictional data](docs/images/overview-en.png)
 
-## What it does
-
-- **Network**: live rates per port and device, latency, Wi-Fi, topology, floor plan, and a timeline of what happened
-- **Device controls**: pause, rate limits, weekly schedules and daily quotas, enforced by nftables on the gateway
-- **Proxy**: Mihomo groups, node tests, traffic by device and country, optional automatic exit switching
-- **Speed tests**: internet, LAN and proxy, with history
-- **Storage and containers**: disk health, files, Samba, Docker
-- **Host services and AI access**: register LAN services under each device or gateway, with scoped API tokens, an opt-in stateless MCP endpoint (`/mcp`), and standard Agent Skills (see [`docs/AI_ADAPTATION.md`](docs/AI_ADAPTATION.md))
-- **Safe changes**: every network change is backed up first. A separate guard process rolls it back unless you confirm, and `:4443` stays open as a rescue page
-
-It works on phones and desktops, in English and Chinese, light and dark.
-
-## Before you install
-
-**It is not promised to work perfectly in your environment.** It was written around the devices in my home and has only been fully verified on them. Other hardware or networks will probably need changes. When something breaks, have your AI assistant read the code, find the cause and adapt it. That is the recommended way to use this project.
-
-### The hardware I use
-
-| Role | Device | What it does |
-| --- | --- | --- |
-| Gateway | BKHD H31XF-N150, x86-64, six ports, OpenWrt | PPPoE, routing, DHCP, DNS, proxy. The console runs here too |
-| Wireless AP | Xiaomi BE6500 Pro (RD08), stock firmware, SSH unlocked | Wired AP mode, Wi-Fi only |
+## Architecture
 
 ```text
-Modem ── Gateway ══ cable ══ Wireless AP ── phones, computers, smart home
-            └── read-only SSH ──┘
+  Web Console (React 19)    hl CLI (14 subcmds)    HomelabBar (macOS)    AI MCP Clients (40 tools)
+            \                       |                      |                       /
+             +----------------------+----------------------+----------------------+
+                                                   |
+                                           HTTPS / JSON-RPC
+                                                   v
+                +-------------------------------------------------------------------+
+                |  HomelabOS Hub (Go single binary on OpenWrt / Linux gateway)      |
+                |  - ActionBus (L0 / L1 / L2 allowlist + scoped tokens + audit)     |
+                |  - Live Telemetry + 24h Ring History (zero DB, JSON state)        |
+                |  - Gateway Network / nftables / Proxy / Guardian Rollback (:4443) |
+                +-------------------------------------------------------------------+
+                                                   |
+                                   Priority Failover Poll / Push
+                                                   v
+                     +-----------------------------+-----------------------------+
+                     |  Primary Spoke (P10)        |  Secondary Spoke (P20)      |
+                     |  homelab-spoke (flock)      |  homelab-spoke (flock)      |
+                     +-----------------------------+-----------------------------+
+                                                   |
+               +----------------+------------------+------------------+---------------+
+               |                |                  |                  |               |
+               v                v                  v                  v               v
+         OpenWrt Routers   Linux & VPS        macOS Hosts       Windows Hosts    K3s & Dual NAS
+        (opkg/uci/init.d) (systemd/apt/dnf)  (launchctl/pmset/  (PowerShell      (k3s/Longhorn/
+                                              brew/AppleSMC)     UTF-8/WSL2)      Velero/fnos-cli)
 ```
 
-### How the gateway gets Wi-Fi data
+## Core Components
 
-Rates, traffic, limits and proxying happen on the gateway and don't involve the AP. But only the AP knows which band a device uses and how strong its signal is. So the gateway logs in to the AP with an SSH key and runs read-only commands such as `trafficd`, `iwinfo` and `iw`. It never changes AP settings.
+- **Go Hub**: Single binary + embedded React 19 UI running on an OpenWrt or Linux gateway with zero external database. Network changes are backed up before apply, rolled back automatically by an independent guardian process if unconfirmed, and backed by a `:4443` rescue page.
+- **Dual-Active Go Spokes (`homelab-spoke`)**: Lightweight stateless edge daemon (`flock` single-instance lock + priority failover) collecting multi-OS telemetry and executing L0/L1/L2 actions dispatched via ActionBus.
+- **4-OS Native Operations**:
+  - **OpenWrt**: `logread` logs, `/etc/init.d` service control, `opkg` upgrade checks, and secret-redacted `uci` inspection.
+  - **Linux / VPS / NAS**: `journalctl` logs, `systemctl` start/stop/restart, `apt`/`dnf` updates, and OS/kernel metadata.
+  - **macOS**: `~/Library/Logs` and `log show`, user LaunchAgent `launchctl kickstart`, `brew outdated`, `pmset` power state, and AppleSMC thermal telemetry.
+  - **Windows**: UTF-8 / UTF-16LE `-EncodedCommand` PowerShell execution, `Get-WinEvent` logs, Windows service control, WSL2 distro status, and system specs.
+- **Unified Pure-Go CLI (`hl`)**: 14 subcommands (`status`, `ls`, `ps`, `logs`, `svc`, `os`, `power`, `egress`, `k3s`, `nas`, `thermal`, `ai`, `run`, `history`) with aligned tables, `--json` output for scripts/AI, and a local L2 `--confirm` guard.
+- **Native 40-Tool AI MCP Gateway (`/mcp`)**: Standard JSON-RPC 2.0 endpoint with scoped tokens, L0/L1/L2 permission tiers, and a unified `ActionBus` audit log. See [`docs/AI_ADAPTATION.md`](docs/AI_ADAPTATION.md).
+- **Full Infrastructure Modules**:
+  - **Command Center**: Live health score, smart root-cause diagnostics, 24h multi-metric trends (temperature, load, memory, latency), and one-click control actions.
+  - **Machine Matrix**: Card view, sortable ranking table, per-machine status pages (unified services, inline log viewer, 2-click armed restart, OS-native inspect chips, `always-on`/`on-demand` power modes), and a dedicated Local Workstation view.
+  - **K3s, Longhorn & Velero**: Node/namespace/unhealthy pod diagnostics, live pod logs, Longhorn distributed volumes, Velero backup health, and allowlisted rollout restarts.
+  - **Dual NAS & Storage**: Integrates `fnos-cli` for storage pools/RAID, per-disk SMART health, Docker container controls, app updates, and AI memory service probes.
+  - **Egress Purity & Multi-Lane Lab**: 3-lane IP purity portrait, AI split-routing probes, browser WebRTC leak check, inline sing-box/Mihomo node switching, and cloud VPS ledger.
+  - **Knowledge & Memory Telemetry**: Read-only aggregate counts and health for QMD, LanceDB, Qdrant, and memfw (no private content leaves the host).
+  - **macOS Menu Bar Companion (`macos/HomelabBar`)**: Native SwiftUI menu bar app for at-a-glance fleet status and quick console access.
 
-- **Xiaomi routers ship with SSH disabled. You have to unlock it yourself first.** The method depends on the model and firmware version. Unlocking can brick the router or void its warranty, and a firmware update may undo it.
-- With several APs in a mesh, only the main one needs it.
-- Install `openssh-client` on the gateway, OpenWrt's built-in SSH client won't do. Then add the AP's address and key path to `apNodes` in `site.json`.
-- Without SSH everything else still works. You only miss Wi-Fi data such as signal, band and roaming.
-- For other brands, adapt [`agent/collect_wireless.go`](agent/collect_wireless.go), which parses the output of Xiaomi firmware.
+## Quick Start
 
-### Requirements
+For full setup, configuration, and rollback instructions, see [`docs/INSTALL.en.md`](docs/INSTALL.en.md) and [`agent/SITE_CONFIG.md`](agent/SITE_CONFIG.md).
 
-| | |
-| --- | --- |
-| Architecture | x86-64 only. The chassis pictures show the gateway above |
-| System | OpenWrt with fw4 (nftables) and cgroup v2, and `curl` installed |
-| Network | WAN is PPPoE on `eth0` (`pppoe-wan`), LAN is `br-lan` |
-| Time zone | Daily totals and schedules use UTC+8 |
-| HTTPS | The included Caddy setup needs a domain on Cloudflare |
-| Optional | Docker, Mihomo (Nikki), Home Assistant, a Xiaomi AP with SSH unlocked |
+### 1. Deploy the Hub (OpenWrt / Linux Gateway)
 
-Pages of missing optional parts stay empty. The rest works as usual.
+```bash
+# Configure site.json for your network (never commit private site files)
+cp agent/site.example.json agent/site.json
 
-## Let an AI install it
-
-Paste this into a coding agent that can run commands on your computer, such as Claude Code or Codex:
-
-```text
-Install HomeLab OS on my router: https://github.com/imetn/homelab-os
-
-1. Download the project and read README.en.md, docs/INSTALL.en.md, SECURITY.md and agent/SITE_CONFIG.md.
-2. Ask me for the router's address and connect over SSH. Look, but change nothing yet: find out the model, CPU architecture, system version, network ports, WAN and LAN, disks, Docker, proxy and wireless APs. If my AP is a Xiaomi router, ask whether SSH is unlocked. If not, explain how and what the risks are, and let me decide. If I'd rather not, skip Wi-Fi data.
-3. Compare that with the verified setup in the README. Tell me what works as is, what needs adapting, what won't work, and what you plan to change. If my router isn't a good fit, say so. Wait for my approval.
-4. Back up the router's configuration to my computer first. Then write site.json to match my real network and deploy with the project's own script. Don't format any disk, and don't touch my existing WAN, firewall or proxy settings.
-5. When a password or token is needed, tell me how to enter it in my own terminal. Don't ask me to paste it into the chat.
-6. After installing, check every module: network, device controls, proxy, speed tests, storage, containers and the rescue page. Compare what the pages show with the router's real state. When something is wrong, read the code, find the cause, make it work and check again. The project does not promise to fit my environment, adapting it is your job. Ask me before any test that could cut the connection or affect other devices.
-7. Finish with a table showing whether each module works, lacks hardware or a service, or was not verified. Don't call anything working if you didn't test it. Then tell me how to open the console, update it and uninstall it.
+# Build the frontend and deploy to your gateway
+pnpm install && pnpm build
+./deploy/deploy-from-mac.sh router-primary
 ```
 
-To do it yourself, see the [install steps](docs/INSTALL.en.md). Reusable Agent Skills for installation, host service syncing, and read-only troubleshooting live under [`skills/`](skills/), documented in [AI integration & hardware adaptation](docs/AI_ADAPTATION.md).
+### 2. Run Dual-Active Spokes (macOS / Linux Control Hosts)
 
-The console runs as root. Keep it on your LAN or a trusted VPN, never on the public internet. See [SECURITY.md](SECURITY.md).
+```bash
+cd agent
+go build -o ~/bin/homelab-spoke ./cmd/homelab-spoke
 
-## Contributing
+# Configure Hub URL and token in ~/.config/homelab-os/mcp.env:
+# HOMELAB_MCP_URL=https://hub.example.ts.net:8443/mcp
+# HOMELAB_API_TOKEN=<scoped-token>
+~/bin/homelab-spoke --spoke-id mac-mini --priority 10
+```
 
-`pnpm install && pnpm dev` starts the web page, `pnpm test` runs the tests. [CONTRIBUTING.md](CONTRIBUTING.md) explains the structure and the rules.
+### 3. Install and Use the `hl` CLI
 
-## License
+```bash
+cd agent
+go build -o ~/bin/hl ./cmd/hl
 
-[MITNC-1.0](LICENSE) (MIT + NO CLAUDE). Copyright (c) 2026 HomeLab OS contributors. The terms are close to MIT: you may use, change, share and sell it, as long as you keep the full license text. Anthropic and its affiliates are granted no rights. You may still use tools such as Claude to install and change this project for yourself. This is a source-available license, not an OSI-approved open source license.
+hl status
+hl ls --group k3s --sort load
+hl ps k3s-01
+hl logs k3s-01 k3s -n 20
+hl os win-box wsl
+hl os mac-mini pmset
+hl egress --json
+```
 
-Includes [Liquid Glass UI](vendor/liquid-glass) (MIT) and map data from Natural Earth (public domain). Product names and logos belong to their owners and are only used to identify them. This project is not affiliated with any of them.
+### 4. Build the macOS Menu Bar Companion (Optional)
+
+```bash
+cd macos/HomelabBar
+./build-app.sh
+```
+
+### 5. Connect an AI MCP Client (40 Tools)
+
+Point any Streamable HTTP MCP client to `/mcp` with a scoped bearer token (see [`docs/AI_ADAPTATION.md`](docs/AI_ADAPTATION.md)):
+
+```json
+{
+  "mcpServers": {
+    "homelab-os": {
+      "url": "https://hub.example.ts.net:8443/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_SCOPED_TOKEN"
+      }
+    }
+  }
+}
+```
+
+## Security & Safety Guardrails
+
+- **L0 / L1 / L2 Permission Tiers**: `L0` read-only inspection, `L1` controlled reversible actions (non-critical service restarts, thermal policies, container actions), and `L2` high-impact operations (remote reboot) gated by explicit `confirm: true` and CLI `--confirm`.
+- **Critical-Service Blocklists**: Both the Hub validator and Spoke executor hard-block stopping or disrupting `sshd`, `ssh`, `tailscaled`, `tailscale`, `dropbear`, `dnsmasq`, `network`, `winmgmt`, `rpcss`, `systemd-*`, and macOS `com.apple.*` system services.
+- **Host Isolation & Network Boundary**: Supports explicit host-isolation rules for restricted machines. Keep the Hub inside your LAN or a trusted Tailscale VPN; never expose it directly to the public internet. See [`SECURITY.md`](SECURITY.md).
+- **Guardian Rollback**: Gateway network edits run inside a backup-apply-confirm transaction with automatic rollback and an always-reachable `:4443` rescue page.
+
+## Development
+
+```bash
+pnpm install
+pnpm dev          # Start the Vite dev server
+pnpm lint         # Run ESLint
+pnpm test         # Run JS architecture/i18n/hygiene tests + all Go tests
+pnpm build        # TypeScript check + production bundle
+```
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for architecture layout, coding rules, and commit conventions.
+
+## License & Attribution
+
+- License: [MITNC-1.0](LICENSE) (MIT + NO CLAUDE). Copyright (c) 2026 HomeLab OS contributors. Terms are close to MIT: you may use, modify, share, and sell it while keeping the full license text. Anthropic and its affiliates are granted no rights; using AI tools yourself to install or modify this project is unrestricted. This is a source-available license, not an OSI-approved open source license.
+- Upstream attribution: Built on and evolved from [`imetn/homelab-os`](https://github.com/imetn/homelab-os), retaining its gateway core, transactional rollback engine, and frontend architecture.
+- Third-party components: Includes [Liquid Glass UI](vendor/liquid-glass) (MIT) and map data from Natural Earth (public domain). Product names and logos belong to their respective owners and are used solely for identification.

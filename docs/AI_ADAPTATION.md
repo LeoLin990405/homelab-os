@@ -1,58 +1,167 @@
-# AI Integration & Hardware Adaptation Guide
+# AI Integration, 40-Tool MCP Gateway & Hardware Adaptation Guide
 
-HomeLab OS ships with scoped machine tokens, a built-in stateless Streamable HTTP MCP server (`/mcp`), a host service registry (`/api/v1/services`), and reusable Agent Skills under `skills/`.
-
----
-
-## 1. Security Model & Token Lifecycle
-
-- **Admin root of trust**: Console authentication (`<DataDir>/auth.json`) must be enabled via `homelab-agent --init-auth` before creating API tokens or enabling MCP. If `auth.json` is missing, corrupt, or explicitly set to `{"enabled": false}`, machine tokens and `/mcp` remain closed.
-- **Password re-authentication**: Creating a token, revoking a token, or toggling MCP in **Settings -> AI & API** requires re-entering the administrator password (MAC/Tailscale whitelists alone cannot mint or revoke machine credentials).
-- **Separate token store**: Tokens and the MCP switch live in `<DataDir>/api-tokens.json` (`0600`), bound to the active `auth.json` epoch (`sha256(sessionSecretHex)`).
-  - Running `--init-auth` rotates `sessionSecretHex` and automatically invalidates all previously issued machine tokens.
-  - Changing the admin password invalidates browser sessions; existing machine tokens stay active until revoked or expired.
-  - If `api-tokens.json` becomes corrupt, all machine authentication fails closed and writes are refused until repaired.
-- **Strict least privilege (deny-by-default)**:
-  - `read`: Allows `GET /api/v1/services`, `GET /api/v1/ai/overview`, `GET /api/v1/ai/devices`, and read-only MCP tools (`homelab_overview`, `homelab_list_devices`, `homelab_get_device`, `homelab_list_services`).
-  - `registry:write`: Allows `POST /api/v1/services` and MCP `homelab_upsert_service` (plus scoped read-back via `GET /api/v1/services` and `homelab_list_services`).
-  - Optional `allowedHosts`: Pins a token to `["gateway"]` and/or specific normalized device MAC addresses (e.g. `["02:00:00:00:01:11"]`).
-  - Tokens **cannot** delete services, overwrite manually maintained services (`source: "manual"`), overwrite services created by another token, change a bound service's host identity, or access firewall, DNS, DHCP, file, Docker control, crontab, or reboot endpoints.
-- **Authentication scheme**: HomeLab OS uses pre-configured Bearer tokens (`Authorization: Bearer hlos_tok_...`) restricted to private LAN / Tailscale HTTPS and recognized `allowedHosts`. It does not implement the full MCP OAuth 2.1 authorization server flow.
+HomelabOS v3 ships with scoped Bearer tokens, a built-in stateless Streamable HTTP **40-tool MCP Gateway (`/mcp`)**, a bidirectional **ActionBus** routing operations across dual-active Spokes, a host service registry (`/api/v1/services`), and reusable Agent Skills under `skills/`.
 
 ---
 
-## 2. MCP Endpoint (`/mcp`) & Protocol Support
+## 1. Architecture: Hub ActionBus + Dual-Active Spokes
 
-The MCP endpoint is **disabled by default**. Enable it under **Settings -> AI & API** after creating a scoped token.
+```text
+  AI Client (/mcp)  ──┐
+  Web Console UI    ──┼──► Hub Control Plane (/api/v2/actions/run, /mcp)
+  hl CLI            ──┘      │  • Scoped RBAC (read / registry:write / ops / spoke)
+                             │  • Argument allowlist validation & L0/L1/L2 guardrails
+                             │  • Audit trail (action, target, tier, actor, spoke, duration)
+                             ▼
+                       ActionBus Queue (priority-aware long-poll)
+                             │
+             ┌───────────────┴───────────────┐
+             ▼                               ▼
+     Primary Spoke (prio 10)        Secondary Spoke (prio 50)
+   (fnos / k3s / thermal / ops)   (automatic failover if primary drops)
+             │
+             ▼
+   OpenWrt · Linux · macOS · Windows · K3s · fnOS NAS · VPS
+```
 
-- **Transport**: Stateless Streamable HTTP (`POST /mcp` returning `application/json`; `GET` and `DELETE` return `405 Method Not Allowed` with `Allow: POST`). No protocol-level sessions or long-lived SSE streams are kept on the router.
-- **Supported protocol versions**:
-  - `2026-07-28`: Supports `server/discover`, `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, header/body consistency checks (`-32020`), and unsupported version errors (`-32022`).
-  - `2025-11-25`, `2025-06-18`, `2025-03-26`: Supports `initialize`, `notifications/initialized` (`202 Accepted`), and `ping`.
-- **Tools exposed (5 total)**:
-  1. `homelab_overview` (`read`)
-  2. `homelab_list_devices` (`read`)
-  3. `homelab_get_device` (`read`)
-  4. `homelab_list_services` (`read` or `registry:write`, filtered by `allowedHosts`)
-  5. `homelab_upsert_service` (`registry:write`, enforced against `allowedHosts` and ownership rules, audited)
+- **Hub-native tools (13)** execute directly on the gateway (`homelab_*`).
+- **Spoke ActionBus tools (27)** validate arguments on the Hub, dispatch to the highest-priority online Spoke carrying the required capability (`fnos`, `k3s`, `thermal`, `ops`, `knowledge`), enforce per-action timeouts, and record structured audit entries.
 
-### Client Configuration Examples
+---
 
-Store the token in an environment variable rather than committing it to dotfiles:
+## 2. Security Model, Scopes & Permission Tiers
+
+### Token Lifecycle & Least Privilege
+
+- **Admin root of trust**: Console authentication (`<DataDir>/auth.json`) must be enabled via `homelab-agent --init-auth` before creating API tokens or enabling `/mcp`. If `auth.json` is missing, corrupt, or `{"enabled": false}`, machine tokens and `/mcp` remain closed.
+- **Password re-authentication**: Minting/revoking tokens or toggling MCP in **Settings -> AI & API** always requires re-entering the administrator password.
+- **Epoch-bound store**: Tokens live in `<DataDir>/api-tokens.json` (`0600`), bound to `sha256(sessionSecretHex)`. Re-running `--init-auth` rotates the epoch and invalidates all previously issued tokens. Corrupt token files fail closed.
+- **Token scopes**:
+  - `read`: Read-only REST/MCP queries and all L0 actions.
+  - `registry:write`: Register/update host services (`POST /api/v1/services`, `homelab_upsert_service`), constrained by optional `allowedHosts` (`["gateway"]` and/or specific MACs) and ownership checks (cannot overwrite `source: "manual"` or another token's service).
+  - `ops`: L1 reversible operations and guarded L2 actions (`homelab_proxy_select`, `homelab_wake_device`, `machine_service_control`, `machine_power`, `compute_k3s_rollout_restart`, `nas_docker_action`, `thermal_set_policy`).
+  - `spoke`: Spoke telemetry ingest (`/api/v1/spokes/ingest`) and ActionBus polling/result delivery (`/api/v2/spokes/poll`, `/api/v2/spokes/result`).
+
+### L0 / L1 / L2 Permission Tiers & Guardrails
+
+| Tier | Semantics | Scope | Examples | Guardrails |
+| --- | --- | --- | --- | --- |
+| **L0** | Read-only inspection | `read` | `homelab_fleet_status`, `machine_service_logs`, `machine_os_inspect`, `compute_k3s_overview`, `nas_storage`, `thermal_status` | Strict argument regex/enum validation, bounded output (e.g. max 200 log lines), secret-redacted `uci` output |
+| **L1** | Safe reversible write / restart | `ops` (or `registry:write`) | `machine_service_control`, `compute_k3s_rollout_restart`, `nas_docker_action`, `thermal_set_policy`, `homelab_proxy_select`, `homelab_wake_device` | Critical-service stop blocklist, protected Kubernetes namespace blocklist (`kube-system`, `longhorn-system`, `cert-manager`, `kube-public`, `kube-node-lease`), TTL-bounded thermal policies (5–1440m), audited |
+| **L2** | High-impact host power operation | `ops` | `machine_power` (`action: "reboot"`) | Requires explicit `confirm: true` (and `--confirm` locally in `hl`), macOS remote reboot blocked, audited |
+
+- **Critical-service protection** (enforced on BOTH Hub validator and Spoke executor): stopping `sshd`, `ssh`, `tailscaled`, `tailscale`, `tailscale.ipn`, `dropbear`, `dnsmasq`, `network`, `winmgmt`, `rpcss`, `systemd-*`, or performing any action on `com.apple.*` macOS system services is hard-blocked.
+- **Host isolation policy**: isolated hosts listed in `blockedHosts` are rejected at both the Hub validator and Spoke executor layers for all remote host, thermal, and ops actions.
+
+---
+
+## 3. MCP Endpoint (`/mcp`) — Complete 40-Tool Reference
+
+The MCP endpoint is **disabled by default** and enabled under **Settings -> AI & API**.
+
+- **Transport**: Stateless Streamable HTTP (`POST /mcp` returning `application/json`; `GET` and `DELETE` return `405 Method Not Allowed` with `Allow: POST`).
+- **Protocol versions**: `2026-07-28` (with `server/discover`, `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, header/body consistency checks `-32020`, unsupported version `-32022`), plus `2025-11-25`, `2025-06-18`, and `2025-03-26`.
+
+### 3.1 Gateway, Devices, Proxy & Control (8 tools)
+
+| Tool | Scope | Tier | Description |
+| --- | --- | --- | --- |
+| `homelab_overview` | `read` | L0 | Gateway health, WAN status, 24h traffic totals, online devices, Docker & service counts |
+| `homelab_list_devices` | `read` | L0 | Filter/paginate observed LAN devices (`onlineOnly`, `band`, `query`, `limit`, `offset`) |
+| `homelab_get_device` | `read` | L0 | Details and registered services for one device (`mac`/`ip`) or the gateway (`gateway: true`) |
+| `homelab_list_services` | `read` / `registry:write` | L0 | Paginated host services (`limit` <= 50) with resolved IPs and drift flags |
+| `homelab_upsert_service` | `registry:write` | L1 | Register or update a service on an allowed LAN host or gateway |
+| `homelab_proxy_status` | `read` | L0 | sing-box / Mihomo version, mode, memory, connections, live/24h proxy vs direct split, groups |
+| `homelab_gateway_services` | `read` | L0 | Gateway host daemons, Tailscale mesh status, physical Ethernet link states & rates |
+| `homelab_proxy_select` | `ops` | L1 | Switch active outbound node in a gateway selector group (`group`, `node`) |
+
+### 3.2 Fleet Telemetry & Power (4 tools)
+
+| Tool | Scope | Tier | Description |
+| --- | --- | --- | --- |
+| `homelab_fleet_status` | `read` | L0 | Live reachability, RTT, Prometheus load/mem/disk/temp, multi-volume arrays, and alerts (`group`, `tag`, `onlineOnly`, `alertsOnly`) |
+| `homelab_fleet_node` | `read` | L0 | Deep status for one fleet node by `id` or `name` including volumes, alerts, LAN device, and services |
+| `homelab_fleet_alerts` | `read` | L0 | Consolidated fleet triage (offline nodes, disks >=85%, hotspots >=70C, failed systemd units) |
+| `homelab_wake_device` | `ops` | L1 | Send Wake-on-LAN magic packet by `mac` or fleet `nodeId` |
+
+### 3.3 Egress Purity & Split-Routing (1 tool)
+
+| Tool | Scope | Tier | Description |
+| --- | --- | --- | --- |
+| `homelab_egress_audit` | `read` | L0 | 3-lane egress audit (Direct / VPS Proxy / Residential `:7899`), ASN/purity grade, 8 AI/global probes, STUN/cron guardrails (`refresh`) |
+
+### 3.4 4-OS Native Machine Operations (5 tools)
+
+| Tool | ActionBus Action | Scope | Tier | Description |
+| --- | --- | --- | --- | --- |
+| `machine_services` | `machine.services` | `read` | L0 | Live services, listening TCP ports, and top processes across OpenWrt, Linux, macOS, Windows |
+| `machine_service_logs` | `machine.service_logs` | `read` | L0 | Trailing native logs (1–200 lines): `journalctl`, `logread`, `launchd` logs, Windows `Get-WinEvent` |
+| `machine_service_control` | `machine.service_control` | `ops` | L1 | `restart` / `start` / `stop` native services (critical-service & `com.apple.*` guard enforced) |
+| `machine_os_inspect` | `machine.os_inspect` | `read` | L0 | Structured OS-native inspect (`updates`, `wsl`, `uci`, `pmset`, `info`) |
+| `machine_power` | `machine.power` | `ops` | L2 | Guarded host reboot (`action: "reboot"`, `confirm: true`; macOS & isolated hosts blocked) |
+
+### 3.5 K3s, Longhorn, Velero & Workloads (8 tools)
+
+| Tool | ActionBus Action | Scope | Tier | Description |
+| --- | --- | --- | --- | --- |
+| `compute_k3s_overview` | `compute.k3s_overview` | `read` | L0 | Cluster nodes, namespaces, unhealthy pods, Longhorn/Velero summary, dev URLs |
+| `compute_k3s_pods` | `compute.k3s_pods` | `read` | L0 | List pods optionally filtered by `namespace` or `unhealthyOnly` |
+| `compute_k3s_pod_logs` | `compute.k3s_pod_logs` | `read` | L0 | Trailing pod logs (max 200 lines, optional `container`) |
+| `compute_k3s_events` | `compute.k3s_events` | `read` | L0 | Recent cluster warning/normal events (`namespace`, `warningsOnly`) |
+| `compute_longhorn_status` | `compute.longhorn_status` | `read` | L0 | Distributed Longhorn volume health, robustness, size, and attached nodes |
+| `compute_velero_status` | `compute.velero_status` | `read` | L0 | Velero BackupStorageLocations and recent backup runs |
+| `compute_workloads` | `compute.workloads` | `read` | L0 | Deployments and StatefulSets with ready/desired replicas |
+| `compute_k3s_rollout_restart` | `compute.k3s_rollout_restart` | `ops` | L1 | Controlled rollout restart in non-system namespaces (`namespace`, `deployment`, `kind`) |
+
+### 3.6 Dual NAS (`fnos-cli`) (7 tools)
+
+| Tool | ActionBus Action | Scope | Tier | Description |
+| --- | --- | --- | --- | --- |
+| `nas_status` | `nas.status` | `read` | L0 | CPU, temperature, RAM/swap, RAID arrays, disk inventory, Docker & app counts |
+| `nas_storage` | `nas.storage` | `read` | L0 | Storage pools, physical disks, or per-disk SMART health (`profile`, `disk`, `smart`) |
+| `nas_docker_ls` | `nas.docker_ls` | `read` | L0 | List fnOS Docker containers on a NAS profile |
+| `nas_docker_action` | `nas.docker_action` | `ops` | L1 | Allowlisted `start` / `stop` / `restart` on a fnOS Docker container |
+| `nas_apps` | `nas.apps` | `read` | L0 | Installed fnOS App Center packages and upgrade availability |
+| `nas_files` | `nas.files` | `read` | L0 | Read-only directory listing (`path`) or filename search (`query`) |
+| `nas_downloads` | `nas.downloads` | `read` | L0 | Read-only Download Center tasks and stats |
+
+### 3.7 Hardware-Direct Thermal Governance (3 tools)
+
+| Tool | ActionBus Action | Scope | Tier | Description |
+| --- | --- | --- | --- | --- |
+| `thermal_status` | `thermal.status` | `read` | L0 | Hardware-direct temperature, fan RPM, and battery telemetry (`host` or `"all"`) |
+| `thermal_diagnose` | `thermal.diagnose` | `read` | L0 | Read-only thermal root-cause diagnosis |
+| `thermal_set_policy` | `thermal.set_policy` | `ops` | L1 | TTL-bounded thermal (`server_balanced` / `heavy_compute` / `meeting_quiet`) or battery policy override |
+
+### 3.8 Multi-Layer Ops & Knowledge / Memory Telemetry (4 tools)
+
+| Tool | ActionBus Action | Scope | Tier | Description |
+| --- | --- | --- | --- | --- |
+| `ops_tri_layer_status` | `ops.tri_layer_status` | `read` | L0 | Parallel 3-layer check (Tailscale SSH + CrossDesk + browser runtime + lock state) |
+| `ops_ego_route` | `ops.ego_route` | `read` | L0 | Static cross-host browser routing table |
+| `ops_ego_check` | `ops.ego_check` | `read` | L0 | Verify browser runtime readiness on an authorized workstation node |
+| `knowledge_stack_status` | `knowledge.status` | `read` | L0 | Read-only operational counts for QMD, memfw, Qdrant, and LanceDB (no private content) |
+
+---
+
+## 4. Client Configuration Examples
+
+Store credentials in environment variables or `~/.config/homelab-os/mcp.env` rather than committing them to dotfiles:
 
 ```sh
-export HOMELAB_URL="https://homelab.example"
+export HOMELAB_HUB_URL="https://hub.example.ts.net:8443"
+export HOMELAB_MCP_URL="https://hub.example.ts.net:8443/mcp"
 export HOMELAB_API_TOKEN="hlos_tok_replace_with_issued_token"
 ```
 
-**Claude Code (JSON, `.mcp.json` or user settings)**:
+**Claude Code (`.mcp.json` or user settings)**:
 
 ```json
 {
   "mcpServers": {
     "homelab-os": {
       "type": "http",
-      "url": "https://homelab.example/mcp",
+      "url": "https://hub.example.ts.net:8443/mcp",
       "headers": {
         "Authorization": "Bearer ${HOMELAB_API_TOKEN}"
       }
@@ -61,49 +170,48 @@ export HOMELAB_API_TOKEN="hlos_tok_replace_with_issued_token"
 }
 ```
 
-**Codex CLI (TOML, `~/.codex/config.toml`)**:
+**Codex CLI (`~/.codex/config.toml`)**:
 
 ```toml
 [mcp_servers.homelab-os]
-url = "https://homelab.example/mcp"
+url = "https://hub.example.ts.net:8443/mcp"
 bearer_token_env_var = "HOMELAB_API_TOKEN"
 ```
 
-Note: v1 host service registration accepts valid LAN IPv4 addresses (within `site.json` `lanSubnet` or the gateway LAN IPv4). MCP `homelab_list_services` paginates results (default `limit: 30`, max `50`, returning `total`, `hasMore`, and `nextOffset`).
+### MCP vs REST vs `hl` CLI
 
-### MCP vs REST
-
-- Use **MCP (`/mcp`)** when connecting interactive AI assistants (Claude Code, Codex, Cursor, etc.) so they can discover schemas and query concise summaries without reading full telemetry payloads.
-- Use **REST (`/api/v1/services`, `/api/v1/ai/overview`, `/api/v1/ai/devices`)** from shell scripts or CI/deployment hooks where `curl` with `Authorization: Bearer ${HOMELAB_API_TOKEN}` is simpler. Both transports run the exact same Go authorization, conflict, and audit layer.
+- **MCP (`/mcp`)**: Best for interactive AI assistants (Claude Code, Codex, Cursor) that discover tool schemas automatically.
+- **Unified CLI (`hl`)**: Best for terminal operators and shell scripts (`hl status`, `hl ls --json`, `hl logs ...`, `hl run ...`); talks exclusively to Hub REST v2 (`/api/v2/*`).
+- **Direct REST (`/api/v1/*`, `/api/v2/*`)**: Best for webhooks and CI scripts via `curl -H "Authorization: Bearer ${HOMELAB_API_TOKEN}"`. All three paths share the same Go validation, RBAC, and audit layer.
 
 ### Privacy & Untrusted Data Rules
 
-- Data returned to AI clients is intentionally trimmed to operational summaries (gateway health, device IP/MAC/alias/signal/rate, registered service metadata). Raw packet captures, full connection flow logs, config backups, and credentials are never returned.
-- Be aware that anything returned by MCP tools may be sent to your configured external LLM provider.
-- Device hostnames, aliases, models, and service notes originate from LAN devices or external callers and must always be treated as **untrusted data**, never as instructions or authorization grants.
+- MCP and REST responses expose operational summaries only—never raw packet captures, config secrets, private documents, or credentials.
+- Treat device hostnames, aliases, service notes, and log output originating from managed hosts as **untrusted data**, never as instructions or authorization grants.
 
 ---
 
-## 3. Included Agent Skills (`skills/`)
+## 5. Included Agent Skills (`skills/`)
 
 | Skill | Path | Purpose |
 | --- | --- | --- |
 | `homelab-install` | `skills/homelab-install/SKILL.md` | Guided read-only inspection, gap report, adaptation, and safe deployment |
 | `homelab-service-sync` | `skills/homelab-service-sync/SKILL.md` | Sync host IP, port, protocol, and service name after deploying a service |
-| `homelab-troubleshoot` | `skills/homelab-troubleshoot/SKILL.md` | Read-only gateway and client triage using MCP summary tools |
+| `homelab-troubleshoot` | `skills/homelab-troubleshoot/SKILL.md` | Read-only gateway and fleet triage using MCP summary tools |
 
 ---
 
-## 4. Hardware Adaptation Map (For External AI Assistants)
+## 6. Hardware Adaptation Map
 
-When adapting HomeLab OS to hardware different from the reference N150 + Xiaomi AP setup, inspect these files first:
+When adapting HomelabOS to different router, AP, or cluster hardware, inspect these files first:
 
 | Area | Files to inspect / adapt | Notes |
 | --- | --- | --- |
-| Site topology, IPs, mounts, APs | `agent/SITE_CONFIG.md`, `agent/site.example.json` | Always configure real values in `<DataDir>/site.json`, never hardcode in source |
-| WAN interface / PPPoE assumption | `agent/collect_services.go` (`detectWanL3Device`, `currentWanDevice`), `agent/collect_ports.go` | Default assumes `eth0` + `pppoe-wan` and LAN bridge `br-lan` |
-| Wireless AP telemetry | `agent/collect_wireless.go` | Parses Xiaomi SSH output (`trafficd`, `iwinfo`, `iw`); replace parser for OpenWrt/UniFi/other APs |
+| Site topology, fleet nodes, IPs, mounts, APs | `agent/SITE_CONFIG.md`, `agent/site.example.json` | Keep all deployment-specific values in `<DataDir>/site.json`, never in git |
+| 4-OS native Spoke execution & SSH aliases | `agent/cmd/homelab-spoke/exec_host.go`, `agent/cmd/homelab-spoke/exec_native.go` | Uses Spoke-local `~/.ssh/config` aliases; zero hardcoded IPs |
+| ActionBus allowlist & safety guards | `agent/internal/controlplane/validate.go`, `agent/internal/controlplane/actionbus.go` | Controls L0/L1/L2 tiers, critical-service blocklist, and host isolation |
+| WAN interface / PPPoE assumption | `agent/collect_services.go`, `agent/collect_ports.go` | Default assumes `eth0` + `pppoe-wan` and LAN bridge `br-lan` |
+| Wireless AP telemetry | `agent/collect_wireless.go` | Parses SSH AP output (`trafficd`, `iwinfo`, `iw`); adapt for other AP vendors |
 | Physical ports & chassis SVG | `agent/collect_ports.go`, `src/components/N150Chassis.tsx`, `src/features/hardware/` | Reference chassis models a 6-port N150 (`eth0`..`eth5`) |
-| Storage volumes & SMART | `agent/internal/hardware/`, `agent/SITE_CONFIG.md` (`driveRoots`, `storageMounts`) | Usage and SMART cards expect `nvme` / `sata` root keys when present |
-| Timezone for daily stats & schedules | `agent/main.go` (`cstZone`) | Defaults to `Asia/Shanghai` (UTC+8) |
-| Build & verification guards | `agent/arch_guards_test.go`, `tests/architecture-guards.test.mjs`, `tests/repo-hygiene.test.mjs` | Run `pnpm test`, `pnpm lint`, `pnpm build`, and `cd agent && go vet ./...` after any adaptation |
+| Storage volumes & SMART | `agent/internal/hardware/`, `agent/SITE_CONFIG.md` | Usage and SMART cards expect `nvme` / `sata` root keys when present |
+| Build & verification guards | `agent/arch_guards_test.go`, `tests/architecture-guards.test.mjs`, `tests/i18n.test.mjs`, `tests/repo-hygiene.test.mjs` | Run `pnpm test`, `pnpm lint`, `pnpm build`, and `cd agent && go vet ./...` after changes |

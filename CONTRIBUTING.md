@@ -19,19 +19,24 @@ Rules for reviewers and authors:
 - Do not test failures on a network people are using.
 
 ```
-Browser ── HTTPS ── Caddy ── homelab-agent (127.0.0.1:4180)
-                               ├─ reads: procfs, sysfs, nftables, Mihomo, Docker, Home Assistant
-                               ├─ writes: lock, back up, apply, confirm
-                               └─ homelab-guard: separate process, rolls back
+Browser / hl CLI / HomelabBar / AI MCP
+  ── HTTPS ── Caddy ── homelab-agent Hub (127.0.0.1:4180)
+                         ├─ local gateway: procfs, sysfs, nftables, Mihomo/sing-box, Docker, HA
+                         ├─ ActionBus & /mcp: L0/L1/L2 allowlist, scoped tokens, audit stream
+                         ├─ homelab-guard: separate process, rolls back unconfirmed network edits
+                         └─ dual-active homelab-spoke: 4-OS native ops (OpenWrt/Linux/macOS/Windows), K3s, NAS
 ```
 
 | Directory | Content |
 | --- | --- |
-| `src/` | React page. `src/engine` normalizes telemetry, `src/i18n` holds the English texts |
-| `agent/` | Go service. HTTP layer at the root, features in `internal/` |
+| `src/` | React 19 UI. `src/engine` normalizes telemetry and calls control-plane APIs; `src/i18n` holds English texts |
+| `agent/` | Go Hub service. HTTP layer at the root, gateway and control-plane features in `internal/` (`internal/controlplane`, `internal/mcp`) |
+| `agent/cmd/homelab-spoke/` | Stateless dual-active Go Spoke daemon for 4-OS telemetry and native action execution |
+| `agent/cmd/hl/` | Pure-Go unified control-plane CLI (`hl`) with 14 subcommands and `--json` mode |
+| `macos/HomelabBar/` | Optional native SwiftUI macOS menu bar companion app |
 | `deploy/` | Install script, boot services, Caddy and example apps |
 | `demo/` | Live demo: the same page with a made-up home, running only in the browser. `pnpm demo` starts it. A new endpoint also needs an answer here |
-| `tests/` | Tests for the page and the deploy scripts |
+| `tests/` | Tests for the page, architecture/i18n/repo-hygiene guards, and deploy scripts |
 
 Commit titles look like `<emoji> <type>(scope): short description.` The body says what changed, how it was verified and how to roll it back. By contributing you agree to publish your work under [MITNC-1.0](LICENSE).
 
@@ -54,5 +59,14 @@ Commit titles look like `<emoji> <type>(scope): short description.` The body say
 - 没测到的数据显示「—」，不用零或猜测值代替。
 - 改动网络必须走现有事务：先备份，再应用，没确认就回滚。
 - 不在有人使用的网络上做故障演练。
+
+主要目录分工：
+
+- `src/`：React 19 控制台前端（`src/features/` 业务模块、`src/engine/` 遥测与控制面 API、`src/i18n/` 英文词典）。
+- `agent/`：Go Hub 主程序与核心模块，控制面与 MCP 网关位于 `agent/internal/controlplane/` 和 `agent/internal/mcp/`。
+- `agent/cmd/homelab-spoke/`：双活无状态 Go Spoke 边缘守护进程，负责四平台遥测与原生动作执行。
+- `agent/cmd/hl/`：纯 Go 统一控制面命令行工具（14 个子命令 + `--json` 输出）。
+- `macos/HomelabBar/`：可选原生 macOS 菜单栏伴侣应用。
+- `deploy/`、`demo/`、`tests/`：部署脚本、纯前端演示站与架构/国际化/仓库卫生测试。
 
 提交标题格式为 `<emoji> <type>(scope): 简短描述.`，正文写改了什么、怎么验证、怎么回滚。提交贡献即表示同意以 [MITNC-1.0](LICENSE) 发布。

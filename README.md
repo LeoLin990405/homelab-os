@@ -1,90 +1,149 @@
-# HomeLab OS
+# HomeLab OS v3
 
-跑在 OpenWrt 家用网关上的控制台：看清每台设备在做什么，随手管控，改网络也不会把自己锁在外面。一个 Go 程序加一套网页，不需要外部数据库，也不需要云账号。
+基于 [imetn/homelab-os](https://github.com/imetn/homelab-os) 演进而来的自托管**全栈 Homelab 统一控制面（Whole-Homelab Control Plane）**。用一个零外部数据库的 Go Hub 网关程序 + 内嵌 React 19 控制台，搭配双活 Go Spoke、纯 Go 命令行工具 `hl`、macOS 菜单栏伴侣和原生 40 工具 AI MCP 网关，在一个控制面里统一观测与受控运维 OpenWrt、Linux、macOS、Windows、K3s、双 NAS 与多路出口。
 
 中文 | [English](README.en.md)
 
-**[在线演示](https://homelab-os.yizhe.me)**：数据全是虚构的，可以随便点，刷新就还原。
-
 ![电脑和手机上的概览页，图中均为虚构数据](docs/images/overview-zh.png)
 
-## 能做什么
-
-- **网络**：各网口和设备的实时网速、延迟、Wi-Fi、拓扑、户型图，以及回看发生过什么的时光机
-- **设备管控**：暂停上网、限速、每周排期、每日配额，由网关的 nftables 执行
-- **代理**：Mihomo 策略组、节点测速、按设备和国家统计流量，可选自动切换出口
-- **测速**：外网、内网、代理，带历史
-- **存储与容器**：磁盘健康、文件、Samba、Docker
-- **宿主机服务与 AI 接入**：在每台设备与网关下登记内网服务，支持受控作用域令牌、默认关闭的无状态 MCP 接口（`/mcp`）与标准 Agent Skills（见 [`docs/AI_ADAPTATION.md`](docs/AI_ADAPTATION.md)）
-- **安全改动**：网络改动先备份，没确认就由独立的守护进程回滚，另有 `:4443` 救援页面
-
-手机和电脑都能用，支持中英文和深浅色。
-
-## 安装之前
-
-**不承诺在你的环境里直接完美运行。** 它是围绕我家这一套设备写的，也只在这套设备上完整验证过。换了硬件或网络，多半要改一改。遇到问题，让你的 AI 助手读代码、查原因、帮你适配，这也是推荐的用法。
-
-### 我用的硬件
-
-| 角色 | 设备 | 负责什么 |
-| --- | --- | --- |
-| 网关（软路由） | BKHD H31XF-N150，x86-64，六网口，OpenWrt | 拨号、路由、DHCP、DNS、代理，控制台也跑在这里 |
-| 无线 AP | 小米 BE6500 Pro（RD08），原厂固件，已开 SSH | 有线 AP 模式，只负责 Wi-Fi |
+## 架构总览
 
 ```text
-光猫 ── 网关 ══ 网线 ══ 无线 AP ── 手机、电脑、智能家居
-         └── SSH 只读查询 ──┘
+  Web Console (React 19)    hl CLI (14 subcmds)    HomelabBar (macOS)    AI MCP Clients (40 tools)
+            \                       |                      |                       /
+             +----------------------+----------------------+----------------------+
+                                                   |
+                                           HTTPS / JSON-RPC
+                                                   v
+                +-------------------------------------------------------------------+
+                |  HomelabOS Hub (Go single binary on OpenWrt / Linux gateway)      |
+                |  - ActionBus (L0 / L1 / L2 allowlist + scoped tokens + audit)     |
+                |  - Live Telemetry + 24h Ring History (zero DB, JSON state)        |
+                |  - Gateway Network / nftables / Proxy / Guardian Rollback (:4443) |
+                +-------------------------------------------------------------------+
+                                                   |
+                                   Priority Failover Poll / Push
+                                                   v
+                     +-----------------------------+-----------------------------+
+                     |  Primary Spoke (P10)        |  Secondary Spoke (P20)      |
+                     |  homelab-spoke (flock)      |  homelab-spoke (flock)      |
+                     +-----------------------------+-----------------------------+
+                                                   |
+               +----------------+------------------+------------------+---------------+
+               |                |                  |                  |               |
+               v                v                  v                  v               v
+         OpenWrt Routers   Linux & VPS        macOS Hosts       Windows Hosts    K3s & Dual NAS
+        (opkg/uci/init.d) (systemd/apt/dnf)  (launchctl/pmset/  (PowerShell      (k3s/Longhorn/
+                                              brew/AppleSMC)     UTF-8/WSL2)      Velero/fnos-cli)
 ```
 
-### 网关怎么拿到 Wi-Fi 数据
+## 核心组成
 
-网速、流量、限速和代理都在网关上完成，和 AP 无关。但设备连的是哪个频段、信号多强，只有 AP 自己知道。所以网关会用 SSH 密钥登录 AP，运行 `trafficd`、`iwinfo`、`iw` 这类只读命令，不改 AP 的任何设置。
+- **Go Hub 网关核心**：单二进制 + 内嵌 React 19 Web UI，部署在 OpenWrt 或 Linux 网关上，无外部数据库依赖；网络变更先备份再应用，未确认由独立守护进程自动回滚，并保留 `:4443` 救援页。
+- **双活无状态 Go Spoke（`homelab-spoke`）**：轻量边缘执行守护进程，基于 `flock` 单实例防重与优先级主备接管，并发采集跨平台遥测并执行 ActionBus 下发的 L0/L1/L2 动作。
+- **四平台原生运维（4-OS Native Ops）**：
+  - **OpenWrt**：`logread` 日志、`/etc/init.d` 服务控制、`opkg` 可更新检查、脱敏 `uci` 巡检。
+  - **Linux / VPS / NAS**：`journalctl` 日志、`systemctl` 启停重启、`apt`/`dnf` 更新与发行版信息。
+  - **macOS**：`~/Library/Logs` 与 `log show`、`launchctl kickstart`（仅限用户 LaunchAgent）、`brew outdated`、`pmset` 电源状态与 AppleSMC 硬件温控。
+  - **Windows**：UTF-8 / UTF-16LE `-EncodedCommand` PowerShell 执行、`Get-WinEvent` 日志、Windows 服务控制、WSL2 实例状态与系统信息。
+- **统一纯 Go CLI（`hl`）**：14 个子命令（`status`、`ls`、`ps`、`logs`、`svc`、`os`、`power`、`egress`、`k3s`、`nas`、`thermal`、`ai`、`run`、`history`），支持对齐表格与 `--json` 脚本/AI 输出，以及本地 L2 `--confirm` 闸门。
+- **原生 40 工具 AI MCP 网关（`/mcp`）**：标准 JSON-RPC 2.0，支持作用域令牌（Read / Ops）、L0/L1/L2 权限分级与全链路 ActionBus 审计日志，详见 [`docs/AI_ADAPTATION.md`](docs/AI_ADAPTATION.md)。
+- **全量基础设施观测模块**：
+  - **整机总控（Command Center）**：实时健康分、根因诊断建议、24 小时多指标趋势（温度 / 负载 / 内存 / 延迟）与一键控制面动作。
+  - **机器矩阵（Machine Matrix）**：卡片视图 + 可排序排行表 + 单机专属状态页（服务列表、实时日志面板、二段确认重启、OS 原生巡检、`always-on` / `on-demand` 电源模式与本机工作站页）。
+  - **K3s 容器与存储**：节点/命名空间/异常 Pod 诊断、Pod 日志、Longhorn 分布式卷、Velero 备份状态与白名单滚动重启。
+  - **双 NAS 与存储中心**：对接 `fnos-cli` 展示存储池/RAID、单盘 SMART 健康、Docker 容器控制、应用更新与 AI 记忆服务探活。
+  - **出口情报与多路分流（Egress Lab）**：三路出口纯净度画像、AI 服务分流探测、WebRTC 泄露检测、sing-box / Mihomo 节点快切与 VPS 维护台账。
+  - **知识库与记忆库遥测**：只读聚合展示 QMD、LanceDB、Qdrant 与 memfw 计数与健康状态（不传输私密正文）。
+  - **macOS 菜单栏伴侣（`macos/HomelabBar`）**：原生 SwiftUI 菜单栏常驻应用，快速查看全网态势与打开控制台。
 
-- **小米路由器默认不开 SSH，要先自己解锁。** 方法因型号和固件版本而异，解锁有变砖和失去保修的风险，升级固件后也可能失效。
-- 有多台 AP 组 Mesh 时，只需解锁主 AP。
-- 网关上要装 `openssh-client`，OpenWrt 自带的 SSH 客户端不行。再把 AP 的地址和密钥路径写进 `site.json` 的 `apNodes`。
-- 不解锁也能用，只是没有信号、频段和漫游这些 Wi-Fi 数据。
-- 别的品牌要适配 [`agent/collect_wireless.go`](agent/collect_wireless.go)，它按小米固件的输出格式解析。
+## 快速开始
 
-### 环境要求
+完整部署、配置与回滚步骤见 [`docs/INSTALL.md`](docs/INSTALL.md) 和 [`agent/SITE_CONFIG.md`](agent/SITE_CONFIG.md)。
 
-| | |
-| --- | --- |
-| 架构 | 只支持 x86-64。机箱图按上面那台网关绘制 |
-| 系统 | OpenWrt，fw4（nftables），cgroup v2，并装好 `curl` |
-| 网络 | WAN 为 `eth0` 上的 PPPoE（`pppoe-wan`），LAN 为 `br-lan` |
-| 时区 | 每日统计和排期用北京时间 |
-| HTTPS | 自带的 Caddy 配置需要一个托管在 Cloudflare 的域名 |
-| 可选 | Docker、Mihomo（Nikki）、Home Assistant、开了 SSH 的小米 AP |
+### 1. 部署 Hub（OpenWrt / Linux 网关）
 
-没装可选组件时，对应页面没有数据，其余照常。
+```bash
+# 准备 site.json（按实际网络填写，仅用保留示例值提交到 Git）
+cp agent/site.example.json agent/site.json
 
-## 让 AI 帮你装
-
-把下面这段复制给能在你电脑上运行命令的 AI 编程助手，比如 Claude Code 或 Codex：
-
-```text
-帮我把 HomeLab OS 装到我的软路由上：https://github.com/imetn/homelab-os
-
-1. 下载项目，读完 README.md、docs/INSTALL.md、SECURITY.md 和 agent/SITE_CONFIG.md。
-2. 问我软路由的地址，用 SSH 登录。先只看不改：查清型号、CPU 架构、系统版本、网口、WAN 和 LAN、磁盘、Docker、代理和无线 AP。如果 AP 是小米路由器，先问我有没有解锁 SSH；没有就说明方法和风险，由我决定要不要做，不解锁就跳过 Wi-Fi 数据。
-3. 对照 README 里已验证的环境，告诉我哪些能直接用、哪些要适配、哪些用不了，以及你打算改什么。不适合装就直说。等我同意再动手。
-4. 先备份路由器配置并下载到我的电脑，再按真实情况写好 site.json，用项目自带的脚本部署。不要格式化磁盘，不要改动我现有的拨号、防火墙和代理设置。
-5. 需要设置密码或填写令牌时，告诉我在自己的终端里怎么操作，不要让我发到聊天里。
-6. 装完逐个模块检查：网络、设备管控、代理、测速、存储、容器、救援页面。拿页面数据和路由器上的实际情况对比，有问题就读代码、找原因、改到能用，再查一遍。这个项目不保证适配我的环境，适配是你的工作。会断网或影响其他设备的测试，先问我。
-7. 最后列一张表：每个模块是正常、缺少硬件或服务，还是没有验证。没测过的不要说正常。再告诉我怎么打开控制台、怎么更新、怎么卸载。
+# 构建前端并打包部署到网关
+pnpm install && pnpm build
+./deploy/deploy-from-mac.sh router-primary
 ```
 
-想自己动手，看[安装步骤](docs/INSTALL.md)。仓库也在 [`skills/`](skills/) 目录提供了安装、宿主机服务同步与只读排障三套标准 Skill，详见 [AI 接入与硬件适配说明](docs/AI_ADAPTATION.md)。
+### 2. 启动双活 Spoke（macOS / Linux 控制端）
 
-控制台以 root 运行，只放在局域网或可信 VPN 里，不要暴露到公网。详见 [SECURITY.md](SECURITY.md)。
+```bash
+cd agent
+go build -o ~/bin/homelab-spoke ./cmd/homelab-spoke
 
-## 参与开发
+# 通过 ~/.config/homelab-os/mcp.env 配置 Hub 地址与令牌
+# HOMELAB_MCP_URL=https://hub.example.ts.net:8443/mcp
+# HOMELAB_API_TOKEN=<scoped-token>
+~/bin/homelab-spoke --spoke-id mac-mini --priority 10
+```
 
-`pnpm install && pnpm dev` 启动网页，`pnpm test` 跑测试。代码结构和约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+### 3. 安装并使用 `hl` CLI
 
-## 许可证
+```bash
+cd agent
+go build -o ~/bin/hl ./cmd/hl
 
-[MITNC-1.0](LICENSE)（MIT + NO CLAUDE）。版权所有 (c) 2026 HomeLab OS contributors。条款与 MIT 相近，可以使用、修改、分发和商用，须保留许可证全文；不授权给 Anthropic 及其关联方。你自己用 Claude 等工具安装和修改本项目不受限制。它属于源码可用许可证，不是 OSI 认可的开源许可证。
+hl status
+hl ls --group k3s --sort load
+hl ps k3s-01
+hl logs k3s-01 k3s -n 20
+hl os win-box wsl
+hl os mac-mini pmset
+hl egress --json
+```
 
-包含 [Liquid Glass UI](vendor/liquid-glass)（MIT）和 Natural Earth 地图数据（公有领域）。产品名称与标志归各自所有者，仅用于识别，本项目与它们没有关联。
+### 4. 构建 macOS 菜单栏伴侣（可选）
+
+```bash
+cd macos/HomelabBar
+./build-app.sh
+```
+
+### 5. 接入 AI MCP 客户端（40 工具）
+
+在支持 Streamable HTTP MCP 的客户端中配置 `/mcp` 端点与作用域令牌（详见 [`docs/AI_ADAPTATION.md`](docs/AI_ADAPTATION.md)）：
+
+```json
+{
+  "mcpServers": {
+    "homelab-os": {
+      "url": "https://hub.example.ts.net:8443/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_SCOPED_TOKEN"
+      }
+    }
+  }
+}
+```
+
+## 安全与运维护栏
+
+- **三层权限分级**：`L0`（只读查询）、`L1`（受控可逆操作，如非关键服务重启、温控策略、容器启停）、`L2`（高危操作如远程重启，强制校验 `confirm: true` 与命令行 `--confirm`）。
+- **关键服务硬阻断**：控制面与 Spoke 双端强制保护 `sshd`、`ssh`、`tailscaled`、`tailscale`、`dropbear`、`dnsmasq`、`network`、`winmgmt`、`rpcss`、`systemd-*` 及所有 macOS `com.apple.*` 系统服务，防止远程失联。
+- **主机隔离与最小暴露**：支持按策略硬隔离指定高敏主机；Hub 仅部署在局域网或可信 Tailscale VPN 内，严禁直接暴露到公网。详见 [`SECURITY.md`](SECURITY.md)。
+- **独立守护回滚**：网关网络改动均通过备份-应用-确认事务，超时未确认由独立进程自动回滚，`:4443` 救援页始终可用。
+
+## 开发与测试
+
+```bash
+pnpm install
+pnpm dev          # 启动前端开发服务器
+pnpm lint         # ESLint 检查
+pnpm test         # 运行全部前端架构/i18n/卫生测试 + Go 全量测试
+pnpm build        # TypeScript 类型检查 + 生产构建
+```
+
+目录结构、代码约定与提交流程见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
+
+## 许可证与致谢
+
+- 许可证：[MITNC-1.0](LICENSE)（MIT + NO CLAUDE）。版权所有 (c) 2026 HomeLab OS contributors。条款与 MIT 相近，可使用、修改、分发和商用，须保留许可证全文；不授权给 Anthropic 及其关联方。你自己使用 AI 编程工具安装和修改本项目不受限制。它属于源码可用许可证，不是 OSI 认可的开源许可证。
+- 上游致谢：本项目基于 [`imetn/homelab-os`](https://github.com/imetn/homelab-os) 持续演进，并沿用其网关核心、事务回滚与前端设计体系。
+- 第三方组件：包含 [Liquid Glass UI](vendor/liquid-glass)（MIT）和 Natural Earth 地图数据（公有领域）。产品名称与标志归各自所有者，仅用于识别。
