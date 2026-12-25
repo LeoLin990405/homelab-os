@@ -89,12 +89,12 @@ func TestGlobalAndSubFlagParsing(t *testing.T) {
 		t.Fatal("expected error for --timeout 0")
 	}
 
-	// Subcommand flags after positionals (e.g. hl logs leo-01 k3s -n 15).
-	vals, pos, err := parseSubFlags([]string{"leo-01", "k3s", "-n", "15"}, map[string]bool{"lines": true}, map[string]string{"n": "lines"})
+	// Subcommand flags after positionals (e.g. hl logs k3s-01 k3s -n 15).
+	vals, pos, err := parseSubFlags([]string{"k3s-01", "k3s", "-n", "15"}, map[string]bool{"lines": true}, map[string]string{"n": "lines"})
 	if err != nil {
 		t.Fatalf("parseSubFlags: %v", err)
 	}
-	if vals["lines"] != "15" || len(pos) != 2 || pos[0] != "leo-01" || pos[1] != "k3s" {
+	if vals["lines"] != "15" || len(pos) != 2 || pos[0] != "k3s-01" || pos[1] != "k3s" {
 		t.Fatalf("unexpected sub flags: vals=%v pos=%v", vals, pos)
 	}
 
@@ -115,7 +115,7 @@ func TestCoerceArgValue(t *testing.T) {
 		{"80", int64(80)},
 		{"-12", int64(-12)},
 		{"0123", "0123"},
-		{"leo-01", "leo-01"},
+		{"k3s-01", "k3s-01"},
 		{"a=b", "a=b"},
 		{"True", "True"},
 	}
@@ -126,11 +126,11 @@ func TestCoerceArgValue(t *testing.T) {
 		}
 	}
 
-	parsed, err := parseKeyValueArgs([]string{"host=leo-01", "lines=50", "confirm=true", "filter=a=b"})
+	parsed, err := parseKeyValueArgs([]string{"host=k3s-01", "lines=50", "confirm=true", "filter=a=b"})
 	if err != nil {
 		t.Fatalf("parseKeyValueArgs: %v", err)
 	}
-	if parsed["host"] != "leo-01" || parsed["lines"] != int64(50) || parsed["confirm"] != true || parsed["filter"] != "a=b" {
+	if parsed["host"] != "k3s-01" || parsed["lines"] != int64(50) || parsed["confirm"] != true || parsed["filter"] != "a=b" {
 		t.Fatalf("unexpected parsed map: %#v", parsed)
 	}
 	if _, err := parseKeyValueArgs([]string{"noequals"}); err == nil {
@@ -181,41 +181,41 @@ func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
 				"generatedAt": 1735000000000,
 				"healthScore": 94,
 				"statusLabel": "Healthy",
-				"summary": "2/3 online | 1 standby",
+				"summary": "5/6 online | 1 standby",
 				"items": [
-					{"id":"thermal-m5","severity":"warn","category":"thermal","nodeId":"m5","title":"m5 warm","summary":"CPU 83C","cause":"ollama 95%"}
+					{"id":"thermal-mac-pro","severity":"warn","category":"thermal","nodeId":"mac-pro","title":"mac-pro warm","summary":"CPU 83C","cause":"ollama 95%"}
 				]
 			}`))
 		case "/api/v2/machines":
 			_, _ = w.Write([]byte(`{
 				"fleet": {
 					"total": 6, "online": 5, "alertCount": 1,
-					"alerts": [{"nodeId":"m5","nodeName":"M5","kind":"temp_high","severity":"warn","detail":"CPU 83C"}],
+					"alerts": [{"nodeId":"mac-pro","nodeName":"Mac Pro","kind":"temp_high","severity":"warn","detail":"CPU 83C"}],
 					"nodes": [
-						{"id":"leo-01","name":"Leo 01","group":"K3s 集群","tags":["k3s","ubuntu"],"host":"198.51.100.11","online":true,"latencyMs":1.4,"load1":0.42,"memUsedGb":6.2,"memTotalGb":32,"diskUsedGb":40,"diskTotalGb":200,"tempC":44.5},
-						{"id":"m5","name":"M5 Max","group":"桌面与分身","tags":["macos","primary"],"host":"198.51.100.12","online":true,"latencyMs":0.8,"load1":3.10,"memUsedGb":48.0,"memTotalGb":64,"volumes":[{"mount":"/","usedGb":420,"totalGb":1000,"usedPct":42}],"tempC":83.2,"alerts":[{"nodeId":"m5","nodeName":"M5","kind":"temp_high","severity":"warn","detail":"CPU 83C"}]},
-						{"id":"n305","name":"N305 Win","group":"桌面与分身","tags":["windows","ego"],"host":"198.51.100.13","mac":"02:00:00:00:00:11","powerMode":"on-demand","online":false},
-						{"id":"vps-bwg","name":"VPS BWG","group":"云端 VPS","tags":["vps","us"],"host":"198.51.100.14","online":true,"latencyMs":145.0,"load1":0.18,"tempC":38.0},
-						{"id":"r4s","name":"R4S","group":"路由与网络","tags":["router"],"host":"198.51.100.15","online":true,"latencyMs":0.5,"load1":0.12,"tempC":24.0},
-						{"id":"ha500","name":"HA500","group":"NAS 与存储","tags":["nas"],"host":"198.51.100.16","online":true,"latencyMs":1.1,"load1":0.25,"tempC":51.0}
+						{"id":"k3s-01","name":"K3s 01","group":"K3s 集群","tags":["k3s","ubuntu"],"host":"198.51.100.11","online":true,"latencyMs":1.4,"load1":0.42,"memUsedGb":6.2,"memTotalGb":32,"diskUsedGb":40,"diskTotalGb":200,"tempC":44.5},
+						{"id":"mac-pro","name":"Mac Pro","group":"桌面与分身","tags":["macos","primary"],"host":"198.51.100.12","online":true,"latencyMs":0.8,"load1":3.10,"memUsedGb":48.0,"memTotalGb":64,"volumes":[{"mount":"/","usedGb":420,"totalGb":1000,"usedPct":42}],"tempC":83.2,"alerts":[{"nodeId":"mac-pro","nodeName":"Mac Pro","kind":"temp_high","severity":"warn","detail":"CPU 83C"}]},
+						{"id":"win-box","name":"Win Box","group":"桌面与分身","tags":["windows","ego"],"host":"198.51.100.13","mac":"02:00:00:00:00:11","powerMode":"on-demand","online":false},
+						{"id":"vps-us","name":"VPS US","group":"云端 VPS","tags":["vps","us"],"host":"198.51.100.14","online":true,"latencyMs":145.0,"load1":0.18,"tempC":38.0},
+						{"id":"router-1","name":"Router 1","group":"路由与网络","tags":["router"],"host":"198.51.100.15","online":true,"latencyMs":0.5,"load1":0.12,"tempC":24.0},
+						{"id":"nas-primary","name":"NAS Primary","group":"NAS 与存储","tags":["nas"],"host":"198.51.100.16","online":true,"latencyMs":1.1,"load1":0.25,"tempC":51.0}
 					]
 				},
 				"spoke": {
-					"source": "m4a",
+					"source": "mac-mini",
 					"hosts": [
-						{"hostId":"leo-01","services":[{"name":"k3s","state":"running"},{"name":"sshd","state":"running"}]},
-						{"hostId":"m5","services":[{"name":"homelab-spoke","state":"running"}]}
+						{"hostId":"k3s-01","services":[{"name":"k3s","state":"running"},{"name":"sshd","state":"running"}]},
+						{"hostId":"mac-pro","services":[{"name":"homelab-spoke","state":"running"}]}
 					]
 				},
 				"spokes": [
-					{"id":"m4a","capabilities":["fnos","k3s","ops","thermal"],"priority":10,"lastSeen":1735000000000,"online":true}
+					{"id":"mac-mini","capabilities":["fnos","k3s","ops","thermal"],"priority":10,"lastSeen":1735000000000,"online":true}
 				]
 			}`))
 		case "/api/v2/actions":
 			_, _ = w.Write([]byte(`{
-				"spokes": [{"id":"m4a","capabilities":["fnos","k3s","ops"],"priority":10,"lastSeen":1735000000000,"online":true}],
+				"spokes": [{"id":"mac-mini","capabilities":["fnos","k3s","ops"],"priority":10,"lastSeen":1735000000000,"online":true}],
 				"catalog": [{"name":"machine.services","tier":"L0","scope":"read","capability":"ops","timeoutSec":20,"description":"Inspect services"}],
-				"recent": [{"id":"act_1","action":"machine.service_logs","target":"leo-01/k3s","tier":"L0","actor":"cli","spokeId":"m4a","status":"ok","durationMs":142,"createdAt":1735000000000}]
+				"recent": [{"id":"act_1","action":"machine.service_logs","target":"k3s-01/k3s","tier":"L0","actor":"cli","spokeId":"mac-mini","status":"ok","durationMs":142,"createdAt":1735000000000}]
 			}`))
 		case "/api/v2/egress/audit":
 			_, _ = w.Write([]byte(`{
@@ -235,7 +235,7 @@ func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
 			_, _ = w.Write([]byte(`{
 				"windowHours": 24, "stepSec": 300,
 				"nodes": {
-					"leo-01": [{"at":1735000000000,"online":true,"tempC":45.1,"load1":0.5,"memPct":21.3,"latencyMs":1.2}]
+					"k3s-01": [{"at":1735000000000,"online":true,"tempC":45.1,"load1":0.5,"memPct":21.3,"latencyMs":1.2}]
 				}
 			}`))
 		case "/api/v2/actions/run":
@@ -256,9 +256,9 @@ func writeMockActionResponse(w http.ResponseWriter, body map[string]any) {
 	switch action {
 	case "machine.services":
 		result = map[string]any{
-			"hostId": "m5", "hostname": "m5.local", "os": "macOS 15.4", "arch": "arm64",
+			"hostId": "mac-pro", "hostname": "mac-pro.local", "os": "macOS 15.4", "arch": "arm64",
 			"load1": 2.1, "load5": 1.9, "load15": 1.7, "memUsedGb": 32.0, "memTotalGb": 64.0, "diskUsedGb": 400.0, "diskTotalGb": 1000.0, "diskPct": 40.0,
-			"services": []map[string]any{{"name": "com.leo.homelab-spoke", "state": "running", "kind": "launchd", "pid": 421}},
+			"services": []map[string]any{{"name": "com.homelabos.spoke", "state": "running", "kind": "launchd", "pid": 421}},
 			"ports":    []map[string]any{{"port": 52888, "process": "CrossDesk", "addr": "*", "pid": 512}},
 			"topProcs": []map[string]any{
 				{"pid": 1, "cpuPct": 45.2, "memPct": 8.1, "name": "ollama"},
@@ -268,17 +268,17 @@ func writeMockActionResponse(w http.ResponseWriter, body map[string]any) {
 	case "machine.service_logs":
 		result = map[string]any{
 			"host": args["host"], "os": "linux", "service": args["service"], "lines": args["lines"],
-			"logs": "Dec 25 10:00:01 leo-01 k3s[100]: ready\nDec 25 10:00:02 leo-01 k3s[100]: synced",
+			"logs": "Dec 25 10:00:01 k3s-01 k3s[100]: ready\nDec 25 10:00:02 k3s-01 k3s[100]: synced",
 		}
 	case "compute.k3s_overview":
 		result = map[string]any{
 			"online": true, "nodeCount": 3, "readyNodes": 3, "totalPods": 40, "runningPods": 39, "unhealthyCount": 1,
-			"nodes":         []map[string]any{{"name": "leo-01", "ready": true, "roles": []string{"control-plane"}, "ip": "198.51.100.11", "version": "v1.31.1"}},
+			"nodes":         []map[string]any{{"name": "k3s-01", "ready": true, "roles": []string{"control-plane"}, "ip": "198.51.100.11", "version": "v1.31.1"}},
 			"namespaces":    []map[string]any{{"name": "default", "total": 10, "running": 10}},
-			"unhealthyPods": []map[string]any{{"namespace": "apps", "name": "worker-0", "phase": "Pending", "reason": "Unschedulable", "restarts": 2, "node": "leo-02"}},
+			"unhealthyPods": []map[string]any{{"namespace": "apps", "name": "worker-0", "phase": "Pending", "reason": "Unschedulable", "restarts": 2, "node": "k3s-02"}},
 		}
 	case "compute.k3s_pods":
-		result = map[string]any{"total": 1, "pods": []map[string]any{{"namespace": "apps", "name": "web-1", "phase": "Running", "node": "leo-01", "restarts": 0}}}
+		result = map[string]any{"total": 1, "pods": []map[string]any{{"namespace": "apps", "name": "web-1", "phase": "Running", "node": "k3s-01", "restarts": 0}}}
 	case "compute.k3s_pod_logs":
 		result = map[string]any{"namespace": args["namespace"], "pod": args["pod"], "logs": "pod started ok"}
 	case "compute.velero_status":
@@ -290,7 +290,7 @@ func writeMockActionResponse(w http.ResponseWriter, body map[string]any) {
 	case "compute.longhorn_status":
 		result = map[string]any{
 			"total": 1, "attached": 1, "degraded": 0,
-			"volumes": []map[string]any{{"name": "pvc-123", "pvc": "pg-data", "namespace": "db", "state": "attached", "robustness": "healthy", "node": "leo-01", "sizeGb": 20.0, "actualGb": 4.2}},
+			"volumes": []map[string]any{{"name": "pvc-123", "pvc": "pg-data", "namespace": "db", "state": "attached", "robustness": "healthy", "node": "k3s-01", "sizeGb": 20.0, "actualGb": 4.2}},
 		}
 	case "nas.status":
 		result = map[string]any{
@@ -312,7 +312,7 @@ func writeMockActionResponse(w http.ResponseWriter, body map[string]any) {
 	case "thermal.status":
 		result = []map[string]any{{
 			"telemetry": map[string]any{
-				"host_id": "m5", "driver": "applesmc",
+				"host_id": "mac-pro", "driver": "applesmc",
 				"temperatures": map[string]any{"cpu_avg": 52.3, "cpu_max": 64.1},
 				"fans":         []map[string]any{{"rpm": 1800}},
 			},
@@ -330,7 +330,7 @@ func writeMockActionResponse(w http.ResponseWriter, body map[string]any) {
 		"target":     "mock",
 		"tier":       "L0",
 		"actor":      "cli",
-		"spokeId":    "m4a",
+		"spokeId":    "mac-mini",
 		"status":     "ok",
 		"durationMs": 42,
 		"result":     json.RawMessage(rawResult),
@@ -354,7 +354,7 @@ func TestStatusLsAndJSONRendering(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("hl status failed (code=%d): %s", code, errOut)
 	}
-	for _, want := range []string{"Fleet Health: 94/100", "Smart Insights (1)", "m5 warm", "Online Spokes (1)", "Key Alerts (1)"} {
+	for _, want := range []string{"Fleet Health: 94/100", "Smart Insights (1)", "mac-pro warm", "Online Spokes (1)", "Key Alerts (1)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("hl status missing %q in:\n%s", want, out)
 		}
@@ -375,10 +375,10 @@ func TestStatusLsAndJSONRendering(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("hl ls failed: %s", errOut)
 	}
-	idxM5 := strings.Index(out, "\nm5")
-	idxLeo := strings.Index(out, "\nleo-01")
-	if idxM5 < 0 || idxLeo < 0 || idxM5 > idxLeo {
-		t.Errorf("expected m5 (83.2C) sorted before leo-01 (44.5C):\n%s", out)
+	idxMac := strings.Index(out, "\nmac-pro")
+	idxK3s := strings.Index(out, "\nk3s-01")
+	if idxMac < 0 || idxK3s < 0 || idxMac > idxK3s {
+		t.Errorf("expected mac-pro (83.2C) sorted before k3s-01 (44.5C):\n%s", out)
 	}
 	mu.Lock()
 	last := (*reqs)[len(*reqs)-1]
@@ -396,8 +396,8 @@ func TestStatusLsAndJSONRendering(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &lsDoc); err != nil {
 		t.Fatalf("hl ls --json invalid: %v", err)
 	}
-	if len(lsDoc.Fleet.Nodes) != 6 || lsDoc.Fleet.Nodes[0].ID != "leo-01" {
-		t.Errorf("expected leo-01 (2 svcs) first when sorted by services, got %+v", lsDoc.Fleet.Nodes)
+	if len(lsDoc.Fleet.Nodes) != 6 || lsDoc.Fleet.Nodes[0].ID != "k3s-01" {
+		t.Errorf("expected k3s-01 (2 svcs) first when sorted by services, got %+v", lsDoc.Fleet.Nodes)
 	}
 }
 
@@ -405,21 +405,21 @@ func TestLsGroupAliasAndTagFiltering(t *testing.T) {
 	srv, reqs, mu := newMockHub(t)
 
 	cases := []struct {
-		group       string
-		wantIDs     []string
-		wantOnline  int
-		wantAlerts  int
+		group      string
+		wantIDs    []string
+		wantOnline int
+		wantAlerts int
 	}{
-		{"k3s", []string{"leo-01"}, 1, 0},
-		{"vps", []string{"vps-bwg"}, 1, 0},
-		{"cloud", []string{"vps-bwg"}, 1, 0},
-		{"nas", []string{"ha500"}, 1, 0},
-		{"storage", []string{"ha500"}, 1, 0},
-		{"router", []string{"r4s"}, 1, 0},
-		{"network", []string{"r4s"}, 1, 0},
-		{"desktop", []string{"m5", "n305"}, 1, 1},
-		{"workstation", []string{"m5", "n305"}, 1, 1},
-		{"路由与网络", []string{"r4s"}, 1, 0},
+		{"k3s", []string{"k3s-01"}, 1, 0},
+		{"vps", []string{"vps-us"}, 1, 0},
+		{"cloud", []string{"vps-us"}, 1, 0},
+		{"nas", []string{"nas-primary"}, 1, 0},
+		{"storage", []string{"nas-primary"}, 1, 0},
+		{"router", []string{"router-1"}, 1, 0},
+		{"network", []string{"router-1"}, 1, 0},
+		{"desktop", []string{"mac-pro", "win-box"}, 1, 1},
+		{"workstation", []string{"mac-pro", "win-box"}, 1, 1},
+		{"路由与网络", []string{"router-1"}, 1, 0},
 		{"nonexistent", []string{}, 0, 0},
 	}
 
@@ -461,7 +461,7 @@ func TestPowerConfirmGuardAndWake(t *testing.T) {
 	srv, reqs, mu := newMockHub(t)
 
 	// L2 reboot without --confirm MUST refuse locally without touching Hub.
-	code, _, errOut := runWithMock(t, srv.URL, "power", "leo-01", "reboot")
+	code, _, errOut := runWithMock(t, srv.URL, "power", "k3s-01", "reboot")
 	if code == 0 {
 		t.Fatal("expected non-zero exit when rebooting without --confirm")
 	}
@@ -476,7 +476,7 @@ func TestPowerConfirmGuardAndWake(t *testing.T) {
 	}
 
 	// L2 reboot WITH --confirm calls machine.power with confirm:true.
-	code, _, errOut = runWithMock(t, srv.URL, "power", "leo-01", "reboot", "--confirm")
+	code, _, errOut = runWithMock(t, srv.URL, "power", "k3s-01", "reboot", "--confirm")
 	if code != 0 {
 		t.Fatalf("hl power reboot --confirm failed: %s", errOut)
 	}
@@ -484,12 +484,12 @@ func TestPowerConfirmGuardAndWake(t *testing.T) {
 	rebootReq := (*reqs)[len(*reqs)-1]
 	mu.Unlock()
 	args, _ := rebootReq.Body["args"].(map[string]any)
-	if rebootReq.Body["action"] != "machine.power" || args["host"] != "leo-01" || args["action"] != "reboot" || args["confirm"] != true {
+	if rebootReq.Body["action"] != "machine.power" || args["host"] != "k3s-01" || args["action"] != "reboot" || args["confirm"] != true {
 		t.Fatalf("unexpected reboot payload: %#v", rebootReq.Body)
 	}
 
 	// Wake resolves MAC from /api/v2/machines and dispatches machine.wake.
-	code, _, errOut = runWithMock(t, srv.URL, "power", "n305", "wake")
+	code, _, errOut = runWithMock(t, srv.URL, "power", "win-box", "wake")
 	if code != 0 {
 		t.Fatalf("hl power wake failed: %s", errOut)
 	}
@@ -497,7 +497,7 @@ func TestPowerConfirmGuardAndWake(t *testing.T) {
 	wakeReq := (*reqs)[len(*reqs)-1]
 	mu.Unlock()
 	wArgs, _ := wakeReq.Body["args"].(map[string]any)
-	if wakeReq.Body["action"] != "machine.wake" || wArgs["mac"] != "02:00:00:00:00:11" || wArgs["nodeId"] != "n305" {
+	if wakeReq.Body["action"] != "machine.wake" || wArgs["mac"] != "02:00:00:00:00:11" || wArgs["nodeId"] != "win-box" {
 		t.Fatalf("unexpected wake payload: %#v", wakeReq.Body)
 	}
 }
@@ -506,14 +506,14 @@ func TestHostAndPlatformCommands(t *testing.T) {
 	srv, reqs, mu := newMockHub(t)
 
 	// ps
-	code, out, errOut := runWithMock(t, srv.URL, "ps", "m5")
-	if code != 0 || !strings.Contains(out, "com.leo.homelab-spoke") || !strings.Contains(out, "52888") || !strings.Contains(out, "ollama") {
+	code, out, errOut := runWithMock(t, srv.URL, "ps", "mac-pro")
+	if code != 0 || !strings.Contains(out, "com.homelabos.spoke") || !strings.Contains(out, "52888") || !strings.Contains(out, "ollama") {
 		t.Fatalf("hl ps failed: code=%d err=%s out=\n%s", code, errOut, out)
 	}
 
 	// logs with -n after positionals
-	code, out, errOut = runWithMock(t, srv.URL, "logs", "leo-01", "k3s", "-n", "15")
-	if code != 0 || !strings.Contains(out, "leo-01 k3s[100]: ready") {
+	code, out, errOut = runWithMock(t, srv.URL, "logs", "k3s-01", "k3s", "-n", "15")
+	if code != 0 || !strings.Contains(out, "k3s-01 k3s[100]: ready") {
 		t.Fatalf("hl logs failed: code=%d err=%s out=\n%s", code, errOut, out)
 	}
 	mu.Lock()
@@ -524,16 +524,16 @@ func TestHostAndPlatformCommands(t *testing.T) {
 	}
 
 	// svc + os
-	if code, _, errOut := runWithMock(t, srv.URL, "svc", "leo-01", "nginx", "restart"); code != 0 {
+	if code, _, errOut := runWithMock(t, srv.URL, "svc", "k3s-01", "nginx", "restart"); code != 0 {
 		t.Fatalf("hl svc failed: %s", errOut)
 	}
-	if code, _, _ := runWithMock(t, srv.URL, "svc", "leo-01", "nginx", "kill"); code == 0 {
+	if code, _, _ := runWithMock(t, srv.URL, "svc", "k3s-01", "nginx", "kill"); code == 0 {
 		t.Fatal("expected invalid svc action to fail")
 	}
-	if code, _, errOut := runWithMock(t, srv.URL, "os", "n305", "wsl"); code != 0 {
+	if code, _, errOut := runWithMock(t, srv.URL, "os", "win-box", "wsl"); code != 0 {
 		t.Fatalf("hl os failed: %s", errOut)
 	}
-	if code, _, _ := runWithMock(t, srv.URL, "os", "n305", "badkind"); code == 0 {
+	if code, _, _ := runWithMock(t, srv.URL, "os", "win-box", "badkind"); code == 0 {
 		t.Fatal("expected invalid os kind to fail")
 	}
 
@@ -560,17 +560,17 @@ func TestK3sNASThermalAIRunAndHistory(t *testing.T) {
 		{"k3s", "restart", "apps", "web", "--kind", "deployment"},
 		{"k3s", "velero"},
 		{"k3s", "longhorn"},
-		{"nas", "ha500", "status"},
-		{"nas", "ha500", "storage"},
-		{"nas", "ha500", "docker"},
-		{"nas", "gen8", "files", "/vol1"},
-		{"thermal", "status", "m5"},
-		{"thermal", "diagnose", "m5"},
-		{"thermal", "policy", "m5", "--thermal", "heavy_compute", "--ttl", "60"},
+		{"nas", "nas-primary", "status"},
+		{"nas", "nas-primary", "storage"},
+		{"nas", "nas-primary", "docker"},
+		{"nas", "nas-backup", "files", "/vol1"},
+		{"thermal", "status", "mac-pro"},
+		{"thermal", "diagnose", "mac-pro"},
+		{"thermal", "policy", "mac-pro", "--thermal", "heavy_compute", "--ttl", "60"},
 		{"ai", "spokes"},
 		{"ai", "audit"},
 		{"ai", "catalog"},
-		{"history", "leo-01"},
+		{"history", "k3s-01"},
 	} {
 		code, out, errOut := runWithMock(t, srv.URL, cmd...)
 		if code != 0 {

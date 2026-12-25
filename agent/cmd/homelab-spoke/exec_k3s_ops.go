@@ -194,14 +194,18 @@ func collectK3sOverview(ctx context.Context) *model.SpokeK3sSnapshot {
 	return snap
 }
 
-func collectThermal(ctx context.Context) []model.SpokeThermalHost {
+func collectThermal(ctx context.Context, fallbackHost string) []model.SpokeThermalHost {
 	bin := findHomeTool(".local/bin/fleet-thermal")
 	if bin == "" {
 		return nil
 	}
 	raw, err := runCmd(ctx, bin, "fleet-status", "--json")
 	if err != nil {
-		raw, err = runCmd(ctx, bin, "status", "--host", "m5", "--json")
+		targetHost := spokePolicy.thermalDefault(fallbackHost)
+		if targetHost == "" {
+			return nil
+		}
+		raw, err = runCmd(ctx, bin, "status", "--host", targetHost, "--json")
 		if err != nil {
 			return nil
 		}
@@ -232,7 +236,7 @@ func collectThermal(ctx context.Context) []model.SpokeThermalHost {
 			tel = it
 		}
 		host := strings.ToLower(firstNonEmpty(strField(tel, "host_id"), strField(tel, "host"), strField(it, "host")))
-		if host == "" || host == "m2" {
+		if host == "" || spokePolicy.isBlocked(host) {
 			continue
 		}
 		temps, _ := tel["temperatures"].(map[string]any)
@@ -331,7 +335,7 @@ func collectOps(ctx context.Context) []model.SpokeOpsHost {
 	var out []model.SpokeOpsHost
 	for _, h := range doc.Hosts {
 		name := strings.ToLower(strings.TrimSpace(h.Name))
-		if name == "" || name == "m2" {
+		if name == "" || spokePolicy.isBlocked(name) {
 			continue
 		}
 		item := model.SpokeOpsHost{
@@ -380,22 +384,23 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 
 func (c spokeConfig) execNASAction(ctx context.Context, action string, args map[string]any) (any, error) {
 	profile := strField(args, "profile")
+	profiles := c.effectiveNASProfiles()
 	switch action {
 	case "nas.status":
-		return collectSingleNAS(ctx, profile, c.Profiles, c.NASProbes), nil
+		return collectSingleNAS(ctx, profile, profiles, c.NASProbes), nil
 	case "nas.storage":
 		if disk := strField(args, "disk"); disk != "" {
 			sub := "health"
 			if sm, _ := args["smart"].(bool); sm {
 				sub = "smart"
 			}
-			raw, err := runFnosJSON(ctx, profile, c.Profiles, "storage", sub, disk)
+			raw, err := runFnosJSON(ctx, profile, profiles, "storage", sub, disk)
 			if err != nil {
 				return nil, err
 			}
 			return map[string]any{"profile": profile, "disk": disk, "data": jsonOrRaw(raw)}, nil
 		}
-		raw, err := runFnosJSON(ctx, profile, c.Profiles, "storage", "overview")
+		raw, err := runFnosJSON(ctx, profile, profiles, "storage", "overview")
 		if err != nil {
 			return nil, err
 		}
@@ -406,44 +411,44 @@ func (c spokeConfig) execNASAction(ctx context.Context, action string, args map[
 		arrs, disks := parseFnosStorageRaw(doc)
 		return map[string]any{"profile": profile, "arrays": arrs, "disks": disks}, nil
 	case "nas.docker_ls":
-		return execFnosDockerLs(ctx, profile, c.Profiles)
+		return execFnosDockerLs(ctx, profile, profiles)
 	case "nas.docker_action":
 		act := strings.ToLower(strField(args, "action"))
 		if !slices.Contains([]string{"start", "stop", "restart"}, act) {
 			return nil, errors.New("disallowed docker action")
 		}
 		cid := strField(args, "container")
-		raw, err := runFnosJSON(ctx, profile, c.Profiles, "docker", "container", act, cid)
+		raw, err := runFnosJSON(ctx, profile, profiles, "docker", "container", act, cid)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "profile": profile, "container": cid, "action": act, "result": jsonOrRaw(raw)}, nil
 	case "nas.apps":
-		raw, err := runFnosJSON(ctx, profile, c.Profiles, "app", "list")
+		raw, err := runFnosJSON(ctx, profile, profiles, "app", "list")
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"profile": profile, "data": jsonOrRaw(raw)}, nil
 	case "nas.files":
 		if q := strField(args, "query"); q != "" {
-			raw, err := runFnosJSON(ctx, profile, c.Profiles, "+search", q)
+			raw, err := runFnosJSON(ctx, profile, profiles, "+search", q)
 			if err != nil {
 				return nil, err
 			}
 			return map[string]any{"profile": profile, "query": q, "data": jsonOrRaw(raw)}, nil
 		}
 		p := firstNonEmpty(strField(args, "path"), "/")
-		raw, err := runFnosJSON(ctx, profile, c.Profiles, "+ls", p)
+		raw, err := runFnosJSON(ctx, profile, profiles, "+ls", p)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"profile": profile, "path": p, "data": jsonOrRaw(raw)}, nil
 	case "nas.downloads":
-		tasks, err := runFnosJSON(ctx, profile, c.Profiles, "download", "ls")
+		tasks, err := runFnosJSON(ctx, profile, profiles, "download", "ls")
 		if err != nil {
 			return map[string]any{"profile": profile, "available": false, "reason": err.Error()}, nil
 		}
-		stat, _ := runFnosJSON(ctx, profile, c.Profiles, "download", "stat")
+		stat, _ := runFnosJSON(ctx, profile, profiles, "download", "stat")
 		return map[string]any{"profile": profile, "available": true, "stat": jsonOrRaw(stat), "tasks": jsonOrRaw(tasks)}, nil
 	}
 	return nil, errors.New("unknown nas action")
@@ -565,8 +570,8 @@ func (c spokeConfig) execThermalAction(ctx context.Context, action string, args 
 		return nil, errors.New("fleet-thermal not found")
 	}
 	host := strings.ToLower(strField(args, "host"))
-	if host == "m2" {
-		return nil, errors.New("host m2 blocked")
+	if spokePolicy.isBlocked(host) {
+		return nil, fmt.Errorf("host %q is blocked by Homelab isolation policy", host)
 	}
 	switch action {
 	case "thermal.status":
@@ -616,8 +621,8 @@ func (c spokeConfig) execOpsAction(ctx context.Context, action string, args map[
 		cmdArgs := []string{"--json"}
 		if only := strField(args, "only"); only != "" {
 			for _, h := range strings.Split(only, ",") {
-				if strings.EqualFold(strings.TrimSpace(h), "m2") {
-					return nil, errors.New("host m2 blocked")
+				if spokePolicy.isBlocked(h) {
+					return nil, fmt.Errorf("host %q is blocked by Homelab isolation policy", strings.TrimSpace(h))
 				}
 			}
 			cmdArgs = append(cmdArgs, "--only", only)
@@ -637,8 +642,8 @@ func (c spokeConfig) execOpsAction(ctx context.Context, action string, args map[
 			return nil, errors.New("fleet-ego not found")
 		}
 		node := strings.ToLower(strField(args, "node"))
-		if !slices.Contains([]string{"m5", "m4a", "n305", "nucbox"}, node) {
-			return nil, errors.New("invalid ego node")
+		if !spokePolicy.isEgoAllowed(node) {
+			return nil, errors.New("invalid or unauthorized ego node")
 		}
 		raw, err := runCmd(ctx, bin, "check", node)
 		return map[string]any{"node": node, "ready": err == nil, "output": strings.TrimSpace(string(raw))}, nil

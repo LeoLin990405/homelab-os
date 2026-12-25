@@ -625,8 +625,8 @@ func (c spokeConfig) execMachineServices(ctx context.Context, args map[string]an
 	if host == "" {
 		return nil, errors.New("host is required")
 	}
-	if host == "m2" || strings.Contains(host, "m2") {
-		return nil, errors.New("host m2 blocked")
+	if spokePolicy.isBlocked(host) {
+		return nil, errors.New("host is blocked by Homelab isolation policy")
 	}
 	if host == strings.ToLower(strings.TrimSpace(c.SpokeID)) {
 		d := collectLocalHost(ctx, c.SpokeID)
@@ -636,24 +636,14 @@ func (c spokeConfig) execMachineServices(ctx context.Context, args map[string]an
 		return d, nil
 	}
 
-	// Both m5 and m4a maintain matching Tailscale SSH aliases in ~/.ssh/config;
-	// VPS nodes without local aliases connect directly via Tailscale root@<addr>.
-	sshTarget := host
-	switch host {
-	case "n305", "nucbox":
+	sshTarget, osName := spokePolicy.hostTarget(host)
+	switch osName {
+	case "windows":
 		return probeWindowsHostServices(ctx, host, sshTarget)
-	case "r4s":
-		return probeOpenWrtRouterServices(ctx, host, "r4s-direct")
-	case "datang":
-		return probeOpenWrtRouterServices(ctx, host, "datang-direct")
-	case "n100":
-		return probeOpenWrtRouterServices(ctx, host, "n100")
-	case "gen8":
-		sshTarget = "farm-gen8-readonly"
-	case "vps-bwg", "vps-gcp", "vps-hostodo", "vps-racknerd", "vps-kimi", "vps-siyuan-sj01", "vps-siyuan-fl01":
-		sshTarget = host
+	case "openwrt":
+		return probeOpenWrtRouterServices(ctx, host, sshTarget)
 	default:
-		if strings.HasPrefix(host, "vps-") && targetAddr != "" && !strings.HasPrefix(targetAddr, "-") {
+		if sshTarget == host && strings.HasPrefix(host, "vps-") && targetAddr != "" && !strings.HasPrefix(targetAddr, "-") {
 			sshTarget = "root@" + targetAddr
 		}
 	}
@@ -696,7 +686,7 @@ if platform.system() == "Darwin":
 else:
     if shutil.which("systemctl"):
         r = subprocess.run(["systemctl", "list-units", "--type=service", "--all", "--no-pager", "--no-legend"], capture_output=True, text=True, timeout=5)
-        kws = ("k3s","docker","containerd","tailscale","sing-box","xray","mihomo","nginx","caddy","ssh","ha500","fleet","memfw","qmd","lancedb","postgres","redis","minio","node_exporter","prometheus","crossdesk","gitea","cloudflared","frp","hysteria","v2ray","smb","ollama","qdrant","vless","trojan")
+        kws = ("k3s","docker","containerd","tailscale","sing-box","xray","mihomo","nginx","caddy","ssh","fleet","memfw","qmd","lancedb","postgres","redis","minio","node_exporter","prometheus","crossdesk","gitea","cloudflared","frp","hysteria","v2ray","smb","ollama","qdrant","vless","trojan")
         for line in r.stdout.splitlines():
             p = line.split(None, 4)
             if len(p) < 4: continue
@@ -745,20 +735,17 @@ PY`
 	return &detail, nil
 }
 
-var defaultSweepHosts = []string{
-	"n305", "r4s", "datang",
-	"leo-01", "leo-02", "leo-03",
-	"ha500", "gen8",
-	"vps-bwg", "vps-gcp", "vps-hostodo", "vps-racknerd", "vps-kimi", "vps-siyuan-sj01", "vps-siyuan-fl01",
-}
-
 func (c spokeConfig) collectRemoteHostsSweep(ctx context.Context) []model.SpokeHostDetail {
+	sweepHosts := spokePolicy.sweepHosts()
+	if len(sweepHosts) == 0 {
+		return nil
+	}
 	sem := make(chan struct{}, 6)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	out := make([]model.SpokeHostDetail, 0, len(defaultSweepHosts))
-	for _, h := range defaultSweepHosts {
-		if strings.EqualFold(h, c.SpokeID) {
+	out := make([]model.SpokeHostDetail, 0, len(sweepHosts))
+	for _, h := range sweepHosts {
+		if strings.EqualFold(h, c.SpokeID) || spokePolicy.isBlocked(h) {
 			continue
 		}
 		wg.Add(1)

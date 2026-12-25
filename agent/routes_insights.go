@@ -63,8 +63,11 @@ func evaluateNodeThermalInsight(
 	hasTh bool,
 	hd *model.SpokeHostDetail,
 ) (*SmartInsightItem, int) {
-	lowID := strings.ToLower(n.ID)
-	isMac := lowID == "m5" || lowID == "m4a"
+	hdOS := ""
+	if hd != nil {
+		hdOS = hd.OS
+	}
+	isMac := isMacOSString(n.OS) || isMacOSString(hdOS) || (hasTh && strings.Contains(strings.ToLower(th.Driver), "applesmc"))
 	if isMac {
 		avgT := n.TempC
 		if hasTh && th.CPUAvgC != nil {

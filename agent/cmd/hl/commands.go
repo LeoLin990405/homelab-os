@@ -470,7 +470,7 @@ func (a *appContext) cmdK3s(ctx context.Context, args []string) error {
 
 func (a *appContext) cmdNAS(ctx context.Context, args []string) error {
 	if len(args) < 2 {
-		return errors.New("usage: hl nas <ha500|gen8> <status|storage|docker|files> [extra]")
+		return errors.New("usage: hl nas <profile> <status|storage|docker|files> [extra]")
 	}
 	profile := strings.ToLower(strings.TrimSpace(args[0]))
 	sub := strings.ToLower(strings.TrimSpace(args[1]))

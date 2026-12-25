@@ -180,7 +180,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now homelab-spoke.service
 ```
 
-> 跨主机原生运维（`machine.services`、`machine.service_logs`、`machine.service_control`、`machine.os_inspect`、`machine.power`）通过 Spoke 本机 `~/.ssh/config` 别名访问目标节点，不在仓库中硬编码任何 IP 或凭据。
+> 跨主机原生运维（`machine.services`、`machine.service_logs`、`machine.service_control`、`machine.os_inspect`、`machine.power`）通过 Hub 下发的 `SpokePolicy`（源自网关 `site.json` 的 `controlPlane` 与 `fleetNodes` 中的 `sshAlias`/`os`/`sweep` 字段）结合 Spoke 本机 `~/.ssh/config` 别名执行，仓库源码中零硬编码主机名、IP 或凭据；也可通过 `HOMELAB_BLOCKED_HOSTS`、`HOMELAB_SWEEP_HOSTS`、`HOMELAB_NAS_PROFILES`、`HOMELAB_KNOWLEDGE_HOST` 环境变量提供本地兜底。
 
 ---
 

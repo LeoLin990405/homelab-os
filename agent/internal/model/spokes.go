@@ -309,6 +309,21 @@ type SpokeHostDetail struct {
 	TopProcs        []SpokeHostProc    `json:"topProcs,omitempty"`
 }
 
+type SpokeHostTarget struct {
+	SSHTarget string `json:"sshTarget,omitempty"`
+	OS        string `json:"os,omitempty"`
+}
+
+type SpokePolicy struct {
+	BlockedHosts    []string                   `json:"blockedHosts,omitempty"`
+	AllowedEgoNodes []string                   `json:"allowedEgoNodes,omitempty"`
+	NASProfiles     []string                   `json:"nasProfiles,omitempty"`
+	SweepHosts      []string                   `json:"sweepHosts,omitempty"`
+	KnowledgeHost   string                     `json:"knowledgeHost,omitempty"`
+	ThermalDefault  string                     `json:"thermalDefault,omitempty"`
+	HostTargets     map[string]SpokeHostTarget `json:"hostTargets,omitempty"`
+}
+
 type SpokeSnapshot struct {
 	Source        string                  `json:"source"`
 	UpdatedAt     int64                   `json:"updatedAt"`

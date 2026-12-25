@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"homelab-agent/internal/auth"
 )
@@ -15,16 +16,57 @@ var (
 	safeTokenRe = regexp.MustCompile(`^[a-zA-Z0-9._:/-]{1,128}$`)
 	safeK8sRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,126}[a-z0-9]?$`)
 
-	blockedHosts         = []string{"m2"}
+	policyMu             sync.RWMutex
+	blockedHosts         []string
+	allowedEgoNodes      []string
 	protectedK8sNS       = []string{"kube-system", "longhorn-system", "cert-manager", "kube-public", "kube-node-lease"}
 	allowedDockerActs    = []string{"start", "stop", "restart"}
 	allowedServiceActs   = []string{"restart", "start", "stop"}
 	allowedInspectKinds  = []string{"updates", "wsl", "uci", "pmset", "info"}
 	criticalServices     = []string{"sshd", "ssh", "tailscaled", "tailscale", "tailscale.ipn", "dropbear", "dnsmasq", "network", "winmgmt", "rpcss"}
-	allowedEgoNodes      = []string{"m5", "m4a", "n305", "nucbox"}
 	allowedThermal       = []string{"server_balanced", "heavy_compute", "meeting_quiet"}
 	allowedBattery       = []string{"hold_65", "pause_charge", "topup_100"}
 )
+
+func normalizePolicyList(items []string) []string {
+	var out []string
+	for _, item := range items {
+		v := strings.ToLower(strings.TrimSpace(item))
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// SetPolicy updates the runtime host-isolation blocklist and optional Ego-lite node allowlist.
+func SetPolicy(blocked, egoNodes []string) {
+	b := normalizePolicyList(blocked)
+	e := normalizePolicyList(egoNodes)
+	policyMu.Lock()
+	blockedHosts = b
+	allowedEgoNodes = e
+	policyMu.Unlock()
+}
+
+// IsBlockedHost reports whether host is in the configured runtime blocklist.
+func IsBlockedHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" {
+		return false
+	}
+	policyMu.RLock()
+	blocked := slices.Contains(blockedHosts, h)
+	policyMu.RUnlock()
+	return blocked
+}
+
+func currentAllowedEgoNodes() []string {
+	policyMu.RLock()
+	out := append([]string(nil), allowedEgoNodes...)
+	policyMu.RUnlock()
+	return out
+}
 
 // ActionSpec describes one allowlisted control-plane action executed by a Spoke.
 type ActionSpec struct {
@@ -75,7 +117,7 @@ func checkHostAllowed(host string) error {
 	if h == "" {
 		return nil
 	}
-	if slices.Contains(blockedHosts, h) {
+	if IsBlockedHost(h) {
 		return fmt.Errorf("host %q is blocked by Homelab isolation policy", h)
 	}
 	if !safeIDRe.MatchString(h) {
@@ -390,11 +432,14 @@ func thermalOpsSpecs() []ActionSpec {
 			Description: "Verify Ego-lite browser readiness on an authorized host", TimeoutSec: 25,
 			validate: func(args map[string]any) error {
 				n := strings.ToLower(strArg(args, "node"))
+				if n == "" {
+					return errors.New("node is required")
+				}
 				if err := checkHostAllowed(n); err != nil {
 					return err
 				}
-				if !slices.Contains(allowedEgoNodes, n) {
-					return errors.New("node must be one of m5, m4a, n305, nucbox")
+				if allowed := currentAllowedEgoNodes(); len(allowed) > 0 && !slices.Contains(allowed, n) {
+					return fmt.Errorf("node %q is not in configured allowedEgoNodes", n)
 				}
 				return nil
 			},
@@ -458,7 +503,7 @@ func machineNativeSpecs() []ActionSpec {
 		},
 		{
 			Name: "machine.power", Tier: "L2", Scope: auth.ScopeOps, Capability: "ops",
-			Description: "Guarded native host reboot requiring explicit confirm=true (m2 and macOS protected)", TimeoutSec: 20,
+			Description: "Guarded native host reboot requiring explicit confirm=true (blocked hosts and macOS protected)", TimeoutSec: 20,
 			validate: func(args map[string]any) error {
 				if err := requireAllowedHost(args); err != nil {
 					return err

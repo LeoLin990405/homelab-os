@@ -38,29 +38,26 @@ func resolveNativeHost(spokeID, rawHost string) (nativeHostTarget, error) {
 	if h == "" {
 		return nativeHostTarget{}, errors.New("host is required")
 	}
-	if h == "m2" || strings.Contains(h, "m2") {
-		return nativeHostTarget{}, errors.New("host m2 is blocked by Homelab isolation policy")
+	if spokePolicy.isBlocked(h) {
+		return nativeHostTarget{}, fmt.Errorf("host %q is blocked by Homelab isolation policy", h)
 	}
 	if !nativeHostIDRe.MatchString(h) {
 		return nativeHostTarget{}, errors.New("invalid host identifier")
 	}
 	localMatch := strings.EqualFold(h, strings.TrimSpace(spokeID))
-	switch h {
-	case "n305", "nucbox":
-		return nativeHostTarget{Host: h, SSHTarget: h, OS: "windows"}, nil
-	case "r4s":
-		return nativeHostTarget{Host: h, SSHTarget: "r4s-direct", OS: "openwrt"}, nil
-	case "datang":
-		return nativeHostTarget{Host: h, SSHTarget: "datang-direct", OS: "openwrt"}, nil
-	case "n100":
-		return nativeHostTarget{Host: h, SSHTarget: "n100", OS: "openwrt"}, nil
-	case "m5", "m4a":
-		return nativeHostTarget{Host: h, SSHTarget: h, OS: "macos", Local: localMatch && runtime.GOOS == "darwin"}, nil
-	case "gen8":
-		return nativeHostTarget{Host: h, SSHTarget: "farm-gen8-readonly", OS: "linux"}, nil
-	default:
-		return nativeHostTarget{Host: h, SSHTarget: h, OS: "linux", Local: localMatch && runtime.GOOS == "linux"}, nil
+	sshTarget, osName := spokePolicy.hostTarget(h)
+	switch osName {
+	case "darwin":
+		osName = "macos"
+	case "":
+		if localMatch && runtime.GOOS == "darwin" {
+			osName = "macos"
+		} else {
+			osName = "linux"
+		}
 	}
+	isLocal := localMatch && ((osName == "macos" && runtime.GOOS == "darwin") || (osName == "linux" && runtime.GOOS == "linux"))
+	return nativeHostTarget{Host: h, SSHTarget: sshTarget, OS: osName, Local: isLocal}, nil
 }
 
 func execStdout(cmd *exec.Cmd) ([]byte, error) {

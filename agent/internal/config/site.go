@@ -64,23 +64,35 @@ type HostServiceDef struct {
 
 // FleetNodeConfig describes an external Homelab node probed periodically for the overview fleet card.
 type FleetNodeConfig struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Role       string   `json:"role,omitempty"`
-	Group      string   `json:"group,omitempty"`
-	Host       string   `json:"host"`
-	Port       int      `json:"port,omitempty"`
-	URL        string   `json:"url,omitempty"`
-	MetricsURL string   `json:"metricsUrl,omitempty"`
-	WebURL     string   `json:"webUrl,omitempty"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Role         string   `json:"role,omitempty"`
+	Group        string   `json:"group,omitempty"`
+	Host         string   `json:"host"`
+	Port         int      `json:"port,omitempty"`
+	URL          string   `json:"url,omitempty"`
+	MetricsURL   string   `json:"metricsUrl,omitempty"`
+	WebURL       string   `json:"webUrl,omitempty"`
 	MAC          string   `json:"mac,omitempty"`
 	PowerMode    string   `json:"powerMode,omitempty"` // "always-on" (default) | "on-demand"
+	OS           string   `json:"os,omitempty"`        // "linux" | "openwrt" | "macos" | "windows"
+	SSHAlias     string   `json:"sshAlias,omitempty"`  // ~/.ssh/config alias used by Spoke native ops
+	Sweep        bool     `json:"sweep,omitempty"`     // include in primary Spoke periodic host sweep
 	CrossDeskID  string   `json:"crossdeskId,omitempty"`
 	Provider     string   `json:"provider,omitempty"`
 	RenewalDate  string   `json:"renewalDate,omitempty"`
 	BillingCycle string   `json:"billingCycle,omitempty"`
 	Volumes      []string `json:"volumes,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+}
+
+// ControlPlaneConfig holds runtime isolation and Spoke orchestration settings loaded from site.json.
+type ControlPlaneConfig struct {
+	BlockedHosts    []string `json:"blockedHosts,omitempty"`
+	AllowedEgoNodes []string `json:"allowedEgoNodes,omitempty"`
+	NASProfiles     []string `json:"nasProfiles,omitempty"`
+	KnowledgeHost   string   `json:"knowledgeHost,omitempty"`
+	ThermalDefault  string   `json:"thermalDefault,omitempty"`
 }
 
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
@@ -108,6 +120,7 @@ type SiteConfig struct {
 	SpeedNodeLabel       string                 `json:"speedNodeLabel,omitempty"`
 	HostServices         []HostServiceDef       `json:"hostServices,omitempty"`
 	FleetNodes           []FleetNodeConfig      `json:"fleetNodes,omitempty"`
+	ControlPlane         *ControlPlaneConfig    `json:"controlPlane,omitempty"`
 	KernelDirectTracking bool                   `json:"kernelDirectTracking,omitempty"`
 
 	// EscapeInterface is an out-of-band management port that device restrictions never cover.
@@ -300,6 +313,14 @@ func (s *SiteConfig) normalize() {
 		}
 	}
 	s.normalizeStorage()
+	for i := range s.FleetNodes {
+		s.FleetNodes[i].OS = strings.ToLower(strings.TrimSpace(s.FleetNodes[i].OS))
+		s.FleetNodes[i].SSHAlias = strings.TrimSpace(s.FleetNodes[i].SSHAlias)
+	}
+	if s.ControlPlane != nil {
+		s.ControlPlane.KnowledgeHost = strings.TrimSpace(s.ControlPlane.KnowledgeHost)
+		s.ControlPlane.ThermalDefault = strings.ToLower(strings.TrimSpace(s.ControlPlane.ThermalDefault))
+	}
 	// Longer keys match before shorter substrings (e.g. "master-bath" before "master").
 	sort.Slice(s.roomKeysSorted, func(i, j int) bool {
 		if len(s.roomKeysSorted[i]) != len(s.roomKeysSorted[j]) {

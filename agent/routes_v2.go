@@ -32,6 +32,7 @@ func (h servicesRoutes) registerV2(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v2/egress/audit", h.handleV2EgressAudit)
 	mux.HandleFunc("/api/v2/fleet/history", h.handleV2FleetHistory)
 	mux.HandleFunc("/api/v2/insights/live", h.handleV2InsightsLive)
+	mux.HandleFunc("/api/v2/spokes/heartbeat", h.handleV2SpokeHeartbeat)
 	mux.HandleFunc("/api/v2/spokes/poll", h.handleV2SpokePoll)
 	mux.HandleFunc("/api/v2/spokes/result", h.handleV2SpokeResult)
 }
@@ -209,6 +210,29 @@ func requestHasScope(r *http.Request, scope string) bool {
 		return false
 	}
 	return dec.Token.HasScope(scope) || (scope == auth.ScopeRead && dec.Token.HasScope(auth.ScopeOps))
+}
+
+func (h servicesRoutes) handleV2SpokeHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	q := r.URL.Query()
+	if spokeID := strings.TrimSpace(q.Get("spokeId")); spokeID != "" && len(spokeID) <= 64 {
+		var caps []string
+		for _, c := range strings.Split(q.Get("caps"), ",") {
+			if v := strings.TrimSpace(c); v != "" {
+				caps = append(caps, v)
+			}
+		}
+		priority, _ := strconv.Atoi(q.Get("priority"))
+		h.a.actionBus().HeartbeatWithPriority(spokeID, caps, priority)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{
+		"ok":     true,
+		"policy": buildSpokePolicy(h.a.siteConfig()),
+	})
 }
 
 func (h servicesRoutes) handleV2SpokePoll(w http.ResponseWriter, r *http.Request) {

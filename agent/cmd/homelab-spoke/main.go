@@ -90,15 +90,8 @@ func loadConfig(hubFlag, idFlag string, priority, intervalSec int) (spokeConfig,
 	if intervalSec < 30 {
 		intervalSec = 60
 	}
-	profiles := []string{"ha500", "gen8"}
-	if rawP := strings.TrimSpace(os.Getenv("HOMELAB_FNOS_PROFILES")); rawP != "" {
-		profiles = nil
-		for _, p := range strings.Split(rawP, ",") {
-			if v := strings.TrimSpace(p); v != "" {
-				profiles = append(profiles, v)
-			}
-		}
-	}
+	spokePolicy.initFromEnv(envPath)
+	profiles := spokePolicy.nasProfiles()
 	rawProbes := strings.TrimSpace(os.Getenv("HOMELAB_NAS_PROBES"))
 	if rawProbes == "" {
 		rawProbes = readEnvFileValue(envPath, "HOMELAB_NAS_PROBES")
@@ -116,6 +109,36 @@ func loadConfig(hubFlag, idFlag string, priority, intervalSec int) (spokeConfig,
 		Caps:      detectCapabilities(profiles),
 		NASProbes: parseNASProbeDefs(rawProbes),
 	}, nil
+}
+
+func (c spokeConfig) effectiveNASProfiles() []string {
+	if p := spokePolicy.nasProfiles(); len(p) > 0 {
+		return p
+	}
+	return c.Profiles
+}
+
+func (c *spokeConfig) syncHeartbeat(ctx context.Context, client *http.Client) error {
+	path := fmt.Sprintf("/api/v2/spokes/heartbeat?spokeId=%s&caps=%s&priority=%d",
+		url.QueryEscape(c.SpokeID), url.QueryEscape(strings.Join(c.Caps, ",")), c.Priority)
+	code, body, err := c.doJSON(ctx, client, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	if code >= 400 {
+		return fmt.Errorf("heartbeat HTTP %d: %s", code, strings.TrimSpace(string(body)))
+	}
+	var resp struct {
+		OK     bool              `json:"ok"`
+		Policy model.SpokePolicy `json:"policy"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return err
+	}
+	spokePolicy.updateFromHub(resp.Policy)
+	c.Profiles = c.effectiveNASProfiles()
+	c.Caps = detectCapabilities(c.Profiles)
+	return nil
 }
 
 func hasFnosSession(bin string, profiles []string) bool {
@@ -185,7 +208,7 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 	go func() {
 		defer recoverTask("collect.nas")
 		defer wg.Done()
-		nas = collectAllNAS(ctx, c.Profiles, c.NASProbes)
+		nas = collectAllNAS(ctx, c.effectiveNASProfiles(), c.NASProbes)
 	}()
 	go func() {
 		defer recoverTask("collect.k3s")
@@ -195,7 +218,7 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 	go func() {
 		defer recoverTask("collect.thermal")
 		defer wg.Done()
-		thermal = collectThermal(ctx)
+		thermal = collectThermal(ctx, c.SpokeID)
 	}()
 	go func() {
 		defer recoverTask("collect.ops")
@@ -259,6 +282,12 @@ func (c spokeConfig) pushSnapshot(ctx context.Context, client *http.Client) erro
 	}
 	if code >= 400 {
 		return fmt.Errorf("ingest HTTP %d: %s", code, strings.TrimSpace(string(body)))
+	}
+	var resp struct {
+		Policy *model.SpokePolicy `json:"policy"`
+	}
+	if err := json.Unmarshal(body, &resp); err == nil && resp.Policy != nil {
+		spokePolicy.updateFromHub(*resp.Policy)
 	}
 	log.Printf("[spoke] telemetry synced: nas=%d k3s=%v thermal=%d ops=%d", len(snap.NAS), snap.K3s != nil && snap.K3s.Online, len(snap.Thermal), len(snap.Ops))
 	return nil
@@ -382,6 +411,11 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	client := &http.Client{Timeout: 35 * time.Second}
+
+	if err := cfg.syncHeartbeat(ctx, client); err != nil {
+		log.Printf("[spoke] initial heartbeat policy sync warning: %v", err)
+	}
+	log.Printf("[spoke] policy ready id=%s caps=%v profiles=%v sweep=%d", cfg.SpokeID, cfg.Caps, cfg.effectiveNASProfiles(), len(spokePolicy.sweepHosts()))
 
 	if *once {
 		if err := cfg.pushSnapshot(ctx, client); err != nil {

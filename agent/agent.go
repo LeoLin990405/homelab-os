@@ -39,6 +39,15 @@ func setActiveSite(s *config.SiteConfig) {
 		s = config.Default()
 	}
 	activeSiteCfg.Store(s)
+	syncControlPlanePolicy(s)
+}
+
+func syncControlPlanePolicy(site *config.SiteConfig) {
+	if site != nil && site.ControlPlane != nil {
+		cp.SetPolicy(site.ControlPlane.BlockedHosts, site.ControlPlane.AllowedEgoNodes)
+		return
+	}
+	cp.SetPolicy(nil, nil)
 }
 
 func activeDataDir() string {
@@ -70,6 +79,7 @@ func syncSiteGlobals(site *config.SiteConfig) {
 	if site == nil {
 		return
 	}
+	syncControlPlanePolicy(site)
 	if site.GatewayIP != "" {
 		rescueHost = site.RescueAddr()
 	}

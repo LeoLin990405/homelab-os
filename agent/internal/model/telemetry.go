@@ -346,6 +346,7 @@ type FleetNodeTelemetry struct {
 	Host        string                 `json:"host"`
 	MAC          string                 `json:"mac,omitempty"`
 	PowerMode    string                 `json:"powerMode,omitempty"`
+	OS           string                 `json:"os,omitempty"`
 	CrossDeskID  string                 `json:"crossdeskId,omitempty"`
 	Provider     string                 `json:"provider,omitempty"`
 	RenewalDate  string                 `json:"renewalDate,omitempty"`

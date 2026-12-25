@@ -124,8 +124,9 @@ func enrichConversationCounts(ctx context.Context, home string, out *model.Spoke
 }
 
 func collectRemoteKnowledgeNAS(ctx context.Context, sshHost string) (*model.SpokeQMDStatus, *model.SpokeQdrantStatus, *model.SpokeLanceDBStatus, int) {
-	if strings.TrimSpace(sshHost) == "" {
-		sshHost = "ha500"
+	sshHost = strings.TrimSpace(sshHost)
+	if sshHost == "" {
+		return nil, nil, nil, 0
 	}
 	rCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -268,7 +269,7 @@ func (c spokeConfig) collectKnowledge(ctx context.Context) *model.SpokeKnowledge
 	go func() {
 		defer recoverTask("knowledge.nas")
 		defer wg.Done()
-		qmd, qdrant, remoteLance, authRows = collectRemoteKnowledgeNAS(ctx, os.Getenv("HOMELAB_KNOWLEDGE_SSH_HOST"))
+		qmd, qdrant, remoteLance, authRows = collectRemoteKnowledgeNAS(ctx, spokePolicy.knowledgeHost())
 	}()
 	go func() {
 		defer recoverTask("knowledge.lancedb")

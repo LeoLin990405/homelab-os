@@ -95,7 +95,7 @@ func isNotableSystemdService(unit string) bool {
 	low := strings.ToLower(strings.TrimSuffix(unit, ".service"))
 	keywords := []string{
 		"k3s", "docker", "containerd", "tailscale", "sing-box", "xray", "mihomo",
-		"nginx", "caddy", "ssh", "ha500-", "fleet-", "memfw", "qmd", "lancedb",
+		"nginx", "caddy", "ssh", "fleet-", "memfw", "qmd", "lancedb",
 		"postgres", "redis", "minio", "node_exporter", "prometheus", "crossdesk",
 		"gitea", "cloudflared", "frp", "hysteria", "v2ray", "smb", "nfs",
 		"dockermgr", "ai_manager", "chrony", "fail2ban", "ufw", "ollama", "qdrant",
@@ -390,6 +390,7 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 		Host:      host,
 		MAC:          strings.ToUpper(strings.TrimSpace(node.MAC)),
 		PowerMode:    strings.ToLower(strings.TrimSpace(node.PowerMode)),
+		OS:           strings.ToLower(strings.TrimSpace(node.OS)),
 		CrossDeskID:  strings.TrimSpace(node.CrossDeskID),
 		Provider:     strings.TrimSpace(node.Provider),
 		RenewalDate:  strings.TrimSpace(node.RenewalDate),

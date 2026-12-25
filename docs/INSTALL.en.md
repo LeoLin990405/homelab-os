@@ -180,7 +180,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now homelab-spoke.service
 ```
 
-> Cross-OS native operations (`machine.services`, `machine.service_logs`, `machine.service_control`, `machine.os_inspect`, `machine.power`) connect via the Spoke host's local `~/.ssh/config` aliases—zero private IPs or credentials are stored in git.
+> Cross-OS native operations (`machine.services`, `machine.service_logs`, `machine.service_control`, `machine.os_inspect`, `machine.power`) use the live `SpokePolicy` synced from Hub `site.json` (`controlPlane` + `fleetNodes` `sshAlias`/`os`/`sweep`) together with the Spoke host's local `~/.ssh/config` aliases—zero hostnames, private IPs, or credentials are hardcoded in source. Optional env fallbacks (`HOMELAB_BLOCKED_HOSTS`, `HOMELAB_SWEEP_HOSTS`, `HOMELAB_NAS_PROFILES`, `HOMELAB_KNOWLEDGE_HOST`) are also supported.
 
 ---
 

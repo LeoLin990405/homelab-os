@@ -3,10 +3,33 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"homelab-agent/internal/model"
 )
+
+func testFixturePolicy() model.SpokePolicy {
+	return model.SpokePolicy{
+		BlockedHosts:    []string{"isolated-host"},
+		AllowedEgoNodes: []string{"mac-1", "win-1"},
+		NASProfiles:     []string{"nas-1", "nas-2"},
+		SweepHosts:      []string{"win-1", "router-1", "k3s-1", "nas-1"},
+		KnowledgeHost:   "nas-1",
+		ThermalDefault:  "mac-1",
+		HostTargets: map[string]model.SpokeHostTarget{
+			"win-1":    {SSHTarget: "win-1", OS: "windows"},
+			"router-1": {SSHTarget: "router-1-direct", OS: "openwrt"},
+			"mac-1":    {SSHTarget: "mac-1", OS: "macos"},
+			"nas-2":    {SSHTarget: "nas-2-readonly", OS: "linux"},
+			"k3s-1":    {SSHTarget: "k3s-1", OS: "linux"},
+		},
+	}
+}
 
 func decodePowerShellEncodedCmd(t *testing.T, remoteCmd string) string {
 	t.Helper()
@@ -30,29 +53,59 @@ func decodePowerShellEncodedCmd(t *testing.T, remoteCmd string) string {
 	return string(utf16.Decode(u16))
 }
 
-func TestResolveNativeHostMappingAndM2Block(t *testing.T) {
-	if _, err := resolveNativeHost("m4a", "m2"); err == nil {
-		t.Fatal("expected m2 to be blocked")
+func TestSpokeHeartbeatPolicySyncAndIsolation(t *testing.T) {
+	t.Cleanup(func() { spokePolicy.resetForTest(model.SpokePolicy{}) })
+	spokePolicy.resetForTest(model.SpokePolicy{})
+
+	want := testFixturePolicy()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v2/spokes/heartbeat" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "policy": want})
+	}))
+	defer srv.Close()
+
+	cfg := spokeConfig{HubURL: srv.URL, Token: "tok-test", SpokeID: "mac-1", Priority: 10}
+	if err := cfg.syncHeartbeat(context.Background(), srv.Client()); err != nil {
+		t.Fatalf("syncHeartbeat failed: %v", err)
 	}
-	if _, err := resolveNativeHost("m4a", "m2-air"); err == nil {
-		t.Fatal("expected m2-* to be blocked")
+	if !spokePolicy.isBlocked("isolated-host") || spokePolicy.isBlocked("router-1") {
+		t.Fatal("unexpected blocked host state after heartbeat sync")
+	}
+	if !spokePolicy.isEgoAllowed("mac-1") || spokePolicy.isEgoAllowed("router-1") || spokePolicy.isEgoAllowed("isolated-host") {
+		t.Fatal("unexpected ego allowlist state after heartbeat sync")
+	}
+	if got := spokePolicy.knowledgeHost(); got != "nas-1" {
+		t.Fatalf("knowledgeHost = %q, want nas-1", got)
+	}
+	if got := spokePolicy.thermalDefault("fallback"); got != "mac-1" {
+		t.Fatalf("thermalDefault = %q, want mac-1", got)
+	}
+	if len(spokePolicy.nasProfiles()) != 2 || len(spokePolicy.sweepHosts()) != 4 {
+		t.Fatalf("unexpected profiles/sweep: %v / %v", spokePolicy.nasProfiles(), spokePolicy.sweepHosts())
+	}
+}
+
+func TestResolveNativeHostMappingAndBlockedHost(t *testing.T) {
+	spokePolicy.resetForTest(testFixturePolicy())
+	t.Cleanup(func() { spokePolicy.resetForTest(model.SpokePolicy{}) })
+
+	if _, err := resolveNativeHost("other-spoke", "isolated-host"); err == nil {
+		t.Fatal("expected isolated-host to be blocked")
 	}
 	cases := []struct {
 		host   string
 		wantOS string
 		wantTo string
 	}{
-		{"n305", "windows", "n305"},
-		{"nucbox", "windows", "nucbox"},
-		{"r4s", "openwrt", "r4s-direct"},
-		{"datang", "openwrt", "datang-direct"},
-		{"n100", "openwrt", "n100"},
-		{"m5", "macos", "m5"},
-		{"m4a", "macos", "m4a"},
-		{"gen8", "linux", "farm-gen8-readonly"},
-		{"leo-01", "linux", "leo-01"},
-		{"ha500", "linux", "ha500"},
-		{"vps-gcp", "linux", "vps-gcp"},
+		{"win-1", "windows", "win-1"},
+		{"router-1", "openwrt", "router-1-direct"},
+		{"mac-1", "macos", "mac-1"},
+		{"nas-2", "linux", "nas-2-readonly"},
+		{"k3s-1", "linux", "k3s-1"},
+		{"vps-us", "linux", "vps-us"},
 	}
 	for _, tc := range cases {
 		got, err := resolveNativeHost("other-spoke", tc.host)
@@ -66,6 +119,8 @@ func TestResolveNativeHostMappingAndM2Block(t *testing.T) {
 }
 
 func TestExecNativeServiceControlGuardrails(t *testing.T) {
+	spokePolicy.resetForTest(testFixturePolicy())
+	t.Cleanup(func() { spokePolicy.resetForTest(model.SpokePolicy{}) })
 	origSSH := nativeSSHRunner
 	defer func() { nativeSSHRunner = origSSH }()
 
@@ -77,19 +132,18 @@ func TestExecNativeServiceControlGuardrails(t *testing.T) {
 
 	cfg := spokeConfig{SpokeID: "other-spoke"}
 
-	// Critical service stops & com.apple.* & m2 must be blocked BEFORE touching SSH
 	blocked := []map[string]any{
-		{"host": "m2", "service": "ollama", "action": "restart"},
-		{"host": "leo-01", "service": "sshd", "action": "stop"},
-		{"host": "leo-01", "service": "tailscaled", "action": "stop"},
-		{"host": "r4s", "service": "dropbear", "action": "stop"},
-		{"host": "r4s", "service": "dnsmasq", "action": "stop"},
-		{"host": "r4s", "service": "network", "action": "stop"},
-		{"host": "n305", "service": "Winmgmt", "action": "stop"},
-		{"host": "n305", "service": "RpcSs", "action": "stop"},
-		{"host": "leo-01", "service": "systemd-networkd", "action": "stop"},
-		{"host": "m4a", "service": "com.apple.Finder", "action": "restart"},
-		{"host": "m4a", "service": "com.homelab.spoke", "action": "stop"},
+		{"host": "isolated-host", "service": "ollama", "action": "restart"},
+		{"host": "k3s-1", "service": "sshd", "action": "stop"},
+		{"host": "k3s-1", "service": "tailscaled", "action": "stop"},
+		{"host": "router-1", "service": "dropbear", "action": "stop"},
+		{"host": "router-1", "service": "dnsmasq", "action": "stop"},
+		{"host": "router-1", "service": "network", "action": "stop"},
+		{"host": "win-1", "service": "Winmgmt", "action": "stop"},
+		{"host": "win-1", "service": "RpcSs", "action": "stop"},
+		{"host": "k3s-1", "service": "systemd-networkd", "action": "stop"},
+		{"host": "mac-1", "service": "com.apple.Finder", "action": "restart"},
+		{"host": "mac-1", "service": "com.homelab.spoke", "action": "stop"},
 	}
 	for _, args := range blocked {
 		called = false
@@ -101,132 +155,120 @@ func TestExecNativeServiceControlGuardrails(t *testing.T) {
 		}
 	}
 
-	// Verify allowed cross-OS execution paths
 	var lastTarget, lastCmd, lastStdin string
 	nativeSSHRunner = func(_ context.Context, sshTarget, remoteCmd, stdin string) ([]byte, error) {
 		lastTarget, lastCmd, lastStdin = sshTarget, remoteCmd, stdin
 		return []byte("restarted"), nil
 	}
 
-	// OpenWrt
-	if _, err := cfg.execMachineServiceControl(context.Background(), map[string]any{"host": "r4s", "service": "sing-box", "action": "restart"}); err != nil {
+	if _, err := cfg.execMachineServiceControl(context.Background(), map[string]any{"host": "router-1", "service": "sing-box", "action": "restart"}); err != nil {
 		t.Fatalf("openwrt restart failed: %v", err)
 	}
-	if lastTarget != "r4s-direct" || !strings.Contains(lastStdin, "/etc/init.d/") {
+	if lastTarget != "router-1-direct" || !strings.Contains(lastStdin, "/etc/init.d/") {
 		t.Fatalf("unexpected openwrt ssh call: target=%s stdin=%s", lastTarget, lastStdin)
 	}
 
-	// Linux
-	if _, err := cfg.execMachineServiceControl(context.Background(), map[string]any{"host": "leo-01", "service": "k3s", "action": "restart"}); err != nil {
+	if _, err := cfg.execMachineServiceControl(context.Background(), map[string]any{"host": "k3s-1", "service": "k3s", "action": "restart"}); err != nil {
 		t.Fatalf("linux restart failed: %v", err)
 	}
-	if lastTarget != "leo-01" || !strings.Contains(lastStdin, "systemctl") {
+	if lastTarget != "k3s-1" || !strings.Contains(lastStdin, "systemctl") {
 		t.Fatalf("unexpected linux ssh call: target=%s stdin=%s", lastTarget, lastStdin)
 	}
 
-	// macOS LaunchAgent restart
-	if _, err := cfg.execMachineServiceControl(context.Background(), map[string]any{"host": "m4a", "service": "com.homelab.spoke", "action": "restart"}); err != nil {
+	if _, err := cfg.execMachineServiceControl(context.Background(), map[string]any{"host": "mac-1", "service": "com.homelab.spoke", "action": "restart"}); err != nil {
 		t.Fatalf("macos restart failed: %v", err)
 	}
-	if lastTarget != "m4a" || !strings.Contains(lastStdin, "launchctl kickstart -k") {
+	if lastTarget != "mac-1" || !strings.Contains(lastStdin, "launchctl kickstart -k") {
 		t.Fatalf("unexpected macos ssh call: target=%s stdin=%s", lastTarget, lastStdin)
 	}
 
-	// Windows UTF-16LE PowerShell
-	if _, err := cfg.execMachineServiceControl(context.Background(), map[string]any{"host": "n305", "service": "CrossDesk", "action": "restart"}); err != nil {
+	if _, err := cfg.execMachineServiceControl(context.Background(), map[string]any{"host": "win-1", "service": "CrossDesk", "action": "restart"}); err != nil {
 		t.Fatalf("windows restart failed: %v", err)
 	}
 	ps := decodePowerShellEncodedCmd(t, lastCmd)
-	if lastTarget != "n305" || !strings.Contains(ps, "Restart-Service") || !strings.Contains(ps, "CrossDesk") {
+	if lastTarget != "win-1" || !strings.Contains(ps, "Restart-Service") || !strings.Contains(ps, "CrossDesk") {
 		t.Fatalf("unexpected windows ps: target=%s ps=%s", lastTarget, ps)
 	}
 }
 
 func TestExecNativeServiceLogsAndOSInspect(t *testing.T) {
+	spokePolicy.resetForTest(testFixturePolicy())
+	t.Cleanup(func() { spokePolicy.resetForTest(model.SpokePolicy{}) })
 	origSSH := nativeSSHRunner
 	defer func() { nativeSSHRunner = origSSH }()
 
 	cfg := spokeConfig{SpokeID: "other-spoke"}
 
-	// OpenWrt UCI secret redaction
 	nativeSSHRunner = func(_ context.Context, sshTarget, remoteCmd, stdin string) ([]byte, error) {
 		switch sshTarget {
-		case "r4s-direct":
+		case "router-1-direct":
 			if strings.Contains(stdin, "uci show") {
-				return []byte("system.@system[0].hostname='r4s'\nnetwork.wan.proto='dhcp'\nnetwork.wg0.private_key='SUPERSECRET'\ndhcp.lan.start='100'\nfirewall.@zone[0].name='lan'\n"), nil
+				return []byte("system.@system[0].hostname='router-1'\nnetwork.wan.proto='dhcp'\nnetwork.wg0.private_key='SUPERSECRET'\ndhcp.lan.start='100'\nfirewall.@zone[0].name='lan'\n"), nil
 			}
 			return []byte("sing-box - 1.11.0 - 1.12.0\ndnsmasq - 2.89 - 2.90\n"), nil
-		case "n305":
+		case "win-1":
 			if strings.Contains(decodePowerShellEncodedCmd(t, remoteCmd), "wsl.exe") {
 				return []byte("  NAME      STATE           VERSION\n* Ubuntu    Running         2\n  Debian    Stopped         2\n"), nil
 			}
 			return []byte("2026-12-25 10:00:00 [Information] CrossDesk: started"), nil
-		case "m4a":
+		case "mac-1":
 			if strings.Contains(stdin, "pmset -g") {
 				return []byte("System-wide power settings:\n sleep 0\n displaysleep 10\n womp 1\n"), nil
 			}
 			return []byte(`{"formulae":[{"name":"ripgrep","installed_versions":["14.0.0"],"current_version":"14.1.0"}],"casks":[{"name":"orbstack","installed_versions":["1.7.0"],"current_version":"1.8.0"}]}`), nil
-		case "leo-01":
+		case "k3s-1":
 			if strings.Contains(stdin, "apt list") {
 				return []byte("MGR=apt\ncurl/noble-updates 8.5.0 amd64 [upgradable from: 8.4.0]\n"), nil
 			}
-			return []byte("Dec 25 10:00:00 leo-01 k3s[100]: ready"), nil
+			return []byte("Dec 25 10:00:00 k3s-1 k3s[100]: ready"), nil
 		}
 		return []byte("ok"), nil
 	}
 
-	// OpenWrt UCI must redact private_key
-	uciRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "r4s", "kind": "uci"})
+	uciRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "router-1", "kind": "uci"})
 	if err != nil {
-		t.Fatalf("r4s uci failed: %v", err)
+		t.Fatalf("router-1 uci failed: %v", err)
 	}
-	uciMap := uciRes.(map[string]any)
-	if strings.Contains(uciMap["raw"].(string), "SUPERSECRET") {
-		t.Fatalf("UCI output leaked secret: %s", uciMap["raw"])
+	if strings.Contains(uciRes.(map[string]any)["raw"].(string), "SUPERSECRET") {
+		t.Fatalf("UCI output leaked secret: %s", uciRes.(map[string]any)["raw"])
 	}
 
-	// OpenWrt updates
-	opkgRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "r4s", "kind": "updates"})
+	opkgRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "router-1", "kind": "updates"})
 	if err != nil || opkgRes.(map[string]any)["upgradableCount"].(int) != 2 {
-		t.Fatalf("r4s updates failed: %v %+v", err, opkgRes)
+		t.Fatalf("router-1 updates failed: %v %+v", err, opkgRes)
 	}
 
-	// Windows WSL
-	wslRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "n305", "kind": "wsl"})
+	wslRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "win-1", "kind": "wsl"})
 	if err != nil || wslRes.(map[string]any)["count"].(int) != 2 {
-		t.Fatalf("n305 wsl failed: %v %+v", err, wslRes)
+		t.Fatalf("win-1 wsl failed: %v %+v", err, wslRes)
 	}
 
-	// macOS pmset + brew updates
-	pmRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "m4a", "kind": "pmset"})
-	if err != nil {
-		t.Fatalf("m4a pmset failed: %v", err)
+	pmRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "mac-1", "kind": "pmset"})
+	if err != nil || pmRes.(map[string]any)["settings"].(map[string]any)["womp"] != "1" {
+		t.Fatalf("mac-1 pmset failed: %v %+v", err, pmRes)
 	}
-	if pmRes.(map[string]any)["settings"].(map[string]any)["womp"] != "1" {
-		t.Fatalf("unexpected pmset settings: %+v", pmRes)
-	}
-	brewRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "m4a", "kind": "updates"})
+	brewRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "mac-1", "kind": "updates"})
 	if err != nil || brewRes.(map[string]any)["upgradableCount"].(int) != 2 {
-		t.Fatalf("m4a updates failed: %v %+v", err, brewRes)
+		t.Fatalf("mac-1 updates failed: %v %+v", err, brewRes)
 	}
 
-	// Linux updates + service logs
-	aptRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "leo-01", "kind": "updates"})
+	aptRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "k3s-1", "kind": "updates"})
 	if err != nil || aptRes.(map[string]any)["upgradableCount"].(int) != 1 {
-		t.Fatalf("leo-01 updates failed: %v %+v", err, aptRes)
+		t.Fatalf("k3s-1 updates failed: %v %+v", err, aptRes)
 	}
-	logRes, err := cfg.execMachineServiceLogs(context.Background(), map[string]any{"host": "leo-01", "service": "k3s", "lines": 20})
+	logRes, err := cfg.execMachineServiceLogs(context.Background(), map[string]any{"host": "k3s-1", "service": "k3s", "lines": 20})
 	if err != nil || !strings.Contains(logRes.(map[string]any)["logs"].(string), "ready") {
-		t.Fatalf("leo-01 logs failed: %v %+v", err, logRes)
+		t.Fatalf("k3s-1 logs failed: %v %+v", err, logRes)
 	}
 
-	// Unsupported OS+kind combination fails cleanly
-	if _, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "leo-01", "kind": "pmset"}); err == nil {
+	if _, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "k3s-1", "kind": "pmset"}); err == nil {
 		t.Fatal("expected pmset on linux to fail")
 	}
 }
 
 func TestExecNativePowerConfirmAndGuards(t *testing.T) {
+	spokePolicy.resetForTest(testFixturePolicy())
+	t.Cleanup(func() { spokePolicy.resetForTest(model.SpokePolicy{}) })
 	origSSH := nativeSSHRunner
 	defer func() { nativeSSHRunner = origSSH }()
 
@@ -240,12 +282,11 @@ func TestExecNativePowerConfirmAndGuards(t *testing.T) {
 
 	cfg := spokeConfig{SpokeID: "other-spoke"}
 
-	// Confirm required, m2 blocked, macOS blocked
 	for _, args := range []map[string]any{
-		{"host": "leo-01", "action": "reboot"},
-		{"host": "leo-01", "action": "reboot", "confirm": false},
-		{"host": "m2", "action": "reboot", "confirm": true},
-		{"host": "m4a", "action": "reboot", "confirm": true},
+		{"host": "k3s-1", "action": "reboot"},
+		{"host": "k3s-1", "action": "reboot", "confirm": false},
+		{"host": "isolated-host", "action": "reboot", "confirm": true},
+		{"host": "mac-1", "action": "reboot", "confirm": true},
 	} {
 		called = false
 		if _, err := cfg.execMachinePower(context.Background(), args); err == nil {
@@ -256,22 +297,22 @@ func TestExecNativePowerConfirmAndGuards(t *testing.T) {
 		}
 	}
 
-	// Confirmed Windows reboot uses shutdown /r /t 10
-	res, err := cfg.execMachinePower(context.Background(), map[string]any{"host": "n305", "action": "reboot", "confirm": true})
+	res, err := cfg.execMachinePower(context.Background(), map[string]any{"host": "win-1", "action": "reboot", "confirm": true})
 	if err != nil {
 		t.Fatalf("windows reboot failed: %v", err)
 	}
 	ps := decodePowerShellEncodedCmd(t, lastCmd)
-	if lastTarget != "n305" || !strings.Contains(ps, "shutdown.exe /r /t 10") || res.(map[string]any)["scheduled"] != true {
+	if lastTarget != "win-1" || !strings.Contains(ps, "shutdown.exe /r /t 10") || res.(map[string]any)["scheduled"] != true {
 		t.Fatalf("unexpected windows reboot: target=%s ps=%s res=%+v", lastTarget, ps, res)
 	}
 }
 
 func TestNativeStdoutNoiseResilienceAndPSPreamble(t *testing.T) {
+	spokePolicy.resetForTest(testFixturePolicy())
+	t.Cleanup(func() { spokePolicy.resetForTest(model.SpokePolicy{}) })
 	origSSH := nativeSSHRunner
 	defer func() { nativeSSHRunner = origSSH }()
 
-	// 1. WSL parser ignores SSH warnings, blank lines, \r/\x00, and NAME STATE VERSION header at non-zero index.
 	noisyWSL := "** WARNING: connection is not using a post-quantum key exchange algorithm.\n" +
 		"** This session may be vulnerable to \"store now, decrypt later\" attacks.\n" +
 		"** The server may need to be upgraded.\n\n" +
@@ -283,7 +324,6 @@ func TestNativeStdoutNoiseResilienceAndPSPreamble(t *testing.T) {
 		t.Fatalf("unexpected parsed WSL items: %+v", wslItems)
 	}
 
-	// 2. Brew parser tolerates stderr prefix before JSON object.
 	noisyBrew := "==> Downloading Homebrew API data\n✔ JSON API formula.jws.json\n" +
 		`{"formulae":[{"name":"jq","installed_versions":["1.7"],"current_version":"1.7.1"}],"casks":[]}`
 	brewItems := parseBrewOutdated([]byte(noisyBrew))
@@ -291,14 +331,13 @@ func TestNativeStdoutNoiseResilienceAndPSPreamble(t *testing.T) {
 		t.Fatalf("unexpected parsed brew items: %+v", brewItems)
 	}
 
-	// 3. Windows PowerShell runner prepends UTF-8 + silent progress preamble and tolerates trailing CLIXML.
 	var capturedPS string
 	nativeSSHRunner = func(_ context.Context, sshTarget, remoteCmd, stdin string) ([]byte, error) {
 		capturedPS = decodePowerShellEncodedCmd(t, remoteCmd)
-		return []byte(`{"hostname":"N305","osName":"Windows 11 Pro","version":"10.0.26100","build":"26100","arch":"AMD64","totalMemGb":32,"uptimeSec":1200}` + "\n#< CLIXML\n<Objs Version=\"1.1.0.1\"></Objs>"), nil
+		return []byte(`{"hostname":"WIN-1","osName":"Windows 11 Pro","version":"10.0.26100","build":"26100","arch":"AMD64","totalMemGb":32,"uptimeSec":1200}` + "\n#< CLIXML\n<Objs Version=\"1.1.0.1\"></Objs>"), nil
 	}
 	cfg := spokeConfig{SpokeID: "other-spoke"}
-	infoRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "n305", "kind": "info"})
+	infoRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "win-1", "kind": "info"})
 	if err != nil {
 		t.Fatalf("windows info failed: %v", err)
 	}
@@ -306,7 +345,7 @@ func TestNativeStdoutNoiseResilienceAndPSPreamble(t *testing.T) {
 		t.Fatalf("expected UTF-8 + silent progress preamble in PS script: %s", capturedPS)
 	}
 	infoMap := infoRes.(map[string]any)
-	if infoMap["hostname"] != "N305" || infoMap["osName"] != "Windows 11 Pro" {
+	if infoMap["hostname"] != "WIN-1" || infoMap["osName"] != "Windows 11 Pro" {
 		t.Fatalf("failed to parse windows info with trailing CLIXML: %+v", infoMap)
 	}
 }

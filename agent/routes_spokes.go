@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/httpx"
 	"homelab-agent/internal/model"
 )
@@ -174,7 +176,60 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 		"hasK3s":    snap.K3s != nil,
 		"thermal":   len(snap.Thermal),
 		"ops":       len(snap.Ops),
+		"policy":    buildSpokePolicy(h.a.siteConfig()),
 	})
+}
+
+func normalizePolicyStrings(in []string) []string {
+	var out []string
+	for _, s := range in {
+		v := strings.ToLower(strings.TrimSpace(s))
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func buildSpokePolicy(site *config.SiteConfig) model.SpokePolicy {
+	pol := model.SpokePolicy{}
+	if site == nil {
+		return pol
+	}
+	if site.ControlPlane != nil {
+		pol.BlockedHosts = normalizePolicyStrings(site.ControlPlane.BlockedHosts)
+		pol.AllowedEgoNodes = normalizePolicyStrings(site.ControlPlane.AllowedEgoNodes)
+		pol.NASProfiles = normalizePolicyStrings(site.ControlPlane.NASProfiles)
+		pol.KnowledgeHost = strings.TrimSpace(site.ControlPlane.KnowledgeHost)
+		pol.ThermalDefault = strings.ToLower(strings.TrimSpace(site.ControlPlane.ThermalDefault))
+	}
+	targets := make(map[string]model.SpokeHostTarget)
+	for _, fn := range site.FleetNodes {
+		id := strings.ToLower(strings.TrimSpace(fn.ID))
+		if id == "" || slices.Contains(pol.BlockedHosts, id) {
+			continue
+		}
+		if fn.Sweep && !slices.Contains(pol.SweepHosts, id) {
+			pol.SweepHosts = append(pol.SweepHosts, id)
+		}
+		alias := strings.TrimSpace(fn.SSHAlias)
+		osName := strings.ToLower(strings.TrimSpace(fn.OS))
+		if alias != "" || osName != "" {
+			if alias == "" {
+				alias = id
+			}
+			targets[id] = model.SpokeHostTarget{SSHTarget: alias, OS: osName}
+		}
+	}
+	if len(targets) > 0 {
+		pol.HostTargets = targets
+	}
+	return pol
+}
+
+func isMacOSString(osStr string) bool {
+	low := strings.ToLower(strings.TrimSpace(osStr))
+	return strings.Contains(low, "macos") || strings.Contains(low, "darwin")
 }
 
 func (h servicesRoutes) handleSpokesSummary(w http.ResponseWriter, r *http.Request) {
@@ -338,7 +393,12 @@ func enrichFleetNodesFromSpoke(nodes []FleetNodeTelemetry, spoke *model.SpokeSna
 	out := make([]FleetNodeTelemetry, len(nodes))
 	for i, n := range nodes {
 		id := strings.ToLower(strings.TrimSpace(n.ID))
+		hostOS := ""
 		if h, ok := hostsByID[id]; ok {
+			hostOS = h.OS
+			if n.OS == "" && h.OS != "" {
+				n.OS = h.OS
+			}
 			if n.Load1 == nil && h.Load1 > 0 {
 				v := round2(h.Load1)
 				n.Load1 = &v
@@ -399,8 +459,9 @@ func enrichFleetNodesFromSpoke(nodes []FleetNodeTelemetry, spoke *model.SpokeSna
 		if th, ok := thermalByID[id]; ok {
 			// For Apple Silicon Macs, report sustained CPUAvgC as TempC and CPUMaxC as MaxTempC
 			// so transient single-core bursts don't mask sustained package temperature.
+			isMac := isMacOSString(n.OS) || isMacOSString(hostOS) || strings.Contains(strings.ToLower(th.Driver), "applesmc")
 			if n.TempC == nil {
-				if (id == "m5" || id == "m4a") && th.CPUAvgC != nil {
+				if isMac && th.CPUAvgC != nil {
 					v := round1(*th.CPUAvgC)
 					n.TempC = &v
 				} else if th.CPUMaxC != nil {

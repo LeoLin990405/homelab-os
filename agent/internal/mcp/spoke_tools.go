@@ -156,7 +156,7 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeRead, action: "thermal.status", tier: "L0",
 		def: toolDef{
 			Name:        "thermal_status",
-			Description: "Read hardware-direct thermal, fan, and battery telemetry via fleet-thermal (m2 blocked).",
+			Description: "Read hardware-direct thermal, fan, and battery telemetry via fleet-thermal (blocked hosts enforced).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 32}}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
@@ -165,7 +165,7 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeRead, action: "thermal.diagnose", tier: "L0",
 		def: toolDef{
 			Name:        "thermal_diagnose",
-			Description: "Run read-only thermal root-cause diagnosis via fleet-thermal (m2 blocked).",
+			Description: "Run read-only thermal root-cause diagnosis via fleet-thermal (blocked hosts enforced).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 32}}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
@@ -174,7 +174,7 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeOps, action: "thermal.set_policy", tier: "L1",
 		def: toolDef{
 			Name:        "thermal_set_policy",
-			Description: "Set TTL-bounded thermal or battery policy override (Tier 0 Hard Guard enforced; m2 blocked).",
+			Description: "Set TTL-bounded thermal or battery policy override (Tier 0 Hard Guard and host isolation enforced).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 32}, "thermal": map[string]any{"type": "string", "enum": []string{"server_balanced", "heavy_compute", "meeting_quiet"}}, "battery": map[string]any{"type": "string", "enum": []string{"hold_65", "pause_charge", "topup_100"}}, "limit": map[string]any{"type": "integer", "minimum": 50, "maximum": 100}, "ttl": map[string]any{"type": "integer", "minimum": 5, "maximum": 1440}, "reason": map[string]any{"type": "string", "maxLength": 120}}, "required": []string{"host"}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
@@ -201,8 +201,8 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeRead, action: "ops.ego_check", tier: "L0",
 		def: toolDef{
 			Name:        "ops_ego_check",
-			Description: "Verify Ego-lite browser readiness on an authorized host (m5, m4a, n305, nucbox).",
-			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"node": map[string]any{"type": "string", "enum": []string{"m5", "m4a", "n305", "nucbox"}}}, "required": []string{"node"}, "additionalProperties": false},
+			Description: "Verify Ego-lite browser readiness on an authorized host.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"node": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"node"}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
@@ -219,7 +219,7 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeRead, action: "machine.services", tier: "L0",
 		def: toolDef{
 			Name:        "machine_services",
-			Description: "Inspect live services, listening TCP ports, and top CPU/memory processes on an authorized machine (m2 blocked).",
+			Description: "Inspect live services, listening TCP ports, and top CPU/memory processes on an authorized machine (blocked hosts enforced).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "addr": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"host"}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
@@ -228,7 +228,7 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeRead, action: "machine.service_logs", tier: "L0",
 		def: toolDef{
 			Name:        "machine_service_logs",
-			Description: "Fetch recent native service logs across OpenWrt, Linux, macOS, and Windows hosts (m2 blocked).",
+			Description: "Fetch recent native service logs across OpenWrt, Linux, macOS, and Windows hosts (blocked hosts enforced).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "service": map[string]any{"type": "string", "maxLength": 128}, "lines": map[string]any{"type": "integer", "minimum": 1, "maximum": 200}}, "required": []string{"host", "service"}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
@@ -237,7 +237,7 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeOps, action: "machine.service_control", tier: "L1",
 		def: toolDef{
 			Name:        "machine_service_control",
-			Description: "Start, stop, or restart a native service across OpenWrt, Linux, macOS, and Windows hosts (critical services and m2 protected).",
+			Description: "Start, stop, or restart a native service across OpenWrt, Linux, macOS, and Windows hosts (critical services and blocked hosts protected).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "service": map[string]any{"type": "string", "maxLength": 128}, "action": map[string]any{"type": "string", "enum": []string{"restart", "start", "stop"}}}, "required": []string{"host", "service", "action"}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
@@ -246,7 +246,7 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeRead, action: "machine.os_inspect", tier: "L0",
 		def: toolDef{
 			Name:        "machine_os_inspect",
-			Description: "Run read-only OS-native inspection (updates, wsl, uci, pmset, info) on an authorized host (m2 blocked).",
+			Description: "Run read-only OS-native inspection (updates, wsl, uci, pmset, info) on an authorized host (blocked hosts enforced).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "kind": map[string]any{"type": "string", "enum": []string{"updates", "wsl", "uci", "pmset", "info"}}}, "required": []string{"host", "kind"}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
@@ -255,7 +255,7 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeOps, action: "machine.power", tier: "L2",
 		def: toolDef{
 			Name:        "machine_power",
-			Description: "Guarded native host reboot requiring confirm=true (L2 action; m2 and macOS protected).",
+			Description: "Guarded native host reboot requiring confirm=true (L2 action; blocked hosts and macOS protected).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "action": map[string]any{"type": "string", "enum": []string{"reboot"}}, "confirm": map[string]any{"type": "boolean"}}, "required": []string{"host", "action", "confirm"}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		},

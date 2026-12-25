@@ -4,9 +4,10 @@
 
 A synthetic template is provided in [site.example.json](site.example.json). Real site files MUST stay outside git and remain readable only by root (`chmod 600`).
 
-> **What lives in `site.json` vs Spoke `mcp.env`**:
-> - `site.json` declares the gateway's static topology, `fleetNodes`, `hostServices`, `apNodes`, `storageMounts`, `driveRoots`, `probeTargets`, and `autopilot` rules.
-> - Live **Spoke** telemetry (`spokes`, `nas`, `k3s`, `thermal`, `ops`, `knowledge`) is pushed dynamically by `homelab-spoke` to `POST /api/v1/spokes/ingest` (configured via `~/.config/homelab-os/mcp.env`: `HOMELAB_HUB_URL`/`HOMELAB_MCP_URL`, `HOMELAB_API_TOKEN`, optional `HOMELAB_FNOS_PROFILES` and `HOMELAB_NAS_PROBES`).
+> **What lives in `site.json` vs Spoke `mcp.env` (Automatic Hub-to-Spoke Policy Sync)**:
+> - `site.json` is the single source of truth for gateway topology, `fleetNodes` (including `sshAlias`, `os`, `sweep`), `controlPlane` policies (`blockedHosts`, `allowedEgoNodes`, `nasProfiles`, `knowledgeHost`, `thermalDefault`), `hostServices`, `apNodes`, `storageMounts`, `driveRoots`, `probeTargets`, and `autopilot` rules.
+> - On every Spoke heartbeat (`POST /api/v1/spokes/ingest` / `/api/v2/spokes/heartbeat`), the Hub automatically derives and returns a live `SpokePolicy` (`blockedHosts`, `allowedEgoNodes`, `nasProfiles`, `sweepHosts`, `knowledgeHost`, `thermalDefault`, `hostTargets`) so Spokes stay 100% stateless with zero personal hostnames hardcoded in source.
+> - `~/.config/homelab-os/mcp.env` on Spoke hosts only needs Hub coordinates & token (`HOMELAB_HUB_URL`/`HOMELAB_MCP_URL`, `HOMELAB_API_TOKEN`), plus optional local fallback overrides (`HOMELAB_BLOCKED_HOSTS`, `HOMELAB_SWEEP_HOSTS`, `HOMELAB_NAS_PROFILES`, `HOMELAB_KNOWLEDGE_HOST`, `HOMELAB_NAS_PROBES`).
 > - **Egress Audit** (`GET /api/v2/egress/audit`) runs dynamically on the Hub across 3 lanes (`direct`, `proxy`, and optional residential `:7899` listener on the gateway's LAN IP) and reads `/etc/sing-box/config.json` + `/etc/crontabs/root` for guardrail status.
 
 ---
@@ -57,6 +58,21 @@ Array of managed Homelab machines probed periodically by the Hub (`GET /api/v2/m
 | `billingCycle` | `string` | Optional billing cadence label (e.g. `"yearly"`, `"monthly"`). |
 | `volumes` | `string[]` | Mount points to track from `metricsUrl` (e.g. `["/", "/mnt/data"]`); triggers disk alerts at >=85% (warn) and >=92% (critical). |
 | `tags` | `string[]` | Filter/classification tags (e.g. `["k3s", "ubuntu"]`, `["router"]`, `["nas"]`, `["vps", "us"]`, `["macos", "ego"]`, `["windows", "ego"]`). |
+| `sshAlias` | `string` | Optional `~/.ssh/config` host alias synced to Spokes for 4-OS native operations (`machine.services`, `machine.service_logs`, `machine.service_control`, `machine.os_inspect`, `machine.power`). Defaults to `id` when omitted. |
+| `os` | `string` | Optional OS family (`"linux"`, `"openwrt"`, `"macos"`, `"windows"`) synced to Spokes so native commands pick the right toolchain (`systemctl`/`journalctl`, `opkg`/`uci`/`logread`, `launchctl`/`brew`/`pmset`, or UTF-8 PowerShell/WSL2). |
+| `sweep` | `bool` | When `true`, includes this node in the primary Spoke's periodic remote host telemetry sweep (services, listening TCP ports, top processes). |
+
+### 3.1 Control-Plane Policy (`controlPlane`) & Hub-to-Spoke Sync
+
+Optional top-level `controlPlane` block governing runtime ActionBus validation and automatically synced to connected Spokes via Hub heartbeat responses:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `blockedHosts` | `string[]` | Host IDs isolated from all remote host, thermal, and ops actions (enforced on both Hub validator and Spoke executors; e.g. `["isolated-host"]`). |
+| `allowedEgoNodes` | `string[]` | Allowlist of workstation host IDs permitted for `ops.ego_check` (when empty, any valid non-blocked host ID is permitted). |
+| `nasProfiles` | `string[]` | Allowlist of `fnos-cli` NAS profile names polled by Spokes (e.g. `["nas-primary", "nas-backup"]`). |
+| `knowledgeHost` | `string` | Optional host ID/alias used by Spokes for remote Knowledge/Memory stack inspection (`knowledge.status`). |
+| `thermalDefault` | `string` | Optional fallback host ID for `thermal.status` when fleet-wide query is unavailable (defaults to the Spoke's own ID). |
 
 ### 4. Gateway Host Daemons (`hostServices`)
 
@@ -127,6 +143,13 @@ When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed)
     { "id": "tailscale", "name": "Tailscale Mesh" },
     { "id": "dnsmasq", "name": "DHCP / DNS" }
   ],
+  "controlPlane": {
+    "blockedHosts": ["isolated-host"],
+    "allowedEgoNodes": ["mac-pro", "mac-mini", "win-box"],
+    "nasProfiles": ["nas-primary", "nas-backup"],
+    "knowledgeHost": "nas-primary",
+    "thermalDefault": "mac-pro"
+  },
   "fleetNodes": [
     {
       "id": "k3s-01",
@@ -137,6 +160,9 @@ When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed)
       "port": 22,
       "metricsUrl": "http://192.0.2.11:9100/metrics",
       "powerMode": "always-on",
+      "os": "linux",
+      "sshAlias": "k3s-01",
+      "sweep": true,
       "volumes": ["/", "/var/lib/longhorn"],
       "tags": ["k3s", "ubuntu"]
     },
@@ -149,6 +175,9 @@ When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed)
       "metricsUrl": "http://192.0.2.20:9100/metrics",
       "webUrl": "https://nas-primary.example",
       "powerMode": "always-on",
+      "os": "linux",
+      "sshAlias": "nas-primary",
+      "sweep": true,
       "volumes": ["/", "/vol1"],
       "tags": ["nas", "primary"]
     },
@@ -160,6 +189,9 @@ When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed)
       "host": "192.0.2.30",
       "mac": "02:00:00:00:01:30",
       "powerMode": "on-demand",
+      "os": "windows",
+      "sshAlias": "win-box",
+      "sweep": true,
       "tags": ["windows", "ego"]
     },
     {
@@ -173,6 +205,9 @@ When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed)
       "renewalDate": "2027-01-15",
       "billingCycle": "yearly",
       "powerMode": "always-on",
+      "os": "linux",
+      "sshAlias": "vps-us",
+      "sweep": true,
       "volumes": ["/"],
       "tags": ["vps", "us"]
     }

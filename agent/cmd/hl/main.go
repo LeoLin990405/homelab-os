@@ -266,7 +266,7 @@ Commands:
   power <host> reboot --confirm                    Guarded L2 host reboot (requires --confirm)
   egress [--refresh]                               3-lane egress purity audit, 8 AI probes, and guardrails
   k3s <overview|pods|logs|restart|velero|longhorn> K3s cluster inspection and workload rollout control
-  nas <ha500|gen8> <status|storage|docker|files>   fnOS NAS status, storage/SMART, Docker, and files
+  nas <profile> <status|storage|docker|files>      fnOS NAS status, storage/SMART, Docker, and files
   thermal <status|diagnose|policy> [host] [flags]  Hardware-direct thermal telemetry, diagnosis, and policy
   ai <spokes|audit|catalog>                        Control-plane Spoke presence, audit log, and action catalog
   run <action> [key=value ...]                     Generic ActionBus runner with bool/int auto-coercion
