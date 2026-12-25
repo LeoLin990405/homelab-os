@@ -189,12 +189,15 @@ func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
 		case "/api/v2/machines":
 			_, _ = w.Write([]byte(`{
 				"fleet": {
-					"total": 3, "online": 2, "alertCount": 1,
+					"total": 6, "online": 5, "alertCount": 1,
 					"alerts": [{"nodeId":"m5","nodeName":"M5","kind":"temp_high","severity":"warn","detail":"CPU 83C"}],
 					"nodes": [
-						{"id":"leo-01","name":"Leo 01","group":"k3s","host":"198.51.100.11","online":true,"latencyMs":1.4,"load1":0.42,"memUsedGb":6.2,"memTotalGb":32,"diskUsedGb":40,"diskTotalGb":200,"tempC":44.5},
-						{"id":"m5","name":"M5 Max","group":"mac","host":"198.51.100.12","online":true,"latencyMs":0.8,"load1":3.10,"memUsedGb":48.0,"memTotalGb":64,"volumes":[{"mount":"/","usedGb":420,"totalGb":1000,"usedPct":42}],"tempC":83.2},
-						{"id":"n305","name":"N305 Win","group":"win","host":"198.51.100.13","mac":"02:00:00:00:00:11","powerMode":"on-demand","online":false}
+						{"id":"leo-01","name":"Leo 01","group":"K3s 集群","tags":["k3s","ubuntu"],"host":"198.51.100.11","online":true,"latencyMs":1.4,"load1":0.42,"memUsedGb":6.2,"memTotalGb":32,"diskUsedGb":40,"diskTotalGb":200,"tempC":44.5},
+						{"id":"m5","name":"M5 Max","group":"桌面与分身","tags":["macos","primary"],"host":"198.51.100.12","online":true,"latencyMs":0.8,"load1":3.10,"memUsedGb":48.0,"memTotalGb":64,"volumes":[{"mount":"/","usedGb":420,"totalGb":1000,"usedPct":42}],"tempC":83.2,"alerts":[{"nodeId":"m5","nodeName":"M5","kind":"temp_high","severity":"warn","detail":"CPU 83C"}]},
+						{"id":"n305","name":"N305 Win","group":"桌面与分身","tags":["windows","ego"],"host":"198.51.100.13","mac":"02:00:00:00:00:11","powerMode":"on-demand","online":false},
+						{"id":"vps-bwg","name":"VPS BWG","group":"云端 VPS","tags":["vps","us"],"host":"198.51.100.14","online":true,"latencyMs":145.0,"load1":0.18,"tempC":38.0},
+						{"id":"r4s","name":"R4S","group":"路由与网络","tags":["router"],"host":"198.51.100.15","online":true,"latencyMs":0.5,"load1":0.12,"tempC":24.0},
+						{"id":"ha500","name":"HA500","group":"NAS 与存储","tags":["nas"],"host":"198.51.100.16","online":true,"latencyMs":1.1,"load1":0.25,"tempC":51.0}
 					]
 				},
 				"spoke": {
@@ -367,8 +370,8 @@ func TestStatusLsAndJSONRendering(t *testing.T) {
 		t.Fatalf("hl status --json not valid JSON: %v\n%s", err, out)
 	}
 
-	// 3. hl ls --group k3s --online --sort temp
-	code, out, errOut = runWithMock(t, srv.URL, "ls", "--group", "k3s", "--online", "--sort", "temp")
+	// 3. hl ls --online --sort temp (all nodes sorted by temp descending)
+	code, out, errOut = runWithMock(t, srv.URL, "ls", "--online", "--sort", "temp")
 	if code != 0 {
 		t.Fatalf("hl ls failed: %s", errOut)
 	}
@@ -380,11 +383,11 @@ func TestStatusLsAndJSONRendering(t *testing.T) {
 	mu.Lock()
 	last := (*reqs)[len(*reqs)-1]
 	mu.Unlock()
-	if last.Path != "/api/v2/machines" || !strings.Contains(last.Query, "group=k3s") || !strings.Contains(last.Query, "onlineOnly=1") {
+	if last.Path != "/api/v2/machines" || !strings.Contains(last.Query, "onlineOnly=1") {
 		t.Errorf("unexpected ls query: %+v", last)
 	}
 
-	// 4. hl ls --json
+	// 4. hl ls --json --sort services
 	code, out, errOut = runWithMock(t, srv.URL, "--json", "ls", "--sort", "services")
 	if code != 0 {
 		t.Fatalf("hl --json ls failed: %s", errOut)
@@ -393,8 +396,64 @@ func TestStatusLsAndJSONRendering(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &lsDoc); err != nil {
 		t.Fatalf("hl ls --json invalid: %v", err)
 	}
-	if len(lsDoc.Fleet.Nodes) != 3 || lsDoc.Fleet.Nodes[0].ID != "leo-01" {
+	if len(lsDoc.Fleet.Nodes) != 6 || lsDoc.Fleet.Nodes[0].ID != "leo-01" {
 		t.Errorf("expected leo-01 (2 svcs) first when sorted by services, got %+v", lsDoc.Fleet.Nodes)
+	}
+}
+
+func TestLsGroupAliasAndTagFiltering(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	cases := []struct {
+		group       string
+		wantIDs     []string
+		wantOnline  int
+		wantAlerts  int
+	}{
+		{"k3s", []string{"leo-01"}, 1, 0},
+		{"vps", []string{"vps-bwg"}, 1, 0},
+		{"cloud", []string{"vps-bwg"}, 1, 0},
+		{"nas", []string{"ha500"}, 1, 0},
+		{"storage", []string{"ha500"}, 1, 0},
+		{"router", []string{"r4s"}, 1, 0},
+		{"network", []string{"r4s"}, 1, 0},
+		{"desktop", []string{"m5", "n305"}, 1, 1},
+		{"workstation", []string{"m5", "n305"}, 1, 1},
+		{"路由与网络", []string{"r4s"}, 1, 0},
+		{"nonexistent", []string{}, 0, 0},
+	}
+
+	for _, tc := range cases {
+		code, out, errOut := runWithMock(t, srv.URL, "ls", "--group", tc.group, "--json")
+		if code != 0 {
+			t.Fatalf("hl ls --group %s failed: %s", tc.group, errOut)
+		}
+		var doc MachinesResponse
+		if err := json.Unmarshal([]byte(out), &doc); err != nil {
+			t.Fatalf("hl ls --group %s invalid JSON: %v", tc.group, err)
+		}
+		if doc.Fleet.Total != len(tc.wantIDs) || doc.Fleet.Online != tc.wantOnline || doc.Fleet.AlertCount != tc.wantAlerts {
+			t.Errorf("group=%q stats got total=%d online=%d alerts=%d, want total=%d online=%d alerts=%d",
+				tc.group, doc.Fleet.Total, doc.Fleet.Online, doc.Fleet.AlertCount, len(tc.wantIDs), tc.wantOnline, tc.wantAlerts)
+		}
+		gotIDs := make([]string, 0, len(doc.Fleet.Nodes))
+		for _, n := range doc.Fleet.Nodes {
+			gotIDs = append(gotIDs, n.ID)
+		}
+		if strings.Join(gotIDs, ",") != strings.Join(tc.wantIDs, ",") {
+			t.Errorf("group=%q got nodes %v, want %v", tc.group, gotIDs, tc.wantIDs)
+		}
+	}
+
+	// Verify --tag is forwarded to Hub query string.
+	if code, _, errOut := runWithMock(t, srv.URL, "ls", "--tag", "vps"); code != 0 {
+		t.Fatalf("hl ls --tag vps failed: %s", errOut)
+	}
+	mu.Lock()
+	tagReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if !strings.Contains(tagReq.Query, "tag=vps") {
+		t.Errorf("expected tag=vps in query, got %q", tagReq.Query)
 	}
 }
 

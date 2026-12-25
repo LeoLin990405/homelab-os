@@ -82,8 +82,8 @@ func (a *appContext) cmdLs(ctx context.Context, args []string) error {
 		return fmt.Errorf("invalid --sort %q (allowed: load, mem, disk, temp, latency, services)", sortBy)
 	}
 
+	wantGroup := strings.TrimSpace(flags["group"])
 	res, raw, err := a.client.GetMachines(ctx, MachinesQuery{
-		Group:      flags["group"],
 		Tag:        flags["tag"],
 		OnlineOnly: flags["online"] == "true",
 		AlertsOnly: flags["alerts"] == "true",
@@ -91,17 +91,107 @@ func (a *appContext) cmdLs(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if wantGroup != "" {
+		filterMachinesByGroup(&res, wantGroup)
+	}
 	svcCounts := buildServiceCountMap(res.Spoke)
 	if sortBy != "" {
 		sortNodes(res.Fleet.Nodes, sortBy, svcCounts)
 	}
 	if a.json {
-		if sortBy == "" {
+		if sortBy == "" && wantGroup == "" {
 			return writeJSONRaw(a.out, raw)
 		}
 		return writeJSONVal(a.out, res)
 	}
 	return renderMachineList(a.out, res.Fleet, svcCounts, sortBy)
+}
+
+var groupAliasSpec = map[string]struct {
+	groupSubstrings []string
+	seedTags        []string
+}{
+	"k3s":         {groupSubstrings: []string{"k3s"}, seedTags: []string{"k3s"}},
+	"kube":        {groupSubstrings: []string{"k3s", "kube"}, seedTags: []string{"k3s"}},
+	"cluster":     {groupSubstrings: []string{"k3s", "cluster"}, seedTags: []string{"k3s"}},
+	"vps":         {groupSubstrings: []string{"vps"}, seedTags: []string{"vps"}},
+	"cloud":       {groupSubstrings: []string{"vps", "cloud"}, seedTags: []string{"vps"}},
+	"nas":         {groupSubstrings: []string{"nas"}, seedTags: []string{"nas"}},
+	"storage":     {groupSubstrings: []string{"nas", "storage"}, seedTags: []string{"nas"}},
+	"router":      {groupSubstrings: []string{"router", "net"}, seedTags: []string{"router", "ap"}},
+	"net":         {groupSubstrings: []string{"router", "net"}, seedTags: []string{"router", "ap"}},
+	"network":     {groupSubstrings: []string{"router", "net"}, seedTags: []string{"router", "ap"}},
+	"desktop":     {groupSubstrings: []string{"desktop", "workstation"}, seedTags: []string{"macos", "windows", "ego"}},
+	"workstation": {groupSubstrings: []string{"desktop", "workstation"}, seedTags: []string{"macos", "windows", "ego"}},
+}
+
+func nodeHasAnyTag(tags, want []string) bool {
+	for _, t := range tags {
+		lt := strings.ToLower(strings.TrimSpace(t))
+		if slices.Contains(want, lt) {
+			return true
+		}
+	}
+	return false
+}
+
+func filterMachinesByGroup(res *MachinesResponse, groupQuery string) {
+	q := strings.ToLower(strings.TrimSpace(groupQuery))
+	if q == "" {
+		return
+	}
+	spec, hasAlias := groupAliasSpec[q]
+
+	// Discover full display group names whose members carry an alias seed tag
+	// (e.g. localized router/network or desktop groups without hardcoding CJK literals).
+	inferredGroups := make(map[string]bool)
+	if hasAlias && len(spec.seedTags) > 0 {
+		for _, n := range res.Fleet.Nodes {
+			if n.Group != "" && nodeHasAnyTag(n.Tags, spec.seedTags) {
+				inferredGroups[strings.ToLower(n.Group)] = true
+			}
+		}
+	}
+
+	matches := func(n mcp.FleetNodeSummary) bool {
+		lg := strings.ToLower(strings.TrimSpace(n.Group))
+		if lg != "" && strings.Contains(lg, q) {
+			return true
+		}
+		if hasAlias {
+			for _, sub := range spec.groupSubstrings {
+				if lg != "" && strings.Contains(lg, sub) {
+					return true
+				}
+			}
+			if lg != "" && inferredGroups[lg] {
+				return true
+			}
+			if len(spec.seedTags) > 0 && nodeHasAnyTag(n.Tags, spec.seedTags) {
+				return true
+			}
+		}
+		return false
+	}
+
+	filtered := make([]mcp.FleetNodeSummary, 0, len(res.Fleet.Nodes))
+	alerts := make([]mcp.FleetAlert, 0)
+	online := 0
+	for _, n := range res.Fleet.Nodes {
+		if !matches(n) {
+			continue
+		}
+		filtered = append(filtered, n)
+		if n.Online {
+			online++
+		}
+		alerts = append(alerts, n.Alerts...)
+	}
+	res.Fleet.Nodes = filtered
+	res.Fleet.Total = len(filtered)
+	res.Fleet.Online = online
+	res.Fleet.Alerts = alerts
+	res.Fleet.AlertCount = len(alerts)
 }
 
 func buildServiceCountMap(spoke *model.SpokeSnapshot) map[string]int {
