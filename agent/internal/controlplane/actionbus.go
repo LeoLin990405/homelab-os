@@ -63,6 +63,7 @@ type ActionJob struct {
 type ActionRecord struct {
 	ID         string          `json:"id"`
 	Action     string          `json:"action"`
+	Target     string          `json:"target,omitempty"`
 	Tier       string          `json:"tier"`
 	Actor      string          `json:"actor"`
 	SpokeID    string          `json:"spokeId,omitempty"`
@@ -72,6 +73,40 @@ type ActionRecord struct {
 	FinishedAt int64           `json:"finishedAt"`
 	Error      string          `json:"error,omitempty"`
 	Result     json.RawMessage `json:"result,omitempty"`
+}
+
+func summarizeActionTarget(args map[string]any) string {
+	if len(args) == 0 {
+		return ""
+	}
+	if h := strArg(args, "host"); h != "" {
+		return h
+	}
+	if p := strArg(args, "profile"); p != "" {
+		if d := strArg(args, "disk"); d != "" {
+			return p + "/" + d
+		}
+		if c := strArg(args, "container"); c != "" {
+			return p + "/" + c
+		}
+		return p
+	}
+	if ns := strArg(args, "namespace"); ns != "" {
+		if dep := strArg(args, "deployment"); dep != "" {
+			return ns + "/" + dep
+		}
+		if pod := strArg(args, "pod"); pod != "" {
+			return ns + "/" + pod
+		}
+		return ns
+	}
+	if n := strArg(args, "node"); n != "" {
+		return n
+	}
+	if o := strArg(args, "only"); o != "" {
+		return o
+	}
+	return ""
 }
 
 type ActionBus struct {
@@ -293,6 +328,7 @@ func (b *ActionBus) Dispatch(ctx context.Context, action string, args map[string
 		rec := ActionRecord{
 			ID:         job.ID,
 			Action:     job.Action,
+			Target:     summarizeActionTarget(job.Args),
 			Tier:       job.Tier,
 			Actor:      job.Actor,
 			SpokeID:    job.claimedBy,
@@ -316,7 +352,7 @@ func (b *ActionBus) Dispatch(ctx context.Context, action string, args map[string
 		b.cancelJob(job.ID)
 		end := b.nowFn()
 		rec := ActionRecord{
-			ID: job.ID, Action: job.Action, Tier: job.Tier, Actor: job.Actor,
+			ID: job.ID, Action: job.Action, Target: summarizeActionTarget(job.Args), Tier: job.Tier, Actor: job.Actor,
 			Status: "timeout", DurationMs: end.Sub(start).Milliseconds(),
 			CreatedAt: job.CreatedAt, FinishedAt: end.UnixMilli(), Error: ErrActionTimedOut.Error(),
 		}

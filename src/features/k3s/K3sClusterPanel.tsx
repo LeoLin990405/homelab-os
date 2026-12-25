@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { SpokeSnapshot } from "../../types/network";
-import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 import { K3sStorageWorkloadsSection } from "./K3sStorageWorkloadsSection";
 
@@ -9,6 +8,15 @@ function safeUrl(raw?: string): string | undefined {
   if (!raw) return undefined;
   const first = raw.trim().split(/\s+/)[0];
   return /^https?:\/\//i.test(first) ? first : undefined;
+}
+
+function shortK3sNodeName(name: string): string {
+  return name.replace(/^ubuntu-m720q-/i, "");
+}
+
+function cleanDevUrlDisplay(raw: string): string {
+  const first = raw.trim().split(/\s+\/\s+|\s+\(/)[0] || raw.trim();
+  return first.replace(/^https?:\/\//i, "");
 }
 
 function formatAgeLabel(ageSec?: number): string {
@@ -20,12 +28,12 @@ function formatAgeLabel(ageSec?: number): string {
 
 export function K3sClusterPanel({
   spoke,
-  compact = false,
+  view = "k3s",
 }: {
   spoke?: SpokeSnapshot;
   compact?: boolean;
+  view?: "k3s" | "nas-docker";
 }) {
-  const [subView, setSubView] = useState<"k3s" | "nas-docker">("k3s");
   const [selectedNs, setSelectedNs] = useState<string>("all");
   const [logPanel, setLogPanel] = useState<{ title: string; text: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -37,8 +45,6 @@ export function K3sClusterPanel({
     () => (spoke?.nas ?? []).filter((n) => n.dockerAvailable && (n.containers?.length ?? 0) > 0),
     [spoke?.nas],
   );
-  const totalNasContainers = dockerNasList.reduce((acc, n) => acc + (n.dockerTotal ?? n.containers?.length ?? 0), 0);
-  const runningNasContainers = dockerNasList.reduce((acc, n) => acc + (n.dockerRunning ?? 0), 0);
 
   const unhealthyPods = useMemo(() => {
     const pods = k3s?.unhealthyPods ?? [];
@@ -93,11 +99,6 @@ export function K3sClusterPanel({
     );
   }
 
-  const segOptions = [
-    { id: "k3s" as const, label: tr("K3s 集群") },
-    { id: "nas-docker" as const, label: `${tr("NAS 容器")} (${runningNasContainers}/${totalNasContainers})` },
-  ];
-
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -109,11 +110,6 @@ export function K3sClusterPanel({
               : tr("Spoke 实时同步 · {0} · {1}", spoke.source, formatAgeLabel(spoke.ageSec))}
           </span>
         </div>
-        {compact ? (
-          <OutlineSeg ariaLabel={tr("集群视图切换")} value={subView} onChange={setSubView} options={segOptions} />
-        ) : (
-          <CapsuleSeg value={subView} onChange={setSubView} options={segOptions} />
-        )}
       </div>
 
       {actionMsg && (
@@ -138,7 +134,7 @@ export function K3sClusterPanel({
         </section>
       )}
 
-      {subView === "k3s" && k3s && (
+      {view === "k3s" && k3s && (
         <div className="flex flex-col gap-6">
           <div className="u5-kpi-strip">
             <div className="u5-kpi-cell">
@@ -176,7 +172,9 @@ export function K3sClusterPanel({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${n.ready ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                        <span className="truncate text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{n.name}</span>
+                        <span title={n.name} className="truncate text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
+                          {shortK3sNodeName(n.name)}
+                        </span>
                       </div>
                       <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{n.version}</span>
                     </div>
@@ -217,7 +215,10 @@ export function K3sClusterPanel({
                         {ns.name}
                       </span>
                       <div className="flex items-center justify-between gap-1">
-                        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{ns.running}/{ns.total}</span>
+                        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                          {ns.running}/{Math.max(ns.running, ns.total - (ns.succeeded ?? 0))}
+                          {(ns.succeeded ?? 0) > 0 ? ` · ${ns.succeeded}✓` : ""}
+                        </span>
                         {ns.unhealthy > 0 && <span className="u5-mono text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-warn)]">!{ns.unhealthy}</span>}
                       </div>
                     </button>
@@ -273,7 +274,9 @@ export function K3sClusterPanel({
                     <div key={item.name} className="flex items-center justify-between gap-2 py-2.5">
                       <div className="flex min-w-0 flex-col">
                         <span className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{item.name}</span>
-                        <span className="truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{item.url}</span>
+                        <span title={item.url} className="truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                          {cleanDevUrlDisplay(item.url)}
+                        </span>
                       </div>
                       {href && (
                         <a href={href} target="_blank" rel="noreferrer" className="shrink-0 whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
@@ -289,7 +292,7 @@ export function K3sClusterPanel({
         </div>
       )}
 
-      {subView === "nas-docker" && (
+      {view === "nas-docker" && (
         <div className="flex flex-col gap-4">
           {dockerNasList.length === 0 ? (
             <div className="u5-m-card p-4 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">

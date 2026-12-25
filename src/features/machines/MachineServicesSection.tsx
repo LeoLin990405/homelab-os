@@ -10,9 +10,18 @@ import type {
 interface UnifiedServiceRow {
   key: string;
   name: string;
+  title?: string;
   state: "running" | "scheduled" | "stopped" | "error";
   kind: string;
   meta: string;
+}
+
+function normalizeServiceAlias(name: string): string {
+  const low = name.toLowerCase();
+  if (low.includes("crossdesk")) return "crossdesk";
+  if (low.includes("tailscale")) return "tailscale";
+  if (low === "citrolabs.ego" || low.includes("ego-lite")) return "ego-lite";
+  return low;
 }
 
 function buildUnifiedServices(
@@ -23,10 +32,13 @@ function buildUnifiedServices(
 ): UnifiedServiceRow[] {
   const out: UnifiedServiceRow[] = [];
   const seen = new Set<string>();
+  const byAlias = new Map<string, UnifiedServiceRow>();
   const push = (row: UnifiedServiceRow) => {
     const k = `${row.kind}:${row.name.toLowerCase()}`;
     if (seen.has(k)) return;
     seen.add(k);
+    const alias = normalizeServiceAlias(row.name);
+    if (!byAlias.has(alias)) byAlias.set(alias, row);
     out.push(row);
   };
 
@@ -46,6 +58,7 @@ function buildUnifiedServices(
     push({
       key: `hd:${s.name}`,
       name: s.name,
+      title: s.label || s.name,
       state: st,
       kind: s.kind || "service",
       meta: parts.join(" · "),
@@ -73,6 +86,8 @@ function buildUnifiedServices(
   }
 
   for (const s of node.services ?? []) {
+    const alias = normalizeServiceAlias(s.name);
+    if (byAlias.has(alias)) continue;
     push({
       key: `sysd:${s.name}`,
       name: s.name,
@@ -83,31 +98,54 @@ function buildUnifiedServices(
   }
 
   if (ops) {
-    push({
-      key: "ops:ssh",
-      name: "Tailscale SSH",
-      state: ops.sshOk ? "running" : "error",
-      kind: "ops",
-      meta: ops.sshOk ? "OK" : "OFFLINE",
-    });
-    if (node.crossdeskId || ops.crossdeskOk || ops.detail?.includes("CrossDesk") || ops.detail?.includes("DUP!")) {
-      const dup = Boolean(ops.detail?.includes("DUP!"));
+    const existingTs = byAlias.get("tailscale");
+    if (existingTs) {
+      if (!ops.sshOk) existingTs.state = "error";
+    } else {
       push({
-        key: "ops:crossdesk",
-        name: "CrossDesk",
-        state: dup ? "error" : ops.crossdeskOk ? "running" : "stopped",
+        key: "ops:ssh",
+        name: "Tailscale SSH",
+        state: ops.sshOk ? "running" : "error",
         kind: "ops",
-        meta: dup ? "DUP!" : node.crossdeskId ? `ID ${node.crossdeskId}` : "",
+        meta: ops.sshOk ? "OK" : "OFFLINE",
       });
     }
+    if (node.crossdeskId || ops.crossdeskOk || ops.detail?.includes("CrossDesk") || ops.detail?.includes("DUP!")) {
+      const dup = Boolean(ops.detail?.includes("DUP!"));
+      const existingCd = byAlias.get("crossdesk");
+      if (existingCd) {
+        if (dup) {
+          existingCd.state = "error";
+          existingCd.meta = [existingCd.meta, "DUP!"].filter(Boolean).join(" · ");
+        } else if (node.crossdeskId && !existingCd.meta.includes(node.crossdeskId)) {
+          existingCd.meta = [existingCd.meta, `ID ${node.crossdeskId}`].filter(Boolean).join(" · ");
+        }
+      } else {
+        push({
+          key: "ops:crossdesk",
+          name: "CrossDesk",
+          state: dup ? "error" : ops.crossdeskOk ? "running" : "stopped",
+          kind: "ops",
+          meta: dup ? "DUP!" : node.crossdeskId ? `ID ${node.crossdeskId}` : "",
+        });
+      }
+    }
     if (typeof ops.egoOk === "boolean") {
-      push({
-        key: "ops:ego",
-        name: "Ego-lite Browser",
-        state: ops.locked ? "error" : ops.egoOk ? "running" : "stopped",
-        kind: "ops",
-        meta: ops.locked ? tr("已锁屏") : ops.egoOk ? "CLI Ready" : "IDLE",
-      });
+      const existingEgo = byAlias.get("ego-lite");
+      if (existingEgo) {
+        if (ops.locked) {
+          existingEgo.state = "error";
+          existingEgo.meta = [existingEgo.meta, tr("已锁屏")].filter(Boolean).join(" · ");
+        }
+      } else {
+        push({
+          key: "ops:ego",
+          name: "Ego-lite Browser",
+          state: ops.locked ? "error" : ops.egoOk ? "running" : "stopped",
+          kind: "ops",
+          meta: ops.locked ? tr("已锁屏") : ops.egoOk ? "CLI Ready" : "IDLE",
+        });
+      }
     }
   }
 
@@ -234,7 +272,9 @@ export function MachineServicesSection({
                             : "bg-[var(--u5-ink-3)]"
                     }`}
                   />
-                  <span className="truncate u5-mono font-medium text-[var(--u5-ink)]">{s.name}</span>
+                  <span title={s.title || s.name} className="truncate u5-mono font-medium text-[var(--u5-ink)]">
+                    {s.name}
+                  </span>
                   <span className="shrink-0 rounded-[4px] bg-[var(--u5-subtle)] px-1.5 py-0.5 u5-mono text-[var(--u5-ink-3)]">
                     {s.kind}
                   </span>

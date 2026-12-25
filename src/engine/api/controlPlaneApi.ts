@@ -33,6 +33,7 @@ export interface ActionSpecItem {
 export interface ActionAuditRecord {
   id: string;
   action: string;
+  target?: string;
   tier: string;
   actor: string;
   spokeId?: string;

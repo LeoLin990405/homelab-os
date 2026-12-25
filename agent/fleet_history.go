@@ -40,7 +40,11 @@ func (a *Agent) recordFleetHistoryAndNotify(nodes []FleetNodeTelemetry) {
 		for _, th := range a.cache.spoke.Thermal {
 			if th.CPUMaxC != nil {
 				v := *th.CPUMaxC
-				spokeThermal[strings.ToLower(th.Host)] = &v
+				k := strings.ToLower(strings.TrimSpace(th.Host))
+				spokeThermal[k] = &v
+				if trimmed := strings.TrimSuffix(k, "-direct"); trimmed != k {
+					spokeThermal[trimmed] = &v
+				}
 			}
 		}
 	}

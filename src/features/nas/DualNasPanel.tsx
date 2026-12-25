@@ -143,7 +143,10 @@ export function DualNasPanel({
           const prom = fleetById.get(nas.profile.toLowerCase());
           const volumes = prom?.volumes ?? [];
           const arrays = nas.arrays ?? [];
-          const disks = nas.disks ?? [];
+          const physicalDisks = (nas.disks ?? []).filter(
+            (d) => !/^(md\d+|dm-\d+|loop\d+|zram\d+|mmcblk\d+)/i.test(d.name),
+          );
+          const disks = physicalDisks.length > 0 ? physicalDisks : (nas.disks ?? []);
           const webHref = prom?.webUrl && /^https?:\/\//i.test(prom.webUrl) ? prom.webUrl : undefined;
 
           return (
@@ -263,35 +266,34 @@ export function DualNasPanel({
                   <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
                     {tr("物理磁盘")} ({disks.length})
                   </span>
-                  <div className="grid grid-cols-1 gap-x-5 divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)] sm:grid-cols-2">
-                    {disks.slice(0, 8).map((d) => {
+                  <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
+                    {disks.slice(0, 10).map((d) => {
                       const dKey = `${nas.profile}:${d.name}`;
                       return (
-                        <div key={d.name} className="flex items-center justify-between gap-2 py-2 text-[length:var(--u5-fs-xs)]">
-                          <div className="min-w-0">
-                            <div className="truncate u5-mono text-[var(--u5-ink)]">
-                              {d.name}{d.model ? ` · ${d.model}` : ""}
-                            </div>
-                            {(typeof d.tempC === "number" || d.health || typeof d.powerOnHours === "number") && (
-                              <div className="u5-mono text-[var(--u5-ink-3)]">
-                                {d.health && (
-                                  <span className={d.health === "PASSED" ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
-                                    {d.health}{" "}
-                                  </span>
-                                )}
-                                {typeof d.tempC === "number" ? `${Math.round(d.tempC)}°C ` : ""}
-                                {typeof d.powerOnHours === "number" ? tr("通电 {0}h", d.powerOnHours) : ""}
-                              </div>
-                            )}
+                        <div key={d.name} className="flex items-center justify-between gap-3 py-2 text-[length:var(--u5-fs-xs)]">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="shrink-0 u5-mono font-medium text-[var(--u5-ink)]">{d.name}</span>
+                            {d.model && <span className="truncate u5-mono text-[var(--u5-ink-2)]">{d.model}</span>}
                           </div>
-                          <button
-                            type="button"
-                            disabled={busyKey !== null}
-                            onClick={() => void inspectDisk(nas.profile, d.name)}
-                            className="u5-tactile min-w-[44px] shrink-0 whitespace-nowrap text-right text-[var(--u5-blue)] hover:underline disabled:opacity-40"
-                          >
-                            {busyKey === dKey ? "…" : tr("查健康")}
-                          </button>
+                          <div className="flex shrink-0 items-center gap-2.5 u5-mono whitespace-nowrap">
+                            {d.health && (
+                              <span className={d.health === "PASSED" ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
+                                {d.health}
+                              </span>
+                            )}
+                            {typeof d.tempC === "number" && <span className="text-[var(--u5-ink-2)]">{Math.round(d.tempC)}°C</span>}
+                            {typeof d.powerOnHours === "number" && (
+                              <span className="text-[var(--u5-ink-3)]">{d.powerOnHours}h</span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busyKey !== null}
+                              onClick={() => void inspectDisk(nas.profile, d.name)}
+                              className="u5-tactile min-w-[44px] text-right text-[var(--u5-blue)] hover:underline disabled:opacity-40"
+                            >
+                              {busyKey === dKey ? "…" : tr("查健康")}
+                            </button>
+                          </div>
                         </div>
                       );
                     })}

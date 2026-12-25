@@ -8,6 +8,32 @@ import {
   type SpokePresence,
 } from "../../engine/api/controlPlaneApi";
 
+const ACTION_DESC_ZH: Record<string, () => string> = {
+  "compute.k3s_events": () => tr("查询 K3s 集群近期事件与告警"),
+  "compute.k3s_overview": () => tr("查看 K3s 节点、命名空间、异常 Pod 与云栈入口"),
+  "compute.k3s_pod_logs": () => tr("拉取指定 K3s Pod 最近 200 行运行日志"),
+  "compute.k3s_pods": () => tr("按命名空间或健康状态列出 K3s Pod"),
+  "compute.k3s_rollout_restart": () => tr("受白名单保护的 Deployment / StatefulSet 滚动重启"),
+  "compute.longhorn_status": () => tr("查看 Longhorn 分布式存储卷健康与挂载节点"),
+  "compute.velero_status": () => tr("查看 Velero 备份存储位置（BSL）与近期备份状态"),
+  "compute.workloads": () => tr("列出 K3s Deployment 与 StatefulSet 副本就绪数"),
+  "knowledge.status": () => tr("只读查询知识库（QMD / LanceDB）与 memfw 记忆数量"),
+  "machine.services": () => tr("实时抓取授权主机的运行服务、监听 TCP 端口与 Top 8 进程"),
+  "nas.apps": () => tr("列出飞牛 NAS 应用中心已装应用及可更新数量"),
+  "nas.docker_action": () => tr("受控启动、停止或重启飞牛 NAS Docker 容器"),
+  "nas.docker_ls": () => tr("列出飞牛 NAS 上的 Docker 容器与运行状态"),
+  "nas.downloads": () => tr("查看飞牛 NAS 下载中心任务与统计"),
+  "nas.files": () => tr("只读浏览飞牛 NAS 目录或按文件名检索"),
+  "nas.status": () => tr("查询飞牛 NAS CPU、温度、内存、RAID 与磁盘概览"),
+  "nas.storage": () => tr("查看飞牛 NAS 存储池、物理盘与单盘 SMART 健康"),
+  "ops.ego_check": () => tr("检测指定节点 Ego-lite 浏览器分身就绪态"),
+  "ops.ego_route": () => tr("查看跨机 Ego-lite 静态浏览器路由分工表"),
+  "ops.tri_layer_status": () => tr("并发执行 Tailscale SSH + CrossDesk + Ego-lite 三层体检"),
+  "thermal.diagnose": () => tr("执行只读硬件温控与风扇根因诊断"),
+  "thermal.set_policy": () => tr("下发带 TTL 与 Tier 0 兜底的温控/电池策略"),
+  "thermal.status": () => tr("读取硬件直连温度、风扇转速与电池遥测"),
+};
+
 export function AIControlCenterView() {
   const [spokes, setSpokes] = useState<SpokePresence[]>([]);
   const [catalog, setCatalog] = useState<ActionSpecItem[]>([]);
@@ -183,7 +209,9 @@ export function AIControlCenterView() {
                 <div key={item.name} className="flex items-start justify-between gap-3 py-2.5">
                   <div className="min-w-0">
                     <div className="u5-mono text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{item.name}</div>
-                    <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{item.description}</div>
+                    <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                      {ACTION_DESC_ZH[item.name] ? ACTION_DESC_ZH[item.name]() : item.description}
+                    </div>
                   </div>
                   <span
                     className={`u5-mono u5-badge shrink-0 ${
@@ -210,14 +238,21 @@ export function AIControlCenterView() {
             ) : (
               <div className="max-h-[420px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)]">
                 {recent.map((r) => (
-                  <div key={r.id} className="flex items-center justify-between gap-2 py-2.5 text-[length:var(--u5-fs-xs)]">
+                  <div key={r.id} className="flex items-start justify-between gap-2 py-2.5 text-[length:var(--u5-fs-xs)]">
                     <div className="min-w-0">
                       <div className="u5-mono truncate text-[var(--u5-ink)]">
-                        {r.action} <span className="text-[var(--u5-ink-3)]">({r.tier})</span>
+                        {r.action}
+                        {r.target ? <span className="text-[var(--u5-blue)]"> · {r.target}</span> : null}
+                        <span className="ml-1 text-[var(--u5-ink-3)]">({r.tier})</span>
                       </div>
                       <div className="text-[var(--u5-ink-3)]">
-                        {r.actor} → {r.spokeId || "hub"}{r.error ? ` · ${r.error}` : ""}
+                        {r.actor} → {r.spokeId || "hub"}
                       </div>
+                      {r.error && (
+                        <div title={r.error} className="mt-0.5 line-clamp-2 break-all u5-mono text-[var(--u5-bad)]">
+                          {r.error}
+                        </div>
+                      )}
                     </div>
                     <div className="flex shrink-0 flex-col items-end u5-mono">
                       <span className={r.status === "ok" ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>{r.status}</span>

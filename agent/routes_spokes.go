@@ -311,3 +311,102 @@ func mergeHostDetails(prev, cur []model.SpokeHostDetail) []model.SpokeHostDetail
 	}
 	return out
 }
+
+func enrichFleetNodesFromSpoke(nodes []FleetNodeTelemetry, spoke *model.SpokeSnapshot) []FleetNodeTelemetry {
+	if len(nodes) == 0 || spoke == nil || spoke.Stale {
+		return nodes
+	}
+	hostsByID := make(map[string]model.SpokeHostDetail, len(spoke.Hosts))
+	for _, h := range spoke.Hosts {
+		k := strings.ToLower(strings.TrimSpace(h.HostID))
+		if k != "" {
+			hostsByID[k] = h
+		}
+	}
+	thermalByID := make(map[string]model.SpokeThermalHost, len(spoke.Thermal)*2)
+	for _, th := range spoke.Thermal {
+		k := strings.ToLower(strings.TrimSpace(th.Host))
+		if k == "" {
+			continue
+		}
+		thermalByID[k] = th
+		if trimmed := strings.TrimSuffix(k, "-direct"); trimmed != k {
+			thermalByID[trimmed] = th
+		}
+	}
+
+	out := make([]FleetNodeTelemetry, len(nodes))
+	for i, n := range nodes {
+		id := strings.ToLower(strings.TrimSpace(n.ID))
+		if h, ok := hostsByID[id]; ok {
+			if n.Load1 == nil && h.Load1 > 0 {
+				v := round2(h.Load1)
+				n.Load1 = &v
+			}
+			// Prefer real Windows host RAM over WSL2 virtual RAM if Windows probe reported it.
+			if h.MemTotalGB > 0 && (n.MemTotalGB == nil || (strings.EqualFold(h.OS, "Windows") && *n.MemTotalGB < h.MemTotalGB)) {
+				tot := round1(h.MemTotalGB)
+				n.MemTotalGB = &tot
+				if h.MemUsedGB > 0 {
+					used := round1(h.MemUsedGB)
+					n.MemUsedGB = &used
+				}
+			}
+			if h.DiskTotalGB > 0 && (n.DiskTotalGB == nil || strings.EqualFold(h.OS, "Windows")) {
+				tot := round1(h.DiskTotalGB)
+				used := round1(h.DiskUsedGB)
+				n.DiskTotalGB = &tot
+				n.DiskUsedGB = &used
+				if len(n.Volumes) == 0 || strings.EqualFold(h.OS, "Windows") {
+					pct := h.DiskPct
+					if pct <= 0 && tot > 0 {
+						pct = round1(used * 100.0 / tot)
+					}
+					mountName := "/"
+					if strings.EqualFold(h.OS, "Windows") {
+						mountName = "C:"
+					}
+					n.Volumes = []model.FleetVolumeTelemetry{{
+						Mount:   mountName,
+						UsedGB:  used,
+						TotalGB: tot,
+						UsedPct: pct,
+					}}
+				}
+			}
+			if n.UptimeSec == 0 && h.UptimeSec > 0 {
+				n.UptimeSec = h.UptimeSec
+			}
+			if len(n.Services) == 0 && len(h.Services) > 0 {
+				svcs := make([]model.FleetServiceStatus, 0, len(h.Services))
+				for _, s := range h.Services {
+					st := "active"
+					if s.State == "error" || s.State == "failed" {
+						st = "failed"
+					} else if s.State == "stopped" {
+						st = "inactive"
+					}
+					svcs = append(svcs, model.FleetServiceStatus{
+						Name:   s.Name,
+						State:  st,
+						Kind:   s.Kind,
+						Source: "spoke",
+					})
+				}
+				n.Services = svcs
+			}
+		}
+		if th, ok := thermalByID[id]; ok && th.CPUMaxC != nil {
+			if n.TempC == nil {
+				v := round1(*th.CPUMaxC)
+				n.TempC = &v
+			}
+			if n.MaxTempC == nil {
+				v := round1(*th.CPUMaxC)
+				n.MaxTempC = &v
+			}
+		}
+		out[i] = n
+	}
+	return out
+}

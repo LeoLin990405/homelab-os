@@ -145,6 +145,8 @@ function TargetProbeRow({ t, maxLatency }: { t: EgressAuditResult["targets"][num
   );
 }
 
+let cachedEgressAudit: EgressAuditResult | null = null;
+
 export function EgressLabView({
   onOpenProxy,
   onOpenMachines,
@@ -153,8 +155,8 @@ export function EgressLabView({
   onOpenMachines: () => void;
 }) {
   const { router, wanOnline, mihomo, proxyGroups, fleetNodes } = useTelemetrySlice(selectEgressSlice, shallowEqual);
-  const [audit, setAudit] = useState<EgressAuditResult | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [audit, setAudit] = useState<EgressAuditResult | null>(() => cachedEgressAudit);
+  const [loading, setLoading] = useState(() => !cachedEgressAudit);
   const [errMsg, setErrMsg] = useState("");
   const [copiedIp, setCopiedIp] = useState<string | null>(null);
   const [rtc, setRtc] = useState<WebRTCProbeState>({ running: false, done: false, publicIps: [], localIps: [] });
@@ -163,7 +165,10 @@ export function EgressLabView({
     setLoading(true);
     setErrMsg("");
     fetchEgressAudit(force)
-      .then((res) => setAudit(res))
+      .then((res) => {
+        cachedEgressAudit = res;
+        setAudit(res);
+      })
       .catch((err) => setErrMsg(err instanceof Error ? err.message : tr("探测失败")))
       .finally(() => setLoading(false));
   }, []);
@@ -172,10 +177,15 @@ export function EgressLabView({
     const ctrl = new AbortController();
     fetchEgressAudit(false, ctrl.signal)
       .then((res) => {
-        if (!ctrl.signal.aborted) setAudit(res);
+        if (!ctrl.signal.aborted) {
+          cachedEgressAudit = res;
+          setAudit(res);
+        }
       })
       .catch((err) => {
-        if (!ctrl.signal.aborted) setErrMsg(err instanceof Error ? err.message : tr("探测失败"));
+        if (!ctrl.signal.aborted && !cachedEgressAudit) {
+          setErrMsg(err instanceof Error ? err.message : tr("探测失败"));
+        }
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
@@ -379,15 +389,22 @@ export function EgressLabView({
             <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
               {tr("隐私防泄露与家宽护栏")}
             </span>
-            <div className="grid grid-cols-2 gap-2 text-[length:var(--u5-fs-xs)]">
+            <div className="divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
               {[
                 { label: tr("STUN / WebRTC 拦截"), ok: audit?.guardrails.stunReject },
                 { label: tr("住宅专线端口 :7899"), ok: audit?.guardrails.resiProxyListening },
                 { label: tr("双路由热备互检"), ok: audit?.guardrails.peerWatchActive },
                 { label: tr("每周自动网络审计"), ok: audit?.guardrails.weeklyAuditActive },
               ].map((item) => (
-                <div key={item.label} className="flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-3 py-2">
-                  <span className="min-w-0 truncate text-[var(--u5-ink-2)]">{item.label}</span>
+                <div key={item.label} className="flex items-center justify-between gap-3 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        !audit ? "bg-[var(--u5-subtle)]" : item.ok ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"
+                      }`}
+                    />
+                    <span className="text-[var(--u5-ink)]">{item.label}</span>
+                  </div>
                   <span
                     className={`u5-mono shrink-0 whitespace-nowrap font-medium ${
                       !audit ? "text-[var(--u5-ink-3)]" : item.ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"

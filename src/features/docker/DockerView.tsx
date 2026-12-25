@@ -26,8 +26,10 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
   const spoke = snap ? snap.spoke : storeSpoke;
   const compact = useCompactLayout();
   const hasCluster = Boolean(spoke?.k3s || (spoke?.nas ?? []).some((n) => n.dockerAvailable));
-  const [scopeMode, setScopeMode] = useState<"cluster" | "local">("cluster");
+  const [scopeMode, setScopeMode] = useState<"k3s" | "nas-docker" | "local">("k3s");
   const activeScope = hasCluster ? scopeMode : "local";
+  const nasTotal = (spoke?.nas ?? []).reduce((acc, n) => acc + (n.dockerTotal ?? n.containers?.length ?? 0), 0);
+  const nasRunning = (spoke?.nas ?? []).reduce((acc, n) => acc + (n.dockerRunning ?? 0), 0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "running" | "stopped">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -139,7 +141,8 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
                 value={activeScope}
                 onChange={setScopeMode}
                 options={[
-                  { id: "cluster", label: tr("集群与 NAS") },
+                  { id: "k3s", label: tr("K3s 集群") },
+                  { id: "nas-docker", label: `${tr("NAS 容器")} (${nasRunning}/${nasTotal})` },
                   { id: "local", label: tr("网关容器") },
                 ]}
               />
@@ -148,7 +151,8 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
                 value={activeScope}
                 onChange={setScopeMode}
                 options={[
-                  { id: "cluster", label: tr("集群与 NAS") },
+                  { id: "k3s", label: tr("K3s 集群") },
+                  { id: "nas-docker", label: `${tr("NAS 容器")} (${nasRunning}/${nasTotal})` },
                   { id: "local", label: tr("网关容器") },
                 ]}
               />
@@ -218,8 +222,8 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
         )}
       </div>
 
-      {activeScope === "cluster" ? (
-        <K3sClusterPanel spoke={spoke} compact={compact} />
+      {activeScope !== "local" ? (
+        <K3sClusterPanel spoke={spoke} view={activeScope} compact={compact} />
       ) : (
         <>
           {actionError && !active && (

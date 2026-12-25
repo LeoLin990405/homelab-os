@@ -406,7 +406,9 @@ export function CommandCenterView({
                   <div key={r.id} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${r.status === "ok" ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                      <span className="truncate u5-mono font-medium text-[var(--u5-ink)]">{r.action}</span>
+                      <span className="truncate u5-mono font-medium text-[var(--u5-ink)]">
+                        {r.action}{r.target ? ` · ${r.target}` : ""}
+                      </span>
                       <span className="u5-mono shrink-0 text-[var(--u5-ink-3)]">{r.spokeId || "hub"}</span>
                     </div>
                     <span className="u5-mono shrink-0 text-[var(--u5-ink-3)]">

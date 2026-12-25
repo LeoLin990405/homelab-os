@@ -34,6 +34,14 @@ type spokeConfig struct {
 	NASProbes []nasHTTPProbeDef
 }
 
+var (
+	remoteHostsMu   sync.Mutex
+	remoteHostsLast time.Time
+	remoteHostsData []model.SpokeHostDetail
+)
+
+const remoteHostsSweepTTL = 3 * time.Minute
+
 func readEnvFileValue(path, key string) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -198,7 +206,26 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 
 	var hosts []model.SpokeHostDetail
 	if localHost != nil {
-		hosts = []model.SpokeHostDetail{*localHost}
+		hosts = append(hosts, *localHost)
+	}
+	// Primary 24x7 Spoke (priority <= 15) periodically sweeps remote cluster hosts
+	// every 3 minutes so every OS machine has automatic live services, ports, and disk/RAM.
+	if c.Priority <= 15 {
+		remoteHostsMu.Lock()
+		needSweep := len(remoteHostsData) == 0 || time.Since(remoteHostsLast) >= remoteHostsSweepTTL
+		cached := append([]model.SpokeHostDetail(nil), remoteHostsData...)
+		remoteHostsMu.Unlock()
+		if needSweep {
+			swept := c.collectRemoteHostsSweep(ctx)
+			if len(swept) > 0 {
+				remoteHostsMu.Lock()
+				remoteHostsData = swept
+				remoteHostsLast = time.Now()
+				remoteHostsMu.Unlock()
+				cached = swept
+			}
+		}
+		hosts = append(hosts, cached...)
 	}
 
 	return model.SpokeSnapshot{

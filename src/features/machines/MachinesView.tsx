@@ -28,14 +28,24 @@ export function MachinesView({
   const [query, setQuery] = useState("");
 
   const list = useMemo(() => fleetNodes ?? [], [fleetNodes]);
-  const thermalByHost = useMemo(
-    () => new Map((spoke?.thermal ?? []).map((t) => [t.host.toLowerCase(), t])),
-    [spoke?.thermal],
-  );
-  const opsByHost = useMemo(
-    () => new Map((spoke?.ops ?? []).map((o) => [o.host.toLowerCase(), o])),
-    [spoke?.ops],
-  );
+  const thermalByHost = useMemo(() => {
+    const m = new Map<string, NonNullable<NonNullable<typeof spoke>["thermal"]>[number]>();
+    for (const t of spoke?.thermal ?? []) {
+      const k = t.host.toLowerCase();
+      m.set(k, t);
+      if (k.endsWith("-direct")) m.set(k.slice(0, -7), t);
+    }
+    return m;
+  }, [spoke?.thermal]);
+  const opsByHost = useMemo(() => {
+    const m = new Map<string, NonNullable<NonNullable<typeof spoke>["ops"]>[number]>();
+    for (const o of spoke?.ops ?? []) {
+      const k = o.host.toLowerCase();
+      m.set(k, o);
+      if (k.endsWith("-direct")) m.set(k.slice(0, -7), o);
+    }
+    return m;
+  }, [spoke?.ops]);
   const hostDetailById = useMemo(
     () => new Map((spoke?.hosts ?? []).map((h) => [h.hostId.toLowerCase(), h])),
     [spoke?.hosts],
@@ -162,12 +172,26 @@ export function MachinesView({
                     typeof memUsed === "number" && typeof memTotal === "number" && memTotal > 0
                       ? Math.min(100, Math.round((memUsed / memTotal) * 100))
                       : null;
-                  const topVol = (node.volumes ?? [])[0];
-                  const svcCount =
-                    (hd?.services?.length ?? 0) +
-                    (node.services?.length ?? 0) +
-                    (nas?.services?.length ?? 0) +
-                    (nas?.containers?.length ?? 0);
+                  const topVol =
+                    (node.volumes ?? [])[0] ??
+                    (hd?.diskTotalGb && hd.diskTotalGb > 0
+                      ? {
+                          mount: "/",
+                          usedGb: hd.diskUsedGb ?? 0,
+                          totalGb: hd.diskTotalGb,
+                          usedPct: hd.diskPct ?? Math.round(((hd.diskUsedGb ?? 0) / hd.diskTotalGb) * 100),
+                        }
+                      : undefined);
+                  const svcCount = Math.max(
+                    hd?.services?.length ?? 0,
+                    (node.services?.length ?? 0) + (nas?.services?.length ?? 0) + (nas?.containers?.length ?? 0),
+                  );
+                  const hasMetrics =
+                    typeof (node.load1 ?? hd?.load1) === "number" ||
+                    typeof hot === "number" ||
+                    memPct !== null ||
+                    Boolean(topVol) ||
+                    svcCount > 0;
                   return (
                     <button
                       key={node.id}
@@ -213,54 +237,61 @@ export function MachinesView({
                       </div>
 
                       {node.online ? (
-                        <div className="flex flex-col gap-1.5">
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                            {typeof (node.load1 ?? hd?.load1) === "number" && (
-                              <span>{tr("负载")} {(node.load1 ?? hd!.load1!).toFixed(2)}</span>
-                            )}
-                            {typeof hot === "number" && (
-                              <span className={hot >= 70 ? "text-[var(--u5-warn)]" : undefined}>{Math.round(hot)}°C</span>
-                            )}
-                            {svcCount > 0 && <span className="text-[var(--u5-ink-3)]">{tr("服务")} {svcCount}</span>}
-                            {(node.failedUnits ?? 0) > 0 && (
-                              <span className="text-[var(--u5-bad)]">{tr("异常单元 {0}", node.failedUnits!)}</span>
-                            )}
-                            {node.crossdeskId && <span className="text-[var(--u5-ink-3)]">CD</span>}
-                          </div>
-
-                          {(memPct !== null || topVol) && (
-                            <div className="grid grid-cols-2 gap-2.5 pt-0.5">
-                              {memPct !== null && (
-                                <div className="flex flex-col gap-1">
-                                  <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                                    <span>{tr("内存")}</span>
-                                    <span>{memPct}%</span>
-                                  </div>
-                                  <div className="u5-meter-track">
-                                    <div
-                                      className={`u5-meter-fill ${memPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
-                                      style={{ transform: `scaleX(${Math.max(0.03, memPct / 100)})` }}
-                                    />
-                                  </div>
-                                </div>
+                        hasMetrics ? (
+                          <div className="flex flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                              {typeof (node.load1 ?? hd?.load1) === "number" && (
+                                <span>{tr("负载")} {(node.load1 ?? hd!.load1!).toFixed(2)}</span>
                               )}
-                              {topVol && (
-                                <div className="flex flex-col gap-1">
-                                  <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                                    <span className="truncate">{topVol.mount}</span>
-                                    <span>{formatGb(topVol.usedGb)}/{formatGb(topVol.totalGb)}</span>
-                                  </div>
-                                  <div className="u5-meter-track">
-                                    <div
-                                      className={`u5-meter-fill ${topVol.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]"}`}
-                                      style={{ transform: `scaleX(${Math.max(0.03, Math.min(1, topVol.usedPct / 100))})` }}
-                                    />
-                                  </div>
-                                </div>
+                              {typeof hot === "number" && (
+                                <span className={hot >= 70 ? "text-[var(--u5-warn)]" : undefined}>{Math.round(hot)}°C</span>
                               )}
+                              {svcCount > 0 && <span className="text-[var(--u5-ink-3)]">{tr("服务")} {svcCount}</span>}
+                              {(node.failedUnits ?? 0) > 0 && (
+                                <span className="text-[var(--u5-bad)]">{tr("异常单元 {0}", node.failedUnits!)}</span>
+                              )}
+                              {node.crossdeskId && <span className="text-[var(--u5-ink-3)]">CD</span>}
                             </div>
-                          )}
-                        </div>
+
+                            {(memPct !== null || topVol) && (
+                              <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                                {memPct !== null && (
+                                  <div className="flex flex-col gap-1">
+                                    <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                                      <span>{tr("内存")}</span>
+                                      <span>{memPct}%</span>
+                                    </div>
+                                    <div className="u5-meter-track">
+                                      <div
+                                        className={`u5-meter-fill ${memPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
+                                        style={{ transform: `scaleX(${Math.max(0.03, memPct / 100)})` }}
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                                {topVol && (
+                                  <div className="flex flex-col gap-1">
+                                    <div className="flex justify-between gap-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                                      <span className="truncate">{topVol.mount === "/" ? tr("系统盘") : topVol.mount}</span>
+                                      <span className="shrink-0 whitespace-nowrap">{formatGb(topVol.usedGb)}/{formatGb(topVol.totalGb)}</span>
+                                    </div>
+                                    <div className="u5-meter-track">
+                                      <div
+                                        className={`u5-meter-fill ${topVol.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]"}`}
+                                        style={{ transform: `scaleX(${Math.max(0.03, Math.min(1, topVol.usedPct / 100))})` }}
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                            <span className="truncate">{node.role || tr("网络 / Web 端点探活")}</span>
+                            <span className="u5-mono shrink-0 text-[var(--u5-ok)]">HTTP OK</span>
+                          </div>
+                        )
                       ) : (
                         isStandby && node.mac && (
                           <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("点击进入状态页 / WoL 唤醒")}</div>

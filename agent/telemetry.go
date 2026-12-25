@@ -193,7 +193,7 @@ func (a *Agent) publishTelemetryLocked() {
 		Mode:           "live",
 		Timestamp:      time.Now().UnixMilli(),
 		APNodes:        buildAPNodesTelemetry(a.siteConfig(), clients, ports, radios),
-		FleetNodes:     fleetNodes,
+		FleetNodes:     enrichFleetNodesFromSpoke(fleetNodes, spokeSnap),
 		Spoke:          spokeSnap,
 		System:         sys,
 		Ports:          ports,

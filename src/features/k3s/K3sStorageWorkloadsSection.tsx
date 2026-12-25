@@ -14,14 +14,32 @@ export function K3sStorageWorkloadsSection({
 }) {
   const [armedKey, setArmedKey] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [wlFilter, setWlFilter] = useState<"active" | "scaled0" | "all">("active");
+  const [wlQuery, setWlQuery] = useState("");
 
   const volumes = k3s.longhorn ?? [];
   const velero = k3s.velero;
-  const workloads = (k3s.workloads ?? []).filter(
+  const nsWorkloads = (k3s.workloads ?? []).filter(
     (w) => selectedNs === "all" || w.namespace === selectedNs,
   );
+  const activeCount = nsWorkloads.filter((w) => w.desired > 0).length;
+  const scaled0Count = nsWorkloads.filter((w) => w.desired === 0).length;
+  const q = wlQuery.trim().toLowerCase();
+  const workloads = nsWorkloads
+    .filter((w) => {
+      if (wlFilter === "active" && w.desired === 0) return false;
+      if (wlFilter === "scaled0" && w.desired > 0) return false;
+      if (!q) return true;
+      return `${w.namespace}/${w.name} ${w.kind}`.toLowerCase().includes(q);
+    })
+    .sort((a, b) => {
+      const aBad = a.desired > 0 && a.ready < a.desired ? 0 : a.desired > 0 ? 1 : 2;
+      const bBad = b.desired > 0 && b.ready < b.desired ? 0 : b.desired > 0 ? 1 : 2;
+      if (aBad !== bBad) return aBad - bBad;
+      return `${a.namespace}/${a.name}`.localeCompare(`${b.namespace}/${b.name}`);
+    });
 
-  if (volumes.length === 0 && !velero && workloads.length === 0) {
+  if (volumes.length === 0 && !velero && nsWorkloads.length === 0) {
     return null;
   }
 
@@ -142,20 +160,54 @@ export function K3sStorageWorkloadsSection({
         </div>
       )}
 
-      {workloads.length > 0 && (
+      {nsWorkloads.length > 0 && (
         <section className="flex flex-col gap-2.5 border-t border-[var(--u5-hairline)] pt-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-              {tr("工作负载控制 (Deployment / StatefulSet)")} ({workloads.length})
-            </span>
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {tr("系统命名空间受白名单保护")}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                {tr("工作负载控制 (Deployment / StatefulSet)")} ({workloads.length})
+              </span>
+              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                {tr("系统命名空间受白名单保护")}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={wlQuery}
+                onChange={(e) => setWlQuery(e.target.value)}
+                placeholder={tr("筛选工作负载")}
+                className="u5-input h-[28px] w-[150px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]"
+              />
+              <div className="flex items-center gap-1 text-[length:var(--u5-fs-xs)]">
+                {(
+                  [
+                    { id: "active", label: `${tr("运行中")} (${activeCount})` },
+                    { id: "scaled0", label: `${tr("已缩容")} (${scaled0Count})` },
+                    { id: "all", label: tr("全部") },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setWlFilter(tab.id)}
+                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+                      wlFilter === tab.id
+                        ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
+                        : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
-          <div className="grid max-h-[280px] grid-cols-1 gap-x-8 divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)] md:grid-cols-2">
-            {workloads.slice(0, 30).map((w) => {
+          <div className="grid max-h-[320px] grid-cols-1 gap-x-8 divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)] md:grid-cols-2">
+            {workloads.slice(0, 40).map((w) => {
               const key = `${w.kind}:${w.namespace}/${w.name}`;
-              const healthy = w.ready >= w.desired;
+              const scaledZero = w.desired === 0;
+              const healthy = !scaledZero && w.ready >= w.desired;
               return (
                 <div key={key} className="flex items-center justify-between gap-3 py-2 text-[length:var(--u5-fs-xs)]">
                   <div className="min-w-0">
@@ -163,7 +215,10 @@ export function K3sStorageWorkloadsSection({
                       {w.namespace}/{w.name}
                     </div>
                     <div className="u5-mono text-[var(--u5-ink-3)]">
-                      {w.kind} · <span className={healthy ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}>{w.ready}/{w.desired}</span>
+                      {w.kind} ·{" "}
+                      <span className={scaledZero ? "text-[var(--u5-ink-3)]" : healthy ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}>
+                        {scaledZero ? `${tr("已缩容")} 0/0` : `${w.ready}/${w.desired}`}
+                      </span>
                     </div>
                   </div>
                   {w.protected ? (

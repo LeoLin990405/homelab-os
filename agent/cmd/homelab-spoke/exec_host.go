@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -447,8 +448,16 @@ func encodePowerShellUTF16LE(script string) string {
 
 func probeWindowsHostServices(ctx context.Context, host, sshTarget string) (*model.SpokeHostDetail, error) {
 	ps := `
-$totMem = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory
-if (-not $totMem -or $totMem -le 0) { $totMem = 16GB }
+$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+$totMemB = if ($os -and $os.TotalVisibleMemorySize) { [double]$os.TotalVisibleMemorySize * 1KB } else { 16GB }
+$freeMemB = if ($os -and $os.FreePhysicalMemory) { [double]$os.FreePhysicalMemory * 1KB } else { 0 }
+$usedMemGb = [math]::Round(($totMemB - $freeMemB) / 1GB, 1)
+$totMemGb = [math]::Round($totMemB / 1GB, 1)
+$uptimeSec = if ($os -and $os.LastBootUpTime) { [int64]((Get-Date) - $os.LastBootUpTime).TotalSeconds } else { 0 }
+$drv = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction SilentlyContinue
+$diskTotGb = if ($drv -and $drv.Size) { [math]::Round($drv.Size / 1GB, 1) } else { 0 }
+$diskUsedGb = if ($drv -and $drv.Size) { [math]::Round(($drv.Size - $drv.FreeSpace) / 1GB, 1) } else { 0 }
+$diskPct = if ($diskTotGb -gt 0) { [math]::Round(($diskUsedGb / $diskTotGb) * 100, 1) } else { 0 }
 $svcs = Get-Service -ErrorAction SilentlyContinue | Where-Object {
   $_.Name -match 'CrossDesk|Tailscale|sshd|Docker|Wsl|node_exporter|windows_exporter|LanmanServer|W32Time|Winmgmt|Spooler|TermService'
 } | ForEach-Object {
@@ -461,9 +470,15 @@ $ports = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Wher
   @{ port = [int]$_.LocalPort; process = if ($p) { $p.ProcessName } else { 'tcp' }; addr = $_.LocalAddress; pid = [int]$_.OwningProcess }
 }
 $procs = Get-Process -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 | ForEach-Object {
-  @{ pid = [int]$_.Id; name = $_.ProcessName; cpuPct = 0.0; memPct = [math]::Round(($_.WorkingSet64 / $totMem) * 100, 1) }
+  @{ pid = [int]$_.Id; name = $_.ProcessName; cpuPct = 0.0; memPct = [math]::Round(($_.WorkingSet64 / $totMemB) * 100, 1) }
 }
-$out = @{ hostname = $env:COMPUTERNAME; os = 'Windows'; arch = $env:PROCESSOR_ARCHITECTURE; services = @($svcs); ports = @($ports); topProcs = @($procs) }
+$out = @{
+  hostname = $env:COMPUTERNAME; os = 'Windows'; arch = $env:PROCESSOR_ARCHITECTURE;
+  memUsedGb = $usedMemGb; memTotalGb = $totMemGb;
+  diskUsedGb = $diskUsedGb; diskTotalGb = $diskTotGb; diskPct = $diskPct;
+  uptimeSec = $uptimeSec;
+  services = @($svcs); ports = @($ports); topProcs = @($procs)
+}
 $out | ConvertTo-Json -Depth 4 -Compress
 `
 	enc := encodePowerShellUTF16LE(ps)
@@ -492,6 +507,10 @@ func probeOpenWrtRouterServices(ctx context.Context, host, sshTarget string) (*m
 echo "HOST=$(uname -n)"
 echo "OS=$(uname -sr)"
 echo "ARCH=$(uname -m)"
+echo "LOAD=$(awk '{print $1,$2,$3}' /proc/loadavg 2>/dev/null)"
+echo "UPTIME=$(cut -d. -f1 /proc/uptime 2>/dev/null)"
+df -k /overlay 2>/dev/null | awk 'NR==2 {print "DISK|"$2"|"$3"|"$4}'
+awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{if(t>0) print "MEM|"t"|"a}' /proc/meminfo 2>/dev/null
 for p in sing-box homelab-agent tailscaled dnsmasq dropbear uhttpd nginx node_exporter dockerd containerd openclash mihomo; do
   pid=$(pidof "$p" 2>/dev/null | awk '{print $1}')
   if [ -n "$pid" ]; then
@@ -519,6 +538,42 @@ netstat -tlnp 2>/dev/null | awk 'NR>2 {print "PORT|"$4"|"$7}' | head -30
 			d.OS = strings.TrimPrefix(line, "OS=")
 		case strings.HasPrefix(line, "ARCH="):
 			d.Arch = strings.TrimPrefix(line, "ARCH=")
+		case strings.HasPrefix(line, "LOAD="):
+			f := strings.Fields(strings.TrimPrefix(line, "LOAD="))
+			if len(f) >= 1 {
+				d.Load1, _ = strconv.ParseFloat(f[0], 64)
+			}
+			if len(f) >= 2 {
+				d.Load5, _ = strconv.ParseFloat(f[1], 64)
+			}
+			if len(f) >= 3 {
+				d.Load15, _ = strconv.ParseFloat(f[2], 64)
+			}
+		case strings.HasPrefix(line, "UPTIME="):
+			d.UptimeSec, _ = strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(line, "UPTIME=")), 10, 64)
+		case strings.HasPrefix(line, "DISK|"):
+			parts := strings.Split(line, "|")
+			if len(parts) >= 4 {
+				totKB, _ := strconv.ParseFloat(parts[1], 64)
+				usedKB, _ := strconv.ParseFloat(parts[2], 64)
+				if totKB > 0 {
+					d.DiskTotalGB = math.Round((totKB/(1024*1024))*10) / 10
+					d.DiskUsedGB = math.Round((usedKB/(1024*1024))*10) / 10
+					d.DiskPct = math.Round((usedKB*100/totKB)*10) / 10
+				}
+			}
+		case strings.HasPrefix(line, "MEM|"):
+			parts := strings.Split(line, "|")
+			if len(parts) >= 3 {
+				totKB, _ := strconv.ParseFloat(parts[1], 64)
+				availKB, _ := strconv.ParseFloat(parts[2], 64)
+				if totKB > 0 {
+					d.MemTotalGB = math.Round((totKB/(1024*1024))*10) / 10
+					if availKB > 0 && availKB <= totKB {
+						d.MemUsedGB = math.Round(((totKB-availKB)/(1024*1024))*10) / 10
+					}
+				}
+			}
 		case strings.HasPrefix(line, "SVC|"):
 			parts := strings.Split(line, "|")
 			if len(parts) >= 3 {
@@ -595,7 +650,7 @@ func (c spokeConfig) execMachineServices(ctx context.Context, args map[string]an
 		return probeOpenWrtRouterServices(ctx, host, "n100")
 	case "gen8":
 		sshTarget = "farm-gen8-readonly"
-	case "vps-bwg", "vps-gcp", "vps-hostodo", "vps-racknerd", "vps-kimi":
+	case "vps-bwg", "vps-gcp", "vps-hostodo", "vps-racknerd", "vps-kimi", "vps-siyuan-sj01", "vps-siyuan-fl01":
 		sshTarget = host
 	default:
 		if strings.HasPrefix(host, "vps-") && targetAddr != "" && !strings.HasPrefix(targetAddr, "-") {
@@ -688,4 +743,47 @@ PY`
 	detail.HostID = host
 	detail.UpdatedAt = time.Now().UnixMilli()
 	return &detail, nil
+}
+
+var defaultSweepHosts = []string{
+	"n305", "r4s", "datang",
+	"leo-01", "leo-02", "leo-03",
+	"ha500", "gen8",
+	"vps-bwg", "vps-gcp", "vps-hostodo", "vps-racknerd", "vps-kimi", "vps-siyuan-sj01", "vps-siyuan-fl01",
+}
+
+func (c spokeConfig) collectRemoteHostsSweep(ctx context.Context) []model.SpokeHostDetail {
+	sem := make(chan struct{}, 6)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	out := make([]model.SpokeHostDetail, 0, len(defaultSweepHosts))
+	for _, h := range defaultSweepHosts {
+		if strings.EqualFold(h, c.SpokeID) {
+			continue
+		}
+		wg.Add(1)
+		go func(hostID string) {
+			defer recoverTask("sweep." + hostID)
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-sem }()
+			hctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+			defer cancel()
+			res, err := c.execMachineServices(hctx, map[string]any{"host": hostID})
+			if err != nil {
+				return
+			}
+			if d, ok := res.(*model.SpokeHostDetail); ok && d != nil {
+				mu.Lock()
+				out = append(out, *d)
+				mu.Unlock()
+			}
+		}(h)
+	}
+	wg.Wait()
+	return out
 }
