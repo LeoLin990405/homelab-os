@@ -105,6 +105,18 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 		return app.cmdRun(ctx, args)
 	case "history":
 		return app.cmdHistory(ctx, args)
+	case "mem":
+		return app.cmdMem(ctx, args)
+	case "disk":
+		return app.cmdDisk(ctx, args)
+	case "unload":
+		return app.cmdUnload(ctx, args)
+	case "clean":
+		return app.cmdClean(ctx, args)
+	case "kill":
+		return app.cmdKill(ctx, args)
+	case "triage":
+		return app.cmdTriage(ctx, args)
 	default:
 		return fmt.Errorf("unknown subcommand %q (run 'hl --help' for usage)", subcmd)
 	}
@@ -271,6 +283,12 @@ Commands:
   ai <spokes|audit|catalog>                        Control-plane Spoke presence, audit log, and action catalog
   run <action> [key=value ...]                     Generic ActionBus runner with bool/int auto-coercion
   history [nodeId]                                 24h fleet telemetry history snapshot
+  mem <host>                                       Host RAM/Swap breakdown, top memory processes, and Ollama models
+  disk <host>                                      Host mounts and zero-risk regenerable cache inventory
+  unload <host> <model>                            Unload an Ollama model from RAM/VRAM (L1, never deletes weights)
+  clean <host> <target>                            Clean an allowlisted regenerable cache (L1)
+  kill <host> <pid> --confirm                      Guarded L2 process terminate via SIGTERM (requires --confirm)
+  triage [host] [--focus memory|storage|all]       AI root-cause triage and safe remediation plan
 
 Config:
   Reads HOMELAB_HUB_URL (or HOMELAB_MCP_URL) and HOMELAB_API_TOKEN from

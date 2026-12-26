@@ -1,0 +1,256 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+
+	cp "homelab-agent/internal/controlplane"
+)
+
+var allowedCacheTargets = []string{
+	"ollama_kv",
+	"go_build",
+	"pnpm",
+	"npm",
+	"brew",
+	"docker_dangling",
+	"journalctl",
+}
+
+func (a *appContext) cmdMem(ctx context.Context, args []string) error {
+	_, pos, err := parseSubFlags(args, nil, nil)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: hl mem <host>")
+	}
+	host := strings.TrimSpace(pos[0])
+	return a.runAction(ctx, "machine.memory_inspect", map[string]any{"host": host}, func(w io.Writer, rec cp.ActionRecord) error {
+		var res MemoryInspectResult
+		if len(rec.Result) > 0 {
+			if err := json.Unmarshal(rec.Result, &res); err == nil && (res.Host != "" || res.TotalGB > 0 || len(res.TopMemProcs) > 0) {
+				return renderMemoryInspect(w, host, res)
+			}
+		}
+		return renderActionResult(w, rec)
+	})
+}
+
+func (a *appContext) cmdDisk(ctx context.Context, args []string) error {
+	_, pos, err := parseSubFlags(args, nil, nil)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: hl disk <host>")
+	}
+	host := strings.TrimSpace(pos[0])
+	return a.runAction(ctx, "machine.storage_inspect", map[string]any{"host": host}, func(w io.Writer, rec cp.ActionRecord) error {
+		var res StorageInspectResult
+		if len(rec.Result) > 0 {
+			if err := json.Unmarshal(rec.Result, &res); err == nil && (res.Host != "" || len(res.Mounts) > 0 || len(res.Caches) > 0) {
+				return renderStorageInspect(w, host, res)
+			}
+		}
+		return renderActionResult(w, rec)
+	})
+}
+
+func (a *appContext) cmdUnload(ctx context.Context, args []string) error {
+	_, pos, err := parseSubFlags(args, nil, nil)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return errors.New("usage: hl unload <host> <model>")
+	}
+	return a.runAction(ctx, "machine.ollama_unload", map[string]any{
+		"host":  strings.TrimSpace(pos[0]),
+		"model": strings.TrimSpace(pos[1]),
+	}, nil)
+}
+
+func (a *appContext) cmdClean(ctx context.Context, args []string) error {
+	_, pos, err := parseSubFlags(args, nil, nil)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return errors.New("usage: hl clean <host> <target>")
+	}
+	target := strings.ToLower(strings.TrimSpace(pos[1]))
+	if !slices.Contains(allowedCacheTargets, target) {
+		return fmt.Errorf("invalid cache target %q (allowed: %s)", target, strings.Join(allowedCacheTargets, ", "))
+	}
+	return a.runAction(ctx, "machine.cache_clean", map[string]any{
+		"host":   strings.TrimSpace(pos[0]),
+		"target": target,
+	}, nil)
+}
+
+func (a *appContext) cmdKill(ctx context.Context, args []string) error {
+	flags, pos, err := parseSubFlags(args, map[string]bool{"confirm": false}, nil)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return errors.New("usage: hl kill <host> <pid> --confirm")
+	}
+	host := strings.TrimSpace(pos[0])
+	pid, err := strconv.Atoi(strings.TrimSpace(pos[1]))
+	if err != nil || pid <= 1 {
+		return fmt.Errorf("invalid pid %q (must be integer > 1)", pos[1])
+	}
+	if flags["confirm"] != "true" {
+		return fmt.Errorf("refusing L2 process kill on %q (pid %d) without --confirm flag", host, pid)
+	}
+	return a.runAction(ctx, "machine.process_kill", map[string]any{
+		"host":    host,
+		"pid":     pid,
+		"confirm": true,
+	}, nil)
+}
+
+func (a *appContext) cmdTriage(ctx context.Context, args []string) error {
+	flags, pos, err := parseSubFlags(args, map[string]bool{"focus": true}, map[string]string{"f": "focus"})
+	if err != nil {
+		return err
+	}
+	if len(pos) > 1 {
+		return errors.New("usage: hl triage [host] [--focus memory|storage|all]")
+	}
+	host := ""
+	if len(pos) == 1 {
+		host = strings.TrimSpace(pos[0])
+	}
+	focus := strings.ToLower(strings.TrimSpace(flags["focus"]))
+	if focus == "" {
+		focus = "all"
+	}
+	if !slices.Contains([]string{"memory", "storage", "all"}, focus) {
+		return fmt.Errorf("invalid --focus %q (allowed: memory, storage, all)", focus)
+	}
+	res, raw, err := a.client.PostAITriage(ctx, host, focus)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return writeJSONRaw(a.out, raw)
+	}
+	return renderAITriage(a.out, res)
+}
+
+func renderMemoryInspect(w io.Writer, fallbackHost string, res MemoryInspectResult) error {
+	host := orDash(res.Host)
+	if host == "-" {
+		host = fallbackHost
+	}
+	fmt.Fprintf(w, "Memory: %s | OS: %s | Pressure: %s | OOM Events: %d\n",
+		host, orDash(res.OS), orDash(res.Pressure), res.OOMEvents)
+	fmt.Fprintf(w, "RAM: %.1f / %.1fG (avail %.1fG) | Wired: %.1fG | Compressed: %.1fG | Cache: %.1fG | Swap: %.1f / %.1fG\n",
+		res.UsedGB, res.TotalGB, res.AvailGB, res.WiredGB, res.CompressedGB, res.CacheGB, res.SwapUsedGB, res.SwapTotalGB)
+
+	if len(res.OllamaLoaded) > 0 {
+		fmt.Fprintf(w, "\nOllama Loaded Models (%d):\n", len(res.OllamaLoaded))
+		tw := newTabWriter(w)
+		fmt.Fprintln(tw, "  MODEL\tSIZE\tPROCESSOR\tUNTIL")
+		for _, m := range res.OllamaLoaded {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", m.Name, orDash(m.Size), orDash(m.Processor), orDash(m.Until))
+		}
+		_ = tw.Flush()
+	}
+
+	fmt.Fprintf(w, "\nTop Memory Processes (%d):\n", len(res.TopMemProcs))
+	if len(res.TopMemProcs) == 0 {
+		fmt.Fprintln(w, "  (none reported)")
+		return nil
+	}
+	tw := newTabWriter(w)
+	fmt.Fprintln(tw, "  PID\tRSS_MB\tMEM%\tNAME\tCMD")
+	for _, p := range res.TopMemProcs {
+		fmt.Fprintf(tw, "  %d\t%.1f\t%.1f\t%s\t%s\n", p.PID, p.RSSMB, p.MemPct, p.Name, trunc(orDash(p.Cmd), 48))
+	}
+	return tw.Flush()
+}
+
+func renderStorageInspect(w io.Writer, fallbackHost string, res StorageInspectResult) error {
+	host := orDash(res.Host)
+	if host == "-" {
+		host = fallbackHost
+	}
+	fmt.Fprintf(w, "Storage: %s | OS: %s\n", host, orDash(res.OS))
+
+	fmt.Fprintf(w, "\nMounts (%d):\n", len(res.Mounts))
+	if len(res.Mounts) == 0 {
+		fmt.Fprintln(w, "  (none reported)")
+	} else {
+		tw := newTabWriter(w)
+		fmt.Fprintln(tw, "  MOUNT\tFS\tUSED/TOTAL\tAVAIL\tPCT")
+		for _, m := range res.Mounts {
+			fmt.Fprintf(tw, "  %s\t%s\t%.1f/%.1fG\t%.1fG\t%.1f%%\n",
+				m.Mount, orDash(m.FS), m.UsedGB, m.TotalGB, m.AvailGB, m.UsedPct)
+		}
+		_ = tw.Flush()
+	}
+
+	fmt.Fprintf(w, "\nSafe Regenerable Caches (%d):\n", len(res.Caches))
+	if len(res.Caches) == 0 {
+		fmt.Fprintln(w, "  (none detected)")
+		return nil
+	}
+	tw := newTabWriter(w)
+	fmt.Fprintln(tw, "  TARGET\tLABEL\tSIZE_MB\tAUTO\tPATH\tNOTE")
+	for _, c := range res.Caches {
+		fmt.Fprintf(tw, "  %s\t%s\t%.1f\t%s\t%s\t%s\n",
+			c.Target, trunc(orDash(c.Label), 22), c.SizeMB, yesNo(c.SafeAuto), trunc(orDash(c.Path), 30), trunc(orDash(c.Note), 32))
+	}
+	return tw.Flush()
+}
+
+func renderAITriage(w io.Writer, res AITriageResponse) error {
+	host := orDash(res.Host)
+	if host == "-" {
+		host = "fleet"
+	}
+	fmt.Fprintf(w, "AI Triage: %s | Severity: %s | Engine: %s", host, strings.ToUpper(orDash(res.Severity)), orDash(res.Engine))
+	if res.Model != "" {
+		fmt.Fprintf(w, " (%s)", res.Model)
+	}
+	fmt.Fprintln(w)
+	if res.Summary != "" {
+		fmt.Fprintf(w, "Summary:   %s\n", res.Summary)
+	}
+
+	fmt.Fprintf(w, "\nFindings (%d):\n", len(res.Findings))
+	if len(res.Findings) == 0 {
+		fmt.Fprintln(w, "  (no issues found)")
+	} else {
+		tw := newTabWriter(w)
+		fmt.Fprintln(tw, "  SEV\tCATEGORY\tTITLE\tDETAIL")
+		for _, f := range res.Findings {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n",
+				strings.ToUpper(f.Severity), f.Category, trunc(f.Title, 32), trunc(f.Detail, 56))
+		}
+		_ = tw.Flush()
+	}
+
+	fmt.Fprintf(w, "\nRecommendations (%d):\n", len(res.Recommendations))
+	if len(res.Recommendations) == 0 {
+		fmt.Fprintln(w, "  (no actions recommended)")
+		return nil
+	}
+	tw := newTabWriter(w)
+	fmt.Fprintln(tw, "  TIER\tTITLE\tACTION\tRECLAIM\tREASON")
+	for _, r := range res.Recommendations {
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\n",
+			orDash(r.Tier), trunc(r.Title, 28), r.Action, orDash(r.EstimatedReclaim), trunc(r.Reason, 44))
+	}
+	return tw.Flush()
+}

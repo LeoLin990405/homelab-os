@@ -339,7 +339,7 @@ func (c spokeConfig) pollLoop(ctx context.Context, client *http.Client) {
 
 func (c spokeConfig) executeAndReply(ctx context.Context, client *http.Client, job cp.ActionJob) {
 	defer recoverTask("execute." + job.Action)
-	execCtx, cancel := context.WithTimeout(ctx, 28*time.Second)
+	execCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
 	res, err := c.executeAction(execCtx, job.Action, job.Args)
 	payload := map[string]any{

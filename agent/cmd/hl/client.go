@@ -99,6 +99,102 @@ type FleetHistoryResponse struct {
 	Nodes       map[string][]FleetHistorySample `json:"nodes"`
 }
 
+// MemoryProcEntry mirrors one process row in machine.memory_inspect.
+type MemoryProcEntry struct {
+	PID    int     `json:"pid"`
+	Name   string  `json:"name"`
+	RSSMB  float64 `json:"rssMb"`
+	MemPct float64 `json:"memPct"`
+	Cmd    string  `json:"cmd,omitempty"`
+}
+
+// OllamaLoadedModel mirrors one loaded Ollama model in machine.memory_inspect.
+type OllamaLoadedModel struct {
+	Name      string `json:"name"`
+	Size      string `json:"size,omitempty"`
+	Processor string `json:"processor,omitempty"`
+	Until     string `json:"until,omitempty"`
+}
+
+// MemoryInspectResult mirrors the machine.memory_inspect action result.
+type MemoryInspectResult struct {
+	Host         string              `json:"host"`
+	OS           string              `json:"os,omitempty"`
+	TotalGB      float64             `json:"totalGb"`
+	UsedGB       float64             `json:"usedGb"`
+	AvailGB      float64             `json:"availGb"`
+	WiredGB      float64             `json:"wiredGb,omitempty"`
+	CompressedGB float64             `json:"compressedGb,omitempty"`
+	CacheGB      float64             `json:"cacheGb,omitempty"`
+	SwapUsedGB   float64             `json:"swapUsedGb,omitempty"`
+	SwapTotalGB  float64             `json:"swapTotalGb,omitempty"`
+	Pressure     string              `json:"pressure,omitempty"`
+	OOMEvents    int                 `json:"oomEvents,omitempty"`
+	TopMemProcs  []MemoryProcEntry   `json:"topMemProcs,omitempty"`
+	OllamaLoaded []OllamaLoadedModel `json:"ollamaLoaded,omitempty"`
+}
+
+// StorageMountEntry mirrors one mount row in machine.storage_inspect.
+type StorageMountEntry struct {
+	Mount   string  `json:"mount"`
+	FS      string  `json:"fs,omitempty"`
+	TotalGB float64 `json:"totalGb"`
+	UsedGB  float64 `json:"usedGb"`
+	AvailGB float64 `json:"availGb"`
+	UsedPct float64 `json:"usedPct"`
+}
+
+// StorageCacheEntry mirrors one regenerable cache entry in machine.storage_inspect.
+type StorageCacheEntry struct {
+	Target   string  `json:"target"`
+	Label    string  `json:"label,omitempty"`
+	Path     string  `json:"path,omitempty"`
+	SizeMB   float64 `json:"sizeMb"`
+	SafeAuto bool    `json:"safeAuto"`
+	Note     string  `json:"note,omitempty"`
+}
+
+// StorageInspectResult mirrors the machine.storage_inspect action result.
+type StorageInspectResult struct {
+	Host   string              `json:"host"`
+	OS     string              `json:"os,omitempty"`
+	Mounts []StorageMountEntry `json:"mounts,omitempty"`
+	Caches []StorageCacheEntry `json:"caches,omitempty"`
+}
+
+// AITriageFinding mirrors one finding from POST /api/v2/ai/triage.
+type AITriageFinding struct {
+	Category string `json:"category"`
+	Severity string `json:"severity"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+}
+
+// AITriageRecommendation mirrors one remediation recommendation from POST /api/v2/ai/triage.
+type AITriageRecommendation struct {
+	ID               string         `json:"id"`
+	Title            string         `json:"title"`
+	Reason           string         `json:"reason"`
+	Tier             string         `json:"tier"`
+	Action           string         `json:"action"`
+	Args             map[string]any `json:"args,omitempty"`
+	EstimatedReclaim string         `json:"estimatedReclaim,omitempty"`
+}
+
+// AITriageResponse mirrors POST /api/v2/ai/triage.
+type AITriageResponse struct {
+	Host            string                   `json:"host"`
+	Engine          string                   `json:"engine"`
+	Model           string                   `json:"model,omitempty"`
+	GeneratedAt     int64                    `json:"generatedAt"`
+	Severity        string                   `json:"severity"`
+	Summary         string                   `json:"summary"`
+	Findings        []AITriageFinding        `json:"findings,omitempty"`
+	Recommendations []AITriageRecommendation `json:"recommendations,omitempty"`
+	Memory          json.RawMessage          `json:"memory,omitempty"`
+	Storage         json.RawMessage          `json:"storage,omitempty"`
+}
+
 func defaultEnvFilePath() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -327,5 +423,18 @@ func (c *Client) GetFleetHistory(ctx context.Context, nodeID string) (FleetHisto
 	}
 	var res FleetHistoryResponse
 	raw, err := c.doJSON(ctx, http.MethodGet, path, nil, &res)
+	return res, raw, err
+}
+
+func (c *Client) PostAITriage(ctx context.Context, host, focus string) (AITriageResponse, json.RawMessage, error) {
+	body := map[string]any{}
+	if h := strings.TrimSpace(host); h != "" {
+		body["host"] = h
+	}
+	if f := strings.TrimSpace(focus); f != "" {
+		body["focus"] = f
+	}
+	var res AITriageResponse
+	raw, err := c.doJSON(ctx, http.MethodPost, "/api/v2/ai/triage", body, &res)
 	return res, raw, err
 }

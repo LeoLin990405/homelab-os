@@ -95,6 +95,16 @@ type ControlPlaneConfig struct {
 	ThermalDefault  string   `json:"thermalDefault,omitempty"`
 }
 
+// AIConfig holds optional OpenAI-compatible or Ollama LLM configuration for /api/v2/ai/triage.
+type AIConfig struct {
+	Provider   string `json:"provider,omitempty"`   // "openai" | "ollama" | "custom"
+	BaseURL    string `json:"baseUrl,omitempty"`    // e.g. "http://127.0.0.1:11434/v1"
+	APIKey     string `json:"apiKey,omitempty"`     // direct key (prefer apiKeyEnv in site.json)
+	APIKeyEnv  string `json:"apiKeyEnv,omitempty"`  // env var name holding API key
+	Model      string `json:"model,omitempty"`      // model name
+	TimeoutSec int    `json:"timeoutSec,omitempty"` // default 15
+}
+
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
 // Loaded from <DataDir>/site.json; defaults are strictly neutral and fail-closed with zero private values.
 type SiteConfig struct {
@@ -121,6 +131,7 @@ type SiteConfig struct {
 	HostServices         []HostServiceDef       `json:"hostServices,omitempty"`
 	FleetNodes           []FleetNodeConfig      `json:"fleetNodes,omitempty"`
 	ControlPlane         *ControlPlaneConfig    `json:"controlPlane,omitempty"`
+	AI                   *AIConfig              `json:"ai,omitempty"`
 	KernelDirectTracking bool                   `json:"kernelDirectTracking,omitempty"`
 
 	// EscapeInterface is an out-of-band management port that device restrictions never cover.
@@ -320,6 +331,13 @@ func (s *SiteConfig) normalize() {
 	if s.ControlPlane != nil {
 		s.ControlPlane.KnowledgeHost = strings.TrimSpace(s.ControlPlane.KnowledgeHost)
 		s.ControlPlane.ThermalDefault = strings.ToLower(strings.TrimSpace(s.ControlPlane.ThermalDefault))
+	}
+	if s.AI != nil {
+		s.AI.Provider = strings.ToLower(strings.TrimSpace(s.AI.Provider))
+		s.AI.BaseURL = strings.TrimRight(strings.TrimSpace(s.AI.BaseURL), "/")
+		s.AI.APIKey = strings.TrimSpace(s.AI.APIKey)
+		s.AI.APIKeyEnv = strings.TrimSpace(s.AI.APIKeyEnv)
+		s.AI.Model = strings.TrimSpace(s.AI.Model)
 	}
 	// Longer keys match before shorter substrings (e.g. "master-bath" before "master").
 	sort.Slice(s.roomKeysSorted, func(i, j int) bool {

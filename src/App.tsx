@@ -151,6 +151,9 @@ interface ActiveModuleViewProps {
   onSelectTab: (tab: string) => void;
   onOpenClient: (id: string) => void;
   onOpenMachine: (id: string | null) => void;
+  onOpenMachineTriage: (id: string) => void;
+  autoTriageMachine: string | null;
+  onClearAutoTriage: () => void;
   onCloseClient: () => void;
   onCloseSettingsSection: () => void;
   onOpenDevicePolicy: (mac: string) => void;
@@ -174,6 +177,9 @@ const ActiveModuleView = memo(function ActiveModuleView({
   onSelectTab,
   onOpenClient,
   onOpenMachine,
+  onOpenMachineTriage,
+  autoTriageMachine,
+  onClearAutoTriage,
   onCloseClient,
   onCloseSettingsSection,
   onOpenDevicePolicy,
@@ -192,6 +198,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
           tab={route.tab}
           onOpenEgress={() => onSelectModule("egress")}
           onOpenMachines={() => onSelectModule("machines")}
+          onOpenMachineTriage={onOpenMachineTriage}
           onOpenAI={() => onSelectModule("ai")}
           onOpenClients={() => onSelectModule("clients")}
           onOpenClientDetail={onOpenClient}
@@ -226,6 +233,8 @@ const ActiveModuleView = memo(function ActiveModuleView({
         <MachinesView
           compact={false}
           machineId={route.machineId}
+          autoTriageMachine={autoTriageMachine}
+          onClearAutoTriage={onClearAutoTriage}
           onSelectMachine={onOpenMachine}
         />
       );
@@ -362,6 +371,7 @@ export function App() {
   const { route, routeKey, navigate, selectModule, selectTab, openClient, openMachine, closeClient, closeSettingsSection, openDevicePolicy, openTimeline } = useRouter();
   const { liveReady, liveOffline, live, pausedForSpeed, freshness } = useTelemetryControl();
   const [flowInitialQuery, setFlowInitialQuery] = useState("");
+  const [autoTriageMachine, setAutoTriageMachine] = useState<string | null>(null);
 
   const activeModule = route.module;
   const { themePref, setThemePref, dark, toggleTheme } = useTheme();
@@ -401,6 +411,18 @@ export function App() {
     },
     [openClient, openMachine, selectModule],
   );
+
+  const handleOpenMachineTriage = useCallback(
+    (machineId: string) => {
+      setAutoTriageMachine(machineId);
+      openMachine(machineId);
+    },
+    [openMachine],
+  );
+
+  const handleClearAutoTriage = useCallback(() => {
+    setAutoTriageMachine(null);
+  }, []);
 
   const handleMobileConsoleNav = useCallback(
     (dest: ConsoleDestination) => {
@@ -527,6 +549,9 @@ export function App() {
                     onSelectTab={selectTab}
                     onOpenClient={openClient}
                     onOpenMachine={openMachine}
+                    onOpenMachineTriage={handleOpenMachineTriage}
+                    autoTriageMachine={autoTriageMachine}
+                    onClearAutoTriage={handleClearAutoTriage}
                     onCloseClient={closeClient}
                     onCloseSettingsSection={closeSettingsSection}
                     onOpenDevicePolicy={openDevicePolicy}

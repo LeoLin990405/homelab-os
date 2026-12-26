@@ -6,7 +6,7 @@ HomelabOS v3 由四个可按需组合的组件构成：
 
 1. **Hub 控制面**（`homelab-agent` + `homelab-guardian`）：单二进制 Go 服务 + 内嵌 React 19 Web 控制台，运行在 OpenWrt / Linux 网关（x86-64 / arm64），零外部数据库，自带 `:4443` 守护回滚。
 2. **双活 Go Spoke 节点守护进程**（`homelab-spoke`）：轻量无状态边缘代理（`flock` 单实例锁 + 优先级主备故障转移），采集多 OS（Linux / OpenWrt / macOS / Windows）遥测并执行 ActionBus 动作。
-3. **统一纯 Go 控制面 CLI**（`hl`）：14 个子命令覆盖整网状态、4-OS 原生运维、K3s、NAS、温控与出口审计，同时支持终端表格与 `--json`。
+3. **统一纯 Go 控制面 CLI**（`hl`）：20 个子命令覆盖整网状态、4-OS 原生运维、内存/存储治理、AI 诊断、K3s、NAS、温控与出口审计，同时支持终端表格与 `--json`。
 4. **macOS 菜单栏伴侣**（`macos/HomelabBar`，可选）：原生 SwiftUI 菜单栏状态面板。
 
 ---
@@ -199,7 +199,7 @@ go build -o ~/bin/hl ./cmd/hl
 2. 环境变量：`HOMELAB_HUB_URL`（或从 `HOMELAB_MCP_URL` 去掉 `/mcp` 后缀）、`HOMELAB_API_TOKEN`
 3. 配置文件：`~/.config/homelab-os/mcp.env`（与 `homelab-spoke` 共用）
 
-### 4.2 14 个子命令速查
+### 4.2 20 个子命令速查
 
 所有命令均支持在任意位置传入 `--json` 输出机器可读 JSON（方便脚本与 AI 管道处理）：
 
@@ -212,6 +212,12 @@ go build -o ~/bin/hl ./cmd/hl
 | `hl svc <host> <svc> <act>` | 服务控制（`restart` / `start` / `stop`，受关键服务保护） | `hl svc k3s-01 chrony restart` |
 | `hl os <host> <kind>` | 原生系统巡检（`updates` / `wsl` / `uci` / `pmset` / `info`） | `hl os win-box wsl` |
 | `hl power <host> <op>` | WoL 唤醒或受保护的 L2 重启（必须显式传 `--confirm`） | `hl power win-box wake` / `hl power k3s-01 reboot --confirm` |
+| `hl mem <host>` | RAM/Swap 构成、内存压力、OOM 计数、Top 内存进程与 Ollama 常驻模型 | `hl mem mac-pro` |
+| `hl disk <host>` | 磁盘挂载点占用与零风险可再生缓存清单 | `hl disk mac-pro` |
+| `hl unload <host> <model>` | L1 卸载 Ollama 内存/显存常驻模型（仅 `ollama stop`，绝不删权重） | `hl unload mac-pro qwen2.5:14b` |
+| `hl clean <host> <target>` | L1 清理白名单可再生缓存（`ollama_kv`/`go_build`/`pnpm`/`npm`/`brew`/`docker_dangling`/`journalctl`） | `hl clean mac-pro go_build` |
+| `hl kill <host> <pid> --confirm` | 受保护的 L2 进程终止（必须 `--confirm` 且 `pid > 1`，关键进程受保护） | `hl kill mac-pro 4201 --confirm` |
+| `hl triage [host]` | AI 根因诊断与分层处置建议（支持 `--focus memory\|storage\|all`） | `hl triage mac-pro --focus memory` |
 | `hl egress [--refresh]` | 3 通道出口纯度审计、8 个 AI/全球目标探测与防泄露护栏 | `hl egress --refresh` |
 | `hl k3s <sub>` | K3s 集群巡检与运维（`overview` / `pods` / `logs` / `restart` / `velero` / `longhorn`） | `hl k3s overview` |
 | `hl nas <prof> <sub>` | fnOS NAS 管理（`status` / `storage` / `docker` / `files`） | `hl nas nas-primary storage` |

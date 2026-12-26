@@ -6,7 +6,7 @@ HomelabOS v3 consists of four modular components:
 
 1. **Hub Control Plane** (`homelab-agent` + `homelab-guardian`): Single Go binary with embedded React 19 UI running on an OpenWrt or Linux gateway (`amd64` / `arm64`), zero external database, with a `:4443` guardian rollback listener.
 2. **Dual-Active Go Spokes** (`homelab-spoke`): Lightweight stateless edge daemons (`flock` single-instance lock + priority failover) that collect multi-OS telemetry (Linux / OpenWrt / macOS / Windows) and execute ActionBus operations.
-3. **Unified Pure-Go CLI** (`hl`): 14 subcommands covering fleet health, 4-OS native operations, K3s, NAS, thermal governance, and egress auditing, with both aligned tables and `--json` output.
+3. **Unified Pure-Go CLI** (`hl`): 20 subcommands covering fleet health, 4-OS native operations, memory/storage governance, AI triage, K3s, NAS, thermal governance, and egress auditing, with both aligned tables and `--json` output.
 4. **macOS Menu Bar Companion** (`macos/HomelabBar`, optional): Native SwiftUI menu bar status widget.
 
 ---
@@ -199,7 +199,7 @@ Configuration resolution order:
 2. Environment variables: `HOMELAB_HUB_URL` (or derived from `HOMELAB_MCP_URL` minus `/mcp`), `HOMELAB_API_TOKEN`
 3. Config file: `~/.config/homelab-os/mcp.env` (shared with `homelab-spoke`)
 
-### 4.2 Cheat Sheet (All 14 Subcommands)
+### 4.2 Cheat Sheet (All 20 Subcommands)
 
 Pass `--json` anywhere on the command line for machine-readable JSON output:
 
@@ -212,6 +212,12 @@ Pass `--json` anywhere on the command line for machine-readable JSON output:
 | `hl svc <host> <svc> <act>` | Service control (`restart` / `start` / `stop`, critical services protected) | `hl svc k3s-01 chrony restart` |
 | `hl os <host> <kind>` | Native OS inspection (`updates` / `wsl` / `uci` / `pmset` / `info`) | `hl os win-box wsl` |
 | `hl power <host> <op>` | Wake-on-LAN or guarded L2 reboot (refuses without `--confirm`) | `hl power win-box wake` / `hl power k3s-01 reboot --confirm` |
+| `hl mem <host>` | RAM/Swap breakdown, pressure, OOM count, top memory processes, loaded Ollama models | `hl mem mac-pro` |
+| `hl disk <host>` | Disk mounts and zero-risk regenerable cache inventory | `hl disk mac-pro` |
+| `hl unload <host> <model>` | Unload an Ollama model from RAM/VRAM (`ollama stop` only, never deletes weights) | `hl unload mac-pro qwen2.5:14b` |
+| `hl clean <host> <target>` | Clean allowlisted regenerable cache (`ollama_kv`/`go_build`/`pnpm`/`npm`/`brew`/`docker_dangling`/`journalctl`) | `hl clean mac-pro go_build` |
+| `hl kill <host> <pid> --confirm` | Guarded L2 process terminate via `SIGTERM` (requires `--confirm`, `pid > 1`, critical processes blocked) | `hl kill mac-pro 4201 --confirm` |
+| `hl triage [host]` | AI root-cause triage & tiered remediation plan (`--focus memory\|storage\|all`) | `hl triage mac-pro --focus memory` |
 | `hl egress [--refresh]` | 3-lane egress purity table, 8 AI/global probes, guardrail checks | `hl egress --refresh` |
 | `hl k3s <sub>` | K3s inspection & rollout control (`overview` / `pods` / `logs` / `restart` / `velero` / `longhorn`) | `hl k3s overview` |
 | `hl nas <prof> <sub>` | fnOS NAS management (`status` / `storage` / `docker` / `files`) | `hl nas nas-primary storage` |

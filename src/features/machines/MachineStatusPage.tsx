@@ -15,6 +15,7 @@ import {
   type FleetHistorySample,
 } from "../../engine/api/controlPlaneApi";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
+import { MachineResourcePanel } from "../../components/MachineResourcePanel";
 import { MachineServicesSection } from "./MachineServicesSection";
 
 function formatSizeGb(gb: number): string {
@@ -326,6 +327,8 @@ export function MachineStatusPage({
   nas,
   longhorn,
   localMode = false,
+  autoTriage = false,
+  onConsumedAutoTriage,
   onBack,
   headerExtra,
 }: {
@@ -336,6 +339,8 @@ export function MachineStatusPage({
   nas?: SpokeNASSnapshot;
   longhorn?: SpokeLonghornVolume[];
   localMode?: boolean;
+  autoTriage?: boolean;
+  onConsumedAutoTriage?: () => void;
   onBack?: () => void;
   headerExtra?: React.ReactNode;
 }) {
@@ -598,6 +603,13 @@ export function MachineStatusPage({
             />
           )}
         </section>
+
+        {/* Memory, Storage Cache & AI Triage Governance */}
+        <MachineResourcePanel
+          node={node}
+          autoTriage={autoTriage}
+          onConsumedAutoTriage={onConsumedAutoTriage}
+        />
 
         {/* Unified Per-Machine Services, Listening Ports & Top Processes */}
         <MachineServicesSection

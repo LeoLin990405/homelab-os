@@ -1,6 +1,6 @@
-# AI Integration, 40-Tool MCP Gateway & Hardware Adaptation Guide
+# AI Integration, 45-Tool MCP Gateway & Hardware Adaptation Guide
 
-HomelabOS v3 ships with scoped Bearer tokens, a built-in stateless Streamable HTTP **40-tool MCP Gateway (`/mcp`)**, a bidirectional **ActionBus** routing operations across dual-active Spokes, a host service registry (`/api/v1/services`), and reusable Agent Skills under `skills/`.
+HomelabOS v3.1 ships with scoped Bearer tokens, a built-in stateless Streamable HTTP **45-tool MCP Gateway (`/mcp`)**, a bidirectional **ActionBus** routing operations across dual-active Spokes, an **AI Triage Brain (`POST /api/v2/ai/triage`)**, a host service registry (`/api/v1/services`), and reusable Agent Skills under `skills/`.
 
 ---
 
@@ -25,7 +25,8 @@ HomelabOS v3 ships with scoped Bearer tokens, a built-in stateless Streamable HT
 ```
 
 - **Hub-native tools (13)** execute directly on the gateway (`homelab_*`).
-- **Spoke ActionBus tools (27)** validate arguments on the Hub, dispatch to the highest-priority online Spoke carrying the required capability (`fnos`, `k3s`, `thermal`, `ops`, `knowledge`), enforce per-action timeouts, and record structured audit entries.
+- **Spoke ActionBus tools (32)** validate arguments on the Hub, dispatch to the highest-priority online Spoke carrying the required capability (`fnos`, `k3s`, `thermal`, `ops`, `knowledge`), enforce per-action timeouts, and record structured audit entries.
+- **Hub AI Triage (`POST /api/v2/ai/triage`)** accepts `{ "host"?: string, "focus"?: "memory" | "storage" | "all" }` (admin session or `ops` scope), runs live L0 `machine.memory_inspect` + `machine.storage_inspect` + live fleet insights, calls the optional `site.json` `ai` OpenAI-compatible/Ollama model with strict JSON output (or falls back deterministically to the built-in rule engine), and returns structured `findings` and tier-tagged `recommendations` (`L1`/`L2`).
 
 ---
 
@@ -39,23 +40,23 @@ HomelabOS v3 ships with scoped Bearer tokens, a built-in stateless Streamable HT
 - **Token scopes**:
   - `read`: Read-only REST/MCP queries and all L0 actions.
   - `registry:write`: Register/update host services (`POST /api/v1/services`, `homelab_upsert_service`), constrained by optional `allowedHosts` (`["gateway"]` and/or specific MACs) and ownership checks (cannot overwrite `source: "manual"` or another token's service).
-  - `ops`: L1 reversible operations and guarded L2 actions (`homelab_proxy_select`, `homelab_wake_device`, `machine_service_control`, `machine_power`, `compute_k3s_rollout_restart`, `nas_docker_action`, `thermal_set_policy`).
+  - `ops`: L1 reversible operations and guarded L2 actions (`homelab_proxy_select`, `homelab_wake_device`, `machine_service_control`, `machine_ollama_unload`, `machine_cache_clean`, `machine_process_kill`, `machine_power`, `compute_k3s_rollout_restart`, `nas_docker_action`, `thermal_set_policy`).
   - `spoke`: Spoke telemetry ingest (`/api/v1/spokes/ingest`) and ActionBus polling/result delivery (`/api/v2/spokes/poll`, `/api/v2/spokes/result`).
 
 ### L0 / L1 / L2 Permission Tiers & Guardrails
 
 | Tier | Semantics | Scope | Examples | Guardrails |
 | --- | --- | --- | --- | --- |
-| **L0** | Read-only inspection | `read` | `homelab_fleet_status`, `machine_service_logs`, `machine_os_inspect`, `compute_k3s_overview`, `nas_storage`, `thermal_status` | Strict argument regex/enum validation, bounded output (e.g. max 200 log lines), secret-redacted `uci` output |
-| **L1** | Safe reversible write / restart | `ops` (or `registry:write`) | `machine_service_control`, `compute_k3s_rollout_restart`, `nas_docker_action`, `thermal_set_policy`, `homelab_proxy_select`, `homelab_wake_device` | Critical-service stop blocklist, protected Kubernetes namespace blocklist (`kube-system`, `longhorn-system`, `cert-manager`, `kube-public`, `kube-node-lease`), TTL-bounded thermal policies (5–1440m), audited |
-| **L2** | High-impact host power operation | `ops` | `machine_power` (`action: "reboot"`) | Requires explicit `confirm: true` (and `--confirm` locally in `hl`), macOS remote reboot blocked, audited |
+| **L0** | Read-only inspection | `read` | `homelab_fleet_status`, `machine_service_logs`, `machine_os_inspect`, `machine_memory_inspect`, `machine_storage_inspect`, `compute_k3s_overview`, `nas_storage`, `thermal_status` | Strict argument regex/enum validation, bounded output (e.g. max 200 log lines), secret-redacted `uci` output, zero-risk cache inventory only |
+| **L1** | Safe reversible write / restart | `ops` (or `registry:write`) | `machine_service_control`, `machine_ollama_unload`, `machine_cache_clean`, `compute_k3s_rollout_restart`, `nas_docker_action`, `thermal_set_policy`, `homelab_proxy_select`, `homelab_wake_device` | Critical-service stop blocklist, strict cache target enum (never arbitrary paths or model weights; `ollama_kv` skipped if models loaded), protected Kubernetes namespace blocklist (`kube-system`, `longhorn-system`, `cert-manager`, `kube-public`, `kube-node-lease`), TTL-bounded thermal policies (5–1440m), audited |
+| **L2** | High-impact host power / process termination | `ops` | `machine_power` (`action: "reboot"`), `machine_process_kill` (`pid > 1`) | Requires explicit `confirm: true` (and `--confirm` locally in `hl`), critical system/infra process blocklist (`sshd`, `tailscaled`, `dropbear`, `dnsmasq`, `windowserver`, `launchd`, `systemd`, `init`, `homelab-agent`, `homelab-spoke`, `k3s`, `containerd`, `dockerd`, `csrss`, `lsass`, `wininit`, `services`, `smss`, `svchost`), macOS remote reboot blocked, audited |
 
 - **Critical-service protection** (enforced on BOTH Hub validator and Spoke executor): stopping `sshd`, `ssh`, `tailscaled`, `tailscale`, `tailscale.ipn`, `dropbear`, `dnsmasq`, `network`, `winmgmt`, `rpcss`, `systemd-*`, or performing any action on `com.apple.*` macOS system services is hard-blocked.
 - **Host isolation policy**: isolated hosts listed in `blockedHosts` are rejected at both the Hub validator and Spoke executor layers for all remote host, thermal, and ops actions.
 
 ---
 
-## 3. MCP Endpoint (`/mcp`) — Complete 40-Tool Reference
+## 3. MCP Endpoint (`/mcp`) — Complete 45-Tool Reference
 
 The MCP endpoint is **disabled by default** and enabled under **Settings -> AI & API**.
 
@@ -90,7 +91,7 @@ The MCP endpoint is **disabled by default** and enabled under **Settings -> AI &
 | --- | --- | --- | --- |
 | `homelab_egress_audit` | `read` | L0 | 3-lane egress audit (Direct / VPS Proxy / Residential `:7899`), ASN/purity grade, 8 AI/global probes, STUN/cron guardrails (`refresh`) |
 
-### 3.4 4-OS Native Machine Operations (5 tools)
+### 3.4 4-OS Native Machine Operations & Resource Governance (10 tools)
 
 | Tool | ActionBus Action | Scope | Tier | Description |
 | --- | --- | --- | --- | --- |
@@ -99,6 +100,11 @@ The MCP endpoint is **disabled by default** and enabled under **Settings -> AI &
 | `machine_service_control` | `machine.service_control` | `ops` | L1 | `restart` / `start` / `stop` native services (critical-service & `com.apple.*` guard enforced) |
 | `machine_os_inspect` | `machine.os_inspect` | `read` | L0 | Structured OS-native inspect (`updates`, `wsl`, `uci`, `pmset`, `info`) |
 | `machine_power` | `machine.power` | `ops` | L2 | Guarded host reboot (`action: "reboot"`, `confirm: true`; macOS & isolated hosts blocked) |
+| `machine_memory_inspect` | `machine.memory_inspect` | `read` | L0 | RAM/Swap breakdown (`totalGb`, `usedGb`, `wiredGb`, `compressedGb`, `cacheGb`, `pressure`, `oomEvents`), top memory processes, and loaded Ollama models |
+| `machine_storage_inspect` | `machine.storage_inspect` | `read` | L0 | Mounts usage table and strictly zero-risk regenerable cache inventory (`ollama_kv`, `go_build`, `pnpm`, `npm`, `brew`, `docker_dangling`, `journalctl`, `openwrt_tmp`) |
+| `machine_ollama_unload` | `machine.ollama_unload` | `ops` | L1 | Run `ollama stop <model>` only to release RAM/VRAM (never deletes model weights) |
+| `machine_cache_clean` | `machine.cache_clean` | `ops` | L1 | Clean an allowlisted regenerable cache target (`ollama_kv`, `go_build`, `pnpm`, `npm`, `brew`, `docker_dangling`, `journalctl`); rejects arbitrary paths |
+| `machine_process_kill` | `machine.process_kill` | `ops` | L2 | Guarded process terminate via `SIGTERM` / `Stop-Process` (`pid > 1`, `confirm: true`, critical system/infra processes protected) |
 
 ### 3.5 K3s, Longhorn, Velero & Workloads (8 tools)
 

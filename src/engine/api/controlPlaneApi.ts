@@ -161,6 +161,93 @@ export function fetchLiveInsights(signal?: AbortSignal): Promise<LiveInsightsRes
   });
 }
 
+export interface MemoryProcItem {
+  pid: number;
+  name: string;
+  rssMb: number;
+  memPct: number;
+  cmd?: string;
+}
+
+export interface OllamaLoadedModel {
+  name: string;
+  size: string;
+  processor?: string;
+  until?: string;
+}
+
+export interface MachineMemoryInspectResult {
+  host: string;
+  os?: string;
+  totalGb: number;
+  usedGb: number;
+  availGb: number;
+  wiredGb?: number;
+  compressedGb?: number;
+  cacheGb?: number;
+  swapUsedGb?: number;
+  swapTotalGb?: number;
+  pressure: "normal" | "elevated" | "high" | string;
+  oomEvents?: number;
+  topMemProcs?: MemoryProcItem[];
+  ollamaLoaded?: OllamaLoadedModel[];
+}
+
+export interface StorageMountItem {
+  mount: string;
+  fs?: string;
+  totalGb: number;
+  usedGb: number;
+  availGb: number;
+  usedPct: number;
+}
+
+export interface StorageCacheItem {
+  target: string;
+  label: string;
+  path: string;
+  sizeMb: number;
+  safeAuto?: boolean;
+  note?: string;
+}
+
+export interface MachineStorageInspectResult {
+  host: string;
+  os?: string;
+  mounts?: StorageMountItem[];
+  caches?: StorageCacheItem[];
+}
+
+export interface AITriageFinding {
+  category: "memory" | "storage" | "service" | string;
+  severity: "ok" | "warn" | "critical" | string;
+  title: string;
+  detail: string;
+}
+
+export interface AITriageRecommendation {
+  id: string;
+  title: string;
+  reason: string;
+  tier: "L1" | "L2" | string;
+  action: string;
+  args?: Record<string, unknown>;
+  estimatedReclaim?: string;
+}
+
+export interface AITriageResponse {
+  host: string;
+  engine: "llm" | "rules" | string;
+  model?: string;
+  generatedAt: number;
+  severity: "ok" | "warn" | "critical" | string;
+  summary: string;
+  findings?: AITriageFinding[];
+  recommendations?: AITriageRecommendation[];
+  memory?: MachineMemoryInspectResult;
+  storage?: MachineStorageInspectResult;
+}
+
 export function runControlPlaneAction(
   action: string,
   args: Record<string, unknown> = {},
@@ -171,6 +258,20 @@ export function runControlPlaneAction(
     {
       credentials: "same-origin",
       timeoutMs: 32000,
+    },
+  );
+}
+
+export function runAITriage(
+  host?: string,
+  focus: "memory" | "storage" | "all" = "all",
+): Promise<AITriageResponse> {
+  return httpPost<AITriageResponse>(
+    "/api/v2/ai/triage",
+    host ? { host, focus } : { focus },
+    {
+      credentials: "same-origin",
+      timeoutMs: 45000,
     },
   );
 }

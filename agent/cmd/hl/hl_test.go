@@ -240,6 +240,26 @@ func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
 			}`))
 		case "/api/v2/actions/run":
 			writeMockActionResponse(w, rec.Body)
+		case "/api/v2/ai/triage":
+			host, _ := rec.Body["host"].(string)
+			if host == "" {
+				host = "fleet"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"host":        host,
+				"engine":      "rules",
+				"model":       "",
+				"generatedAt": 1735000000000,
+				"severity":    "warn",
+				"summary":     "High memory pressure and 2.4GB regenerable Go build cache",
+				"findings": []map[string]any{
+					{"category": "memory", "severity": "warn", "title": "Elevated RAM usage", "detail": "82% used (ollama 14.2GB)"},
+					{"category": "storage", "severity": "warn", "title": "Go build cache large", "detail": "go_build uses 2400 MB"},
+				},
+				"recommendations": []map[string]any{
+					{"id": "rec-1", "title": "Clean Go build cache", "reason": "Zero-risk regenerable cache", "tier": "L1", "action": "machine.cache_clean", "args": map[string]any{"host": host, "target": "go_build"}, "estimatedReclaim": "2.4 GB"},
+				},
+			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
@@ -319,6 +339,20 @@ func writeMockActionResponse(w http.ResponseWriter, body map[string]any) {
 			"policy": map[string]any{"thermal_profile": "server_balanced"},
 			"guard":  map[string]any{"hard_guard_triggered": false, "status": "clear"},
 		}}
+	case "machine.memory_inspect":
+		result = map[string]any{
+			"host": args["host"], "os": "macOS 15.4", "totalGb": 64.0, "usedGb": 48.5, "availGb": 15.5,
+			"wiredGb": 12.2, "compressedGb": 6.4, "cacheGb": 9.1, "swapUsedGb": 1.5, "swapTotalGb": 8.0,
+			"pressure": "elevated", "oomEvents": 0,
+			"topMemProcs":  []map[string]any{{"pid": 4201, "name": "ollama", "rssMb": 14200.5, "memPct": 22.2, "cmd": "ollama serve"}},
+			"ollamaLoaded": []map[string]any{{"name": "qwen2.5:14b", "size": "9.0 GB", "processor": "100% GPU", "until": "4 minutes"}},
+		}
+	case "machine.storage_inspect":
+		result = map[string]any{
+			"host": args["host"], "os": "macOS 15.4",
+			"mounts": []map[string]any{{"mount": "/", "fs": "apfs", "totalGb": 1000.0, "usedGb": 520.0, "availGb": 480.0, "usedPct": 52.0}},
+			"caches": []map[string]any{{"target": "go_build", "label": "Go build cache", "path": "~/Library/Caches/go-build", "sizeMb": 2400.0, "safeAuto": true, "note": "regenerable"}},
+		}
 	default:
 		result = map[string]any{"ok": true, "echo": args}
 	}
@@ -598,5 +632,101 @@ func TestK3sNASThermalAIRunAndHistory(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if code := runCLI([]string{"--help"}, &out, &errBuf, ""); code != 0 || !strings.Contains(out.String(), "HomelabOS Unified Control-Plane CLI") {
 		t.Fatalf("--help failed: code=%d out=%s", code, out.String())
+	}
+}
+
+func TestResourceAndTriageCommands(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	// 1. hl mem <host> (table & --json)
+	code, out, errOut := runWithMock(t, srv.URL, "mem", "mac-pro")
+	if code != 0 || !strings.Contains(out, "Pressure: elevated") || !strings.Contains(out, "qwen2.5:14b") || !strings.Contains(out, "ollama") {
+		t.Fatalf("hl mem failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	code, out, errOut = runWithMock(t, srv.URL, "mem", "mac-pro", "--json")
+	if code != 0 || !json.Valid([]byte(out)) {
+		t.Fatalf("hl mem --json failed: code=%d err=%s", code, errOut)
+	}
+
+	// 2. hl disk <host>
+	code, out, errOut = runWithMock(t, srv.URL, "disk", "mac-pro")
+	if code != 0 || !strings.Contains(out, "apfs") || !strings.Contains(out, "go_build") || !strings.Contains(out, "2400.0") {
+		t.Fatalf("hl disk failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+
+	// 3. hl unload <host> <model>
+	code, _, errOut = runWithMock(t, srv.URL, "unload", "mac-pro", "qwen2.5:14b")
+	if code != 0 {
+		t.Fatalf("hl unload failed: %s", errOut)
+	}
+	mu.Lock()
+	unloadReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	uArgs, _ := unloadReq.Body["args"].(map[string]any)
+	if unloadReq.Body["action"] != "machine.ollama_unload" || uArgs["host"] != "mac-pro" || uArgs["model"] != "qwen2.5:14b" {
+		t.Fatalf("unexpected unload payload: %#v", unloadReq.Body)
+	}
+
+	// 4. hl clean <host> <target> — strict enum rejection (0 Hub calls) & valid target
+	mu.Lock()
+	beforeClean := len(*reqs)
+	mu.Unlock()
+	if code, _, errOut := runWithMock(t, srv.URL, "clean", "mac-pro", "/tmp/evil"); code == 0 || !strings.Contains(errOut, "invalid cache target") {
+		t.Fatalf("expected invalid cache target rejection, got code=%d err=%s", code, errOut)
+	}
+	mu.Lock()
+	afterBadClean := len(*reqs)
+	mu.Unlock()
+	if afterBadClean != beforeClean {
+		t.Fatalf("expected 0 HTTP calls for invalid cache target, got %d", afterBadClean-beforeClean)
+	}
+	if code, _, errOut := runWithMock(t, srv.URL, "clean", "mac-pro", "go_build"); code != 0 {
+		t.Fatalf("hl clean go_build failed: %s", errOut)
+	}
+
+	// 5. hl kill <host> <pid> --confirm — local L2 guard & pid > 1 validation
+	mu.Lock()
+	beforeKill := len(*reqs)
+	mu.Unlock()
+	if code, _, errOut := runWithMock(t, srv.URL, "kill", "mac-pro", "4201"); code == 0 || !strings.Contains(errOut, "--confirm") {
+		t.Fatalf("expected L2 --confirm rejection, got code=%d err=%s", code, errOut)
+	}
+	if code, _, errOut := runWithMock(t, srv.URL, "kill", "mac-pro", "1", "--confirm"); code == 0 || !strings.Contains(errOut, "invalid pid") {
+		t.Fatalf("expected pid<=1 rejection, got code=%d err=%s", code, errOut)
+	}
+	mu.Lock()
+	afterBlockedKill := len(*reqs)
+	mu.Unlock()
+	if afterBlockedKill != beforeKill {
+		t.Fatalf("expected 0 HTTP calls when kill blocked locally, got %d", afterBlockedKill-beforeKill)
+	}
+	if code, _, errOut := runWithMock(t, srv.URL, "kill", "mac-pro", "4201", "--confirm"); code != 0 {
+		t.Fatalf("hl kill --confirm failed: %s", errOut)
+	}
+	mu.Lock()
+	killReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	kArgs, _ := killReq.Body["args"].(map[string]any)
+	if killReq.Body["action"] != "machine.process_kill" || kArgs["pid"] != float64(4201) || kArgs["confirm"] != true {
+		t.Fatalf("unexpected kill payload: %#v", killReq.Body)
+	}
+
+	// 6. hl triage [host] [--focus memory|storage|all]
+	if code, _, errOut := runWithMock(t, srv.URL, "triage", "mac-pro", "--focus", "bad"); code == 0 || !strings.Contains(errOut, "invalid --focus") {
+		t.Fatalf("expected invalid --focus rejection, got code=%d err=%s", code, errOut)
+	}
+	code, out, errOut = runWithMock(t, srv.URL, "triage", "mac-pro", "--focus", "memory")
+	if code != 0 || !strings.Contains(out, "AI Triage: mac-pro") || !strings.Contains(out, "Clean Go build cache") || !strings.Contains(out, "2.4 GB") {
+		t.Fatalf("hl triage failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	mu.Lock()
+	triageReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if triageReq.Path != "/api/v2/ai/triage" || triageReq.Body["host"] != "mac-pro" || triageReq.Body["focus"] != "memory" {
+		t.Fatalf("unexpected triage request: %+v", triageReq)
+	}
+	code, out, errOut = runWithMock(t, srv.URL, "triage", "--json")
+	if code != 0 || !json.Valid([]byte(out)) {
+		t.Fatalf("hl triage --json failed: code=%d err=%s", code, errOut)
 	}
 }

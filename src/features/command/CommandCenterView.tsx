@@ -33,6 +33,7 @@ const selectCommandSlice = (s: TelemetryState) => ({
 interface AlertRow {
   id: string;
   source: string;
+  nodeId?: string;
   severity: "critical" | "warn";
   text: string;
   target: "machines" | "compute" | "egress";
@@ -46,7 +47,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
   for (const n of nodes) {
     if (!n.online) {
       if (n.powerMode === "on-demand") continue;
-      out.push({ id: `off-${n.id}`, source: n.name, severity: "critical", text: tr("离线节点"), target: "machines" });
+      out.push({ id: `off-${n.id}`, source: n.name, nodeId: n.id, severity: "critical", text: tr("离线节点"), target: "machines" });
       continue;
     }
     const lowId = n.id.toLowerCase();
@@ -58,6 +59,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
       out.push({
         id: `tmp-${n.id}`,
         source: n.name,
+        nodeId: n.id,
         severity: hot >= critThresh ? "critical" : "warn",
         text: `${tr("温度偏高")} ${Math.round(hot)}°C`,
         target: "machines",
@@ -67,6 +69,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
       out.push({
         id: `fu-${n.id}`,
         source: n.name,
+        nodeId: n.id,
         severity: "warn",
         text: tr("异常单元 {0}", n.failedUnits!),
         target: "machines",
@@ -77,6 +80,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
         out.push({
           id: `vol-${n.id}-${v.mount}`,
           source: n.name,
+          nodeId: n.id,
           severity: v.usedPct >= 92 ? "critical" : "warn",
           text: `${tr("磁盘高占用")} ${v.mount} ${Math.round(v.usedPct)}%`,
           target: "machines",
@@ -89,6 +93,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
       out.push({
         id: `dup-${o.host}`,
         source: o.host,
+        nodeId: o.host,
         severity: "warn",
         text: tr("CrossDesk 进程重复 (DUP!)"),
         target: "machines",
@@ -98,6 +103,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
       out.push({
         id: `lock-${o.host}`,
         source: o.host,
+        nodeId: o.host,
         severity: "warn",
         text: tr("Windows 锁屏态 (Ego 不可用)"),
         target: "machines",
@@ -132,6 +138,7 @@ function SmartInsightsColumn({
   onTriggerAction,
   onOpenEgress,
   onOpenMachines,
+  onOpenMachineTriage,
   onOpenStorage,
   onOpenCompute,
 }: {
@@ -141,6 +148,7 @@ function SmartInsightsColumn({
   onTriggerAction: (act: SmartInsightAction) => void;
   onOpenEgress: () => void;
   onOpenMachines: () => void;
+  onOpenMachineTriage?: (nodeId: string) => void;
   onOpenStorage: () => void;
   onOpenCompute: () => void;
 }) {
@@ -194,16 +202,27 @@ function SmartInsightsColumn({
                   />
                   <span className="truncate font-medium text-[var(--u5-ink)]">{it.title}</span>
                 </button>
-                {it.action && (
-                  <button
-                    type="button"
-                    disabled={busyInsight !== null}
-                    onClick={() => onTriggerAction(it.action!)}
-                    className="u5-tactile shrink-0 whitespace-nowrap rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-2 py-0.5 text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                  >
-                    {busyInsight === it.action.action ? "…" : it.action.label}
-                  </button>
-                )}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {it.nodeId && onOpenMachineTriage && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenMachineTriage(it.nodeId!)}
+                      className="u5-tactile shrink-0 whitespace-nowrap rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-2 py-0.5 text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+                    >
+                      {tr("AI 诊断")}
+                    </button>
+                  )}
+                  {it.action && (
+                    <button
+                      type="button"
+                      disabled={busyInsight !== null}
+                      onClick={() => onTriggerAction(it.action!)}
+                      className="u5-tactile shrink-0 whitespace-nowrap rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-2 py-0.5 text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+                    >
+                      {busyInsight === it.action.action ? "…" : it.action.label}
+                    </button>
+                  )}
+                </div>
               </div>
               <span className="truncate u5-mono text-[var(--u5-ink-2)]">{it.summary}</span>
               {it.cause && <span className="truncate u5-mono text-[var(--u5-ink-3)]">{it.cause}</span>}
@@ -218,24 +237,37 @@ function SmartInsightsColumn({
       ) : (
         <div className="flex flex-col divide-y divide-[var(--u5-hairline)]">
           {alerts.slice(0, 4).map((a) => (
-            <button
+            <div
               key={a.id}
-              type="button"
-              onClick={() => {
-                if (a.target === "compute") onOpenCompute();
-                else if (a.target === "egress") onOpenEgress();
-                else onOpenMachines();
-              }}
-              className="u5-tactile flex items-center justify-between gap-3 rounded-[var(--u5-r-xs)] px-1.5 py-2 text-left hover:bg-[var(--u5-hover)]"
+              className="flex items-center justify-between gap-2 px-1.5 py-2"
             >
-              <div className="flex min-w-0 items-center gap-2">
-                <span className={`h-2 w-2 shrink-0 rounded-full ${a.severity === "critical" ? "bg-[var(--u5-bad)]" : "bg-[var(--u5-warn)]"}`} />
-                <span className="truncate text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">{a.source}</span>
-              </div>
-              <span className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${a.severity === "critical" ? "text-[var(--u5-bad)]" : "text-[var(--u5-warn)]"}`}>
-                {a.text}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (a.target === "compute") onOpenCompute();
+                  else if (a.target === "egress") onOpenEgress();
+                  else onOpenMachines();
+                }}
+                className="u5-tactile flex min-w-0 flex-1 items-center justify-between gap-3 rounded-[var(--u5-r-xs)] text-left hover:underline"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${a.severity === "critical" ? "bg-[var(--u5-bad)]" : "bg-[var(--u5-warn)]"}`} />
+                  <span className="truncate text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">{a.source}</span>
+                </div>
+                <span className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] ${a.severity === "critical" ? "text-[var(--u5-bad)]" : "text-[var(--u5-warn)]"}`}>
+                  {a.text}
+                </span>
+              </button>
+              {a.nodeId && onOpenMachineTriage && (
+                <button
+                  type="button"
+                  onClick={() => onOpenMachineTriage(a.nodeId!)}
+                  className="u5-tactile shrink-0 whitespace-nowrap rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+                >
+                  {tr("AI 诊断")}
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -246,6 +278,7 @@ function SmartInsightsColumn({
 export function CommandCenterView({
   onOpenEgress,
   onOpenMachines,
+  onOpenMachineTriage,
   onOpenStorage,
   onOpenCompute,
   onOpenNetwork,
@@ -253,6 +286,7 @@ export function CommandCenterView({
 }: {
   onOpenEgress: () => void;
   onOpenMachines: () => void;
+  onOpenMachineTriage?: (nodeId: string) => void;
   onOpenStorage: () => void;
   onOpenCompute: () => void;
   onOpenNetwork: () => void;
@@ -399,6 +433,7 @@ export function CommandCenterView({
             onTriggerAction={(act) => void triggerInsightAction(act)}
             onOpenEgress={onOpenEgress}
             onOpenMachines={onOpenMachines}
+            onOpenMachineTriage={onOpenMachineTriage}
             onOpenStorage={onOpenStorage}
             onOpenCompute={onOpenCompute}
           />
@@ -450,7 +485,7 @@ export function CommandCenterView({
               {onlineSpokes.length > 0 ? onlineSpokes.map((s) => s.id).join(" + ") : tr("离线")}
             </span>
             <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 40` : tr("等待双向 Spoke 接入")}
+              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 45` : tr("等待双向 Spoke 接入")}
             </span>
           </button>
         </section>

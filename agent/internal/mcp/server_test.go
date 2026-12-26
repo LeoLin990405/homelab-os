@@ -573,10 +573,12 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		t.Fatalf("ops token nas_docker_action failed: %s", rec.Body.String())
 	}
 
-	// Native 4-OS tools: L0 allowed on readTok; L1/L2 denied on readTok & allowed on opsTok; full catalog = 40 tools.
+	// Native 4-OS & v3.1 resource tools: L0 allowed on readTok; L1/L2 denied on readTok & allowed on opsTok; full catalog = 45 tools.
 	for _, tc := range []struct{ name, args string }{
 		{"machine_service_logs", `{"host":"k3s-1","service":"k3s","lines":50}`},
 		{"machine_os_inspect", `{"host":"mac-1","kind":"pmset"}`},
+		{"machine_memory_inspect", `{"host":"mac-1"}`},
+		{"machine_storage_inspect", `{"host":"mac-1"}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -586,6 +588,9 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	for _, tc := range []struct{ name, args string }{
 		{"machine_service_control", `{"host":"k3s-1","service":"nginx","action":"restart"}`},
 		{"machine_power", `{"host":"win-1","action":"reboot","confirm":true}`},
+		{"machine_ollama_unload", `{"host":"mac-1","model":"qwen2.5:14b"}`},
+		{"machine_cache_clean", `{"host":"mac-1","target":"go_build"}`},
+		{"machine_process_kill", `{"host":"k3s-1","pid":4242,"confirm":true}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -597,7 +602,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		}
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 40 {
-		t.Fatalf("expected 40 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 45 {
+		t.Fatalf("expected 45 total MCP tools for full token, got %d", got)
 	}
 }

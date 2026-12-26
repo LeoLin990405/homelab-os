@@ -23,7 +23,9 @@ var (
 	allowedDockerActs    = []string{"start", "stop", "restart"}
 	allowedServiceActs   = []string{"restart", "start", "stop"}
 	allowedInspectKinds  = []string{"updates", "wsl", "uci", "pmset", "info"}
+	allowedCacheTargets  = []string{"ollama_kv", "go_build", "pnpm", "npm", "brew", "docker_dangling", "journalctl"}
 	criticalServices     = []string{"sshd", "ssh", "tailscaled", "tailscale", "tailscale.ipn", "dropbear", "dnsmasq", "network", "winmgmt", "rpcss"}
+	criticalProcesses    = []string{"sshd", "tailscaled", "dropbear", "dnsmasq", "windowserver", "launchd", "systemd", "init", "homelab-agent", "homelab-spoke", "k3s", "containerd", "dockerd", "csrss", "lsass", "wininit", "services", "smss", "svchost"}
 	allowedThermal       = []string{"server_balanced", "heavy_compute", "meeting_quiet"}
 	allowedBattery       = []string{"hold_65", "pause_charge", "topup_100"}
 )
@@ -181,6 +183,43 @@ func CheckServiceControlAllowed(service, action string) error {
 	return nil
 }
 
+// ValidateModelName ensures an Ollama model identifier is safe for CLI invocation.
+func ValidateModelName(model string) error {
+	m := strings.TrimSpace(model)
+	if m == "" {
+		return errors.New("model is required")
+	}
+	if strings.HasPrefix(m, "-") || strings.Contains(m, "..") || !safeTokenRe.MatchString(m) {
+		return errors.New("invalid model identifier")
+	}
+	return nil
+}
+
+// ValidateCacheCleanTarget ensures target belongs to the strict zero-risk cache allowlist.
+func ValidateCacheCleanTarget(target string) error {
+	t := strings.ToLower(strings.TrimSpace(target))
+	if !slices.Contains(allowedCacheTargets, t) {
+		return errors.New("target must be one of ollama_kv, go_build, pnpm, npm, brew, docker_dangling, journalctl")
+	}
+	return nil
+}
+
+// IsCriticalProcessName reports whether killing the given process name is hard-blocked.
+func IsCriticalProcessName(name string) bool {
+	p := strings.ToLower(strings.TrimSpace(name))
+	if slash := strings.LastIndexAny(p, `/\`); slash >= 0 {
+		p = p[slash+1:]
+	}
+	p = strings.TrimSuffix(p, ".exe")
+	if p == "" {
+		return true
+	}
+	if strings.HasPrefix(p, "systemd-") || strings.HasPrefix(p, "com.apple.") {
+		return true
+	}
+	return slices.Contains(criticalProcesses, p)
+}
+
 func requireAllowedHost(args map[string]any) error {
 	h := strings.ToLower(strArg(args, "host"))
 	if h == "" {
@@ -196,6 +235,7 @@ func DefaultSpecs() map[string]ActionSpec {
 	all = append(all, computeSpecs()...)
 	all = append(all, thermalOpsSpecs()...)
 	all = append(all, machineNativeSpecs()...)
+	all = append(all, machineResourceSpecs()...)
 	out := make(map[string]ActionSpec, len(all))
 	for _, s := range all {
 		out[s.Name] = s
@@ -514,6 +554,59 @@ func machineNativeSpecs() []ActionSpec {
 				confirmed, ok := args["confirm"].(bool)
 				if !ok || !confirmed {
 					return errors.New("confirm=true is required for machine.power")
+				}
+				return nil
+			},
+		},
+	}
+}
+
+func machineResourceSpecs() []ActionSpec {
+	return []ActionSpec{
+		{
+			Name: "machine.memory_inspect", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
+			Description: "Inspect live RAM breakdown, swap, memory pressure, OOM events, top memory processes, and loaded Ollama models", TimeoutSec: 20,
+			validate: requireAllowedHost,
+		},
+		{
+			Name: "machine.storage_inspect", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
+			Description: "Inspect filesystem mounts and zero-risk regenerable cache sizes on an authorized host", TimeoutSec: 25,
+			validate: requireAllowedHost,
+		},
+		{
+			Name: "machine.ollama_unload", Tier: "L1", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Unload an active Ollama model from RAM/VRAM via ollama stop (never removes weights)", TimeoutSec: 20,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				return ValidateModelName(strArg(args, "model"))
+			},
+		},
+		{
+			Name: "machine.cache_clean", Tier: "L1", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Clean one allowlisted zero-risk regenerable cache target (arbitrary paths rejected)", TimeoutSec: 30,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				return ValidateCacheCleanTarget(strArg(args, "target"))
+			},
+		},
+		{
+			Name: "machine.process_kill", Tier: "L2", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Send SIGTERM to a non-critical process by PID requiring confirm=true (critical infra processes hard-blocked)", TimeoutSec: 20,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				pid, ok := intArg(args, "pid")
+				if !ok || pid <= 1 {
+					return errors.New("pid must be an integer > 1")
+				}
+				confirmed, ok := args["confirm"].(bool)
+				if !ok || !confirmed {
+					return errors.New("confirm=true is required for machine.process_kill")
 				}
 				return nil
 			},

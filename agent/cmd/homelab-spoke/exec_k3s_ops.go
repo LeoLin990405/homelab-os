@@ -375,6 +375,16 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 		return c.execMachineOSInspect(ctx, args)
 	case action == "machine.power":
 		return c.execMachinePower(ctx, args)
+	case action == "machine.memory_inspect":
+		return c.execMachineMemoryInspect(ctx, args)
+	case action == "machine.storage_inspect":
+		return c.execMachineStorageInspect(ctx, args)
+	case action == "machine.ollama_unload":
+		return c.execMachineOllamaUnload(ctx, args)
+	case action == "machine.cache_clean":
+		return c.execMachineCacheClean(ctx, args)
+	case action == "machine.process_kill":
+		return c.execMachineProcessKill(ctx, args)
 	case action == "knowledge.status":
 		return c.collectKnowledge(ctx), nil
 	default:

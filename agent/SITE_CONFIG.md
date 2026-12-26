@@ -74,6 +74,19 @@ Optional top-level `controlPlane` block governing runtime ActionBus validation a
 | `knowledgeHost` | `string` | Optional host ID/alias used by Spokes for remote Knowledge/Memory stack inspection (`knowledge.status`). |
 | `thermalDefault` | `string` | Optional fallback host ID for `thermal.status` when fleet-wide query is unavailable (defaults to the Spoke's own ID). |
 
+### 3.2 AI Triage LLM Configuration (`ai`) — Optional
+
+Optional top-level `ai` block (`AIConfig` in `agent/internal/config/site.go`) used by `POST /api/v2/ai/triage` (`hl triage` and the Web Console AI Triage button). When omitted or unreachable, the Hub automatically falls back to its built-in deterministic rule engine (`engine: "rules"`):
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `provider` | `string` | Provider hint (e.g. `"openai"`, `"ollama"`, or OpenAI-compatible). |
+| `baseUrl` | `string` | Base API URL (e.g. `"http://192.0.2.20:11434/v1"` for local Ollama or `"https://api.example.com/v1"`). |
+| `apiKey` | `string` | Optional inline API key (keep `site.json` `chmod 600` and outside git; prefer `apiKeyEnv`). |
+| `apiKeyEnv` | `string` | Optional environment variable name holding the API key on the Hub host (e.g. `"HOMELAB_AI_API_KEY"`). |
+| `model` | `string` | Model identifier (e.g. `"qwen2.5:14b"` or `"gpt-4.1-mini"`). |
+| `timeoutSec` | `int` | Optional request timeout in seconds for LLM triage calls. |
+
 ### 4. Gateway Host Daemons (`hostServices`)
 
 Array of `{ "id": "<init.d-script>", "name": "<display-name>" }` entries describing OpenWrt `/etc/init.d/<id>` daemons reported by `/api/v1/gateway/services` and `homelab_gateway_services`.
@@ -149,6 +162,13 @@ When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed)
     "nasProfiles": ["nas-primary", "nas-backup"],
     "knowledgeHost": "nas-primary",
     "thermalDefault": "mac-pro"
+  },
+  "ai": {
+    "provider": "openai",
+    "baseUrl": "http://192.0.2.20:11434/v1",
+    "apiKeyEnv": "HOMELAB_AI_API_KEY",
+    "model": "qwen2.5:14b",
+    "timeoutSec": 25
   },
   "fleetNodes": [
     {

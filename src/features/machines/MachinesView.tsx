@@ -18,10 +18,14 @@ function formatGb(gb: number): string {
 export function MachinesView({
   compact,
   machineId,
+  autoTriageMachine,
+  onClearAutoTriage,
   onSelectMachine,
 }: {
   compact: boolean;
   machineId?: string | null;
+  autoTriageMachine?: string | null;
+  onClearAutoTriage?: () => void;
   onSelectMachine: (id: string | null) => void;
 }) {
   const { fleetNodes, spoke } = useTelemetrySlice(selectMachinesSlice, shallowEqual);
@@ -115,6 +119,8 @@ export function MachinesView({
         ops={opsByHost.get(lowId)}
         nas={nasById.get(lowId)}
         longhorn={attachedLonghorn}
+        autoTriage={Boolean(autoTriageMachine && autoTriageMachine.toLowerCase() === lowId)}
+        onConsumedAutoTriage={onClearAutoTriage}
         onBack={() => onSelectMachine(null)}
       />
     );

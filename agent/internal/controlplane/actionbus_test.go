@@ -216,4 +216,43 @@ func TestMachineNativeValidationAndGuardrails(t *testing.T) {
 	if got := summarizeActionTarget(map[string]any{"host": "win-1", "action": "reboot", "confirm": true}); got != "win-1/reboot" {
 		t.Fatalf("summarizeActionTarget action = %q, want win-1/reboot", got)
 	}
+
+	// v3.1 resource governance actions
+	for _, want := range []struct {
+		name string
+		tier string
+	}{
+		{"machine.memory_inspect", "L0"},
+		{"machine.storage_inspect", "L0"},
+		{"machine.ollama_unload", "L1"},
+		{"machine.cache_clean", "L1"},
+		{"machine.process_kill", "L2"},
+	} {
+		spec, ok := bus.Spec(want.name)
+		if !ok || spec.Tier != want.tier {
+			t.Fatalf("spec %s = (%v, %s), want tier %s", want.name, ok, spec.Tier, want.tier)
+		}
+	}
+	for _, tc := range []struct {
+		action string
+		args   map[string]any
+	}{
+		{"machine.memory_inspect", map[string]any{"host": "isolated-host"}},
+		{"machine.storage_inspect", map[string]any{"host": "isolated-host"}},
+		{"machine.ollama_unload", map[string]any{"host": "k3s-1", "model": "-bad"}},
+		{"machine.cache_clean", map[string]any{"host": "k3s-1", "target": "/tmp/arbitrary"}},
+		{"machine.cache_clean", map[string]any{"host": "k3s-1", "target": "openwrt_tmp"}},
+		{"machine.process_kill", map[string]any{"host": "k3s-1", "pid": 1, "confirm": true}},
+		{"machine.process_kill", map[string]any{"host": "k3s-1", "pid": 500, "confirm": false}},
+	} {
+		if _, err := bus.Dispatch(context.Background(), tc.action, tc.args, "tester"); !errors.Is(err, ErrInvalidArguments) {
+			t.Fatalf("expected ErrInvalidArguments for %s(%v), got %v", tc.action, tc.args, err)
+		}
+	}
+	if !IsCriticalProcessName("sshd") || !IsCriticalProcessName("/usr/sbin/tailscaled") || !IsCriticalProcessName("CSRSS.EXE") || IsCriticalProcessName("python3") {
+		t.Fatal("unexpected IsCriticalProcessName result")
+	}
+	if got := summarizeActionTarget(map[string]any{"host": "k3s-1", "pid": 4242, "confirm": true}); got != "k3s-1/pid:4242" {
+		t.Fatalf("summarizeActionTarget pid = %q, want k3s-1/pid:4242", got)
+	}
 }

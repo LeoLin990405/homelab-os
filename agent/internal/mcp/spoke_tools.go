@@ -260,6 +260,51 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead, action: "machine.memory_inspect", tier: "L0",
+		def: toolDef{
+			Name:        "machine_memory_inspect",
+			Description: "Inspect RAM breakdown, swap, pressure level, OOM count, top memory processes, and loaded Ollama models on an authorized host.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"host"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "machine.storage_inspect", tier: "L0",
+		def: toolDef{
+			Name:        "machine_storage_inspect",
+			Description: "Inspect filesystem mounts and zero-risk regenerable cache inventory on an authorized host.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"host"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "machine.ollama_unload", tier: "L1",
+		def: toolDef{
+			Name:        "machine_ollama_unload",
+			Description: "Unload an active Ollama model from RAM/VRAM via ollama stop (L1 action; never removes weights).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "model": map[string]any{"type": "string", "maxLength": 128}}, "required": []string{"host", "model"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "machine.cache_clean", tier: "L1",
+		def: toolDef{
+			Name:        "machine_cache_clean",
+			Description: "Clean one allowlisted zero-risk regenerable cache target on an authorized host (L1 action; arbitrary paths rejected).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "target": map[string]any{"type": "string", "enum": []string{"ollama_kv", "go_build", "pnpm", "npm", "brew", "docker_dangling", "journalctl"}}}, "required": []string{"host", "target"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "machine.process_kill", tier: "L2",
+		def: toolDef{
+			Name:        "machine_process_kill",
+			Description: "Send SIGTERM to a non-critical process by PID requiring confirm=true (L2 action; critical infra processes hard-blocked).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "pid": map[string]any{"type": "integer", "minimum": 2}, "confirm": map[string]any{"type": "boolean"}}, "required": []string{"host", "pid", "confirm"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {

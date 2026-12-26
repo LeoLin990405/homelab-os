@@ -86,6 +86,15 @@ func summarizeActionTarget(args map[string]any) string {
 		if kind := strArg(args, "kind"); kind != "" {
 			return h + "/" + kind
 		}
+		if m := strArg(args, "model"); m != "" {
+			return h + "/" + m
+		}
+		if tgt := strArg(args, "target"); tgt != "" {
+			return h + "/" + tgt
+		}
+		if pid, ok := intArg(args, "pid"); ok && pid > 0 {
+			return fmt.Sprintf("%s/pid:%d", h, pid)
+		}
 		if act := strArg(args, "action"); act != "" {
 			return h + "/" + act
 		}

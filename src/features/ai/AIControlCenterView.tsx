@@ -21,11 +21,16 @@ const ACTION_DESC_ZH: Record<string, () => string> = {
   "compute.velero_status": () => tr("查看 Velero 备份存储位置（BSL）与近期备份状态"),
   "compute.workloads": () => tr("列出 K3s Deployment 与 StatefulSet 副本就绪数"),
   "knowledge.status": () => tr("只读查询知识库（QMD / LanceDB）与 memfw 记忆数量"),
+  "machine.cache_clean": () => tr("按白名单枚举清理指定主机纯缓存目录（严禁任意路径与数据删除）"),
+  "machine.memory_inspect": () => tr("深度巡检主机内存构成（Active / Wired / Compressed / Cache / Swap）、Top 内存进程与 Ollama 常驻模型"),
+  "machine.ollama_unload": () => tr("卸载指定主机 Ollama 常驻内存模型（仅释放内存/显存，不删除模型文件）"),
   "machine.os_inspect": () => tr("跨平台原生系统巡检（更新包 / UCI / pmset / WSL2 / 系统信息）"),
   "machine.power": () => tr("受 L2 二次确认保护的远程主机重启"),
+  "machine.process_kill": () => tr("受 L2 二次确认与关键进程白名单保护的异常进程终止（SIGTERM）"),
   "machine.service_control": () => tr("受关键服务保护的跨平台服务启停与重启"),
   "machine.service_logs": () => tr("按平台原生方式拉取指定服务最近日志（journalctl / logread / WinEvent / macOS）"),
   "machine.services": () => tr("实时抓取授权主机的运行服务、监听 TCP 端口与 Top 8 进程"),
+  "machine.storage_inspect": () => tr("巡检主机挂载点容量与零风险白名单可清理缓存（不含模型与个人数据）"),
   "nas.apps": () => tr("列出飞牛 NAS 应用中心已装应用及可更新数量"),
   "nas.docker_action": () => tr("受控启动、停止或重启飞牛 NAS Docker 容器"),
   "nas.docker_ls": () => tr("列出飞牛 NAS 上的 Docker 容器与运行状态"),
@@ -46,7 +51,7 @@ export function AIControlCenterView() {
   const [catalog, setCatalog] = useState<ActionSpecItem[]>(() => cachedAIState?.catalog ?? []);
   const [recent, setRecent] = useState<ActionAuditRecord[]>(() => cachedAIState?.recent ?? []);
   const [loading, setLoading] = useState(() => !cachedAIState);
-  const [tierFilter, setTierFilter] = useState<"all" | "L0" | "L1">("all");
+  const [tierFilter, setTierFilter] = useState<"all" | "L0" | "L1" | "L2">("all");
   const [testResult, setTestResult] = useState<{ title: string; data: unknown } | null>(null);
   const [testErr, setTestErr] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -199,7 +204,7 @@ export function AIControlCenterView() {
                 {tr("原生白名单动作目录")} ({filteredCatalog.length})
               </span>
               <div className="flex items-center gap-1 text-[length:var(--u5-fs-xs)]">
-                {(["all", "L0", "L1"] as const).map((tier) => (
+                {(["all", "L0", "L1", "L2"] as const).map((tier) => (
                   <button
                     key={tier}
                     type="button"
@@ -210,7 +215,7 @@ export function AIControlCenterView() {
                         : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
                     }`}
                   >
-                    {tier === "all" ? tr("全部") : tier === "L0" ? tr("只读 L0") : tr("受控写 L1")}
+                    {tier === "all" ? tr("全部") : tier === "L0" ? tr("只读 L0") : tier === "L1" ? tr("受控写 L1") : tr("高危写 L2")}
                   </button>
                 ))}
               </div>
