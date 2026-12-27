@@ -189,11 +189,13 @@ func (a *Agent) publishTelemetryLocked() {
 	a.wireless.mu.Lock()
 	radios := append([]RadioTelemetry(nil), a.wireless.cachedRadios...)
 	a.wireless.mu.Unlock()
+	enrichedFleet := enrichFleetNodesFromSpoke(fleetNodes, spokeSnap)
+	attachMachineInterfaces(a.siteConfig(), enrichedFleet, clients, cachedTailscalePeersSnapshot())
 	snap := TelemetrySnapshot{
 		Mode:           "live",
 		Timestamp:      time.Now().UnixMilli(),
 		APNodes:        buildAPNodesTelemetry(a.siteConfig(), clients, ports, radios),
-		FleetNodes:     enrichFleetNodesFromSpoke(fleetNodes, spokeSnap),
+		FleetNodes:     enrichedFleet,
 		Spoke:          spokeSnap,
 		System:         sys,
 		Ports:          ports,

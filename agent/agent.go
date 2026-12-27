@@ -62,10 +62,24 @@ func setActiveDataDir(dir string) {
 }
 
 func (a *Agent) siteConfig() *config.SiteConfig {
-	if a != nil && a.life.site != nil {
-		return a.life.site
+	if a != nil {
+		if ov := a.life.siteOverride.Load(); ov != nil {
+			return ov
+		}
+		if a.life.site != nil {
+			return a.life.site
+		}
 	}
 	return activeSite()
+}
+
+func (a *Agent) reloadSiteConfig(next *config.SiteConfig) {
+	if a == nil || next == nil {
+		return
+	}
+	a.life.siteOverride.Store(next)
+	setActiveSite(next)
+	syncSiteGlobals(next)
 }
 
 func (a *Agent) agentBaseContext() context.Context {
@@ -98,6 +112,7 @@ type agentLifecycle struct {
 	lastUIHit                atomic.Int64
 	cfg                      Config
 	site                     *config.SiteConfig
+	siteOverride             atomic.Pointer[config.SiteConfig]
 	dockerClient             *http.Client
 	dockerActionClient       *http.Client
 	httpClient               *http.Client

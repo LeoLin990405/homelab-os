@@ -174,6 +174,8 @@ type ClientTelemetry struct {
 	Hostname      string    `json:"hostname"`
 	Alias         string    `json:"alias,omitempty"`
 	Model         string    `json:"model,omitempty"`
+	MachineID     string    `json:"machineId,omitempty"`
+	MachineName   string    `json:"machineName,omitempty"`
 	FixedIP       bool      `json:"fixedIp"`
 	Online        bool      `json:"online"`
 	Interface     string    `json:"iface"`
@@ -337,14 +339,30 @@ type FleetServiceStatus struct {
 	Source string `json:"source,omitempty"`
 }
 
+type FleetInterfaceTelemetry struct {
+	Label     string  `json:"label"`
+	IP        string  `json:"ip,omitempty"`
+	MAC       string  `json:"mac,omitempty"`
+	Kind      string  `json:"kind"` // "wired" | "wifi" | "tailscale" | "oob"
+	Band      string  `json:"band,omitempty"`
+	SpeedMbps int     `json:"speedMbps,omitempty"`
+	SignalDbm int     `json:"signalDbm,omitempty"`
+	Uplink    string  `json:"uplink,omitempty"`
+	Online    bool    `json:"online"`
+	Primary   bool    `json:"primary,omitempty"`
+	RxMbps    float64 `json:"rxMbps,omitempty"`
+	TxMbps    float64 `json:"txMbps,omitempty"`
+}
+
 type FleetNodeTelemetry struct {
-	ID          string                 `json:"id"`
-	Name        string                 `json:"name"`
-	Role        string                 `json:"role,omitempty"`
-	Group       string                 `json:"group,omitempty"`
-	Tags        []string               `json:"tags,omitempty"`
-	Host        string                 `json:"host"`
-	MAC          string                 `json:"mac,omitempty"`
+	ID           string                    `json:"id"`
+	Name         string                    `json:"name"`
+	Role         string                    `json:"role,omitempty"`
+	Group        string                    `json:"group,omitempty"`
+	Tags         []string                  `json:"tags,omitempty"`
+	Host         string                    `json:"host"`
+	MAC          string                    `json:"mac,omitempty"`
+	Interfaces   []FleetInterfaceTelemetry `json:"interfaces,omitempty"`
 	PowerMode    string                 `json:"powerMode,omitempty"`
 	OS           string                 `json:"os,omitempty"`
 	CrossDeskID  string                 `json:"crossdeskId,omitempty"`

@@ -220,6 +220,20 @@ func buildSpokePolicy(site *config.SiteConfig) model.SpokePolicy {
 			}
 			targets[id] = model.SpokeHostTarget{SSHTarget: alias, OS: osName}
 		}
+		isNAS := false
+		isSubService := false
+		for _, t := range fn.Tags {
+			lt := strings.ToLower(strings.TrimSpace(t))
+			if lt == "nas" {
+				isNAS = true
+			}
+			if lt == "service" || lt == "ilo" || lt == "monitor" || lt == "lancedb" {
+				isSubService = true
+			}
+		}
+		if isNAS && !isSubService && alias != "" && !slices.Contains(pol.NASProfiles, id) && !slices.Contains(pol.SSHNASHosts, id) {
+			pol.SSHNASHosts = append(pol.SSHNASHosts, id)
+		}
 	}
 	if len(targets) > 0 {
 		pol.HostTargets = targets

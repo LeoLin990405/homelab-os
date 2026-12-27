@@ -366,3 +366,72 @@ export function runAITriage(
     },
   );
 }
+
+export interface DiscoveredMachineItem {
+  key: string;
+  suggestedId: string;
+  name: string;
+  hostname?: string;
+  os?: string;
+  vendor?: string;
+  primaryIp: string;
+  primaryMac?: string;
+  sources: string[];
+  online: boolean;
+  priority: "recommended" | "endpoint" | string;
+  suggestedGroup: string;
+  suggestedRole: string;
+  ignored?: boolean;
+  interfaces: Array<{
+    label: string;
+    ip?: string;
+    mac?: string;
+    kind: string;
+    band?: string;
+    speedMbps?: number;
+    signalDbm?: number;
+    uplink?: string;
+    online: boolean;
+  }>;
+}
+
+export interface DiscoveredMachinesResponse {
+  ok: boolean;
+  recommended: number;
+  total: number;
+  items: DiscoveredMachineItem[];
+}
+
+export function fetchDiscoveredMachines(): Promise<DiscoveredMachinesResponse> {
+  return httpGet<DiscoveredMachinesResponse>("/api/v2/fleet/discovered", {
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}
+
+export function adoptDiscoveredMachine(payload: {
+  id: string;
+  name: string;
+  role?: string;
+  group: string;
+  host: string;
+  mac?: string;
+  extraIps?: string[];
+  extraMacs?: string[];
+  os?: string;
+  powerMode?: string;
+  tags?: string[];
+}): Promise<{ ok: boolean }> {
+  return httpPost<{ ok: boolean }>("/api/v2/fleet/adopt", payload, {
+    credentials: "same-origin",
+    timeoutMs: 12000,
+  });
+}
+
+export function setDiscoveryIgnored(key: string, ignored: boolean): Promise<{ ok: boolean }> {
+  return httpPost<{ ok: boolean }>(
+    "/api/v2/fleet/ignore",
+    { key, ignored },
+    { credentials: "same-origin", timeoutMs: 8000 },
+  );
+}

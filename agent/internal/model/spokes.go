@@ -55,6 +55,7 @@ type SpokeNASContainer struct {
 type SpokeNASSnapshot struct {
 	Profile         string              `json:"profile"`
 	Name            string              `json:"name,omitempty"`
+	Kind            string              `json:"kind,omitempty"` // "fnos" | "ssh"
 	Online          bool                `json:"online"`
 	Error           string              `json:"error,omitempty"`
 	CPUModel        string              `json:"cpuModel,omitempty"`
@@ -318,6 +319,7 @@ type SpokePolicy struct {
 	BlockedHosts    []string                   `json:"blockedHosts,omitempty"`
 	AllowedEgoNodes []string                   `json:"allowedEgoNodes,omitempty"`
 	NASProfiles     []string                   `json:"nasProfiles,omitempty"`
+	SSHNASHosts     []string                   `json:"sshNasHosts,omitempty"`
 	SweepHosts      []string                   `json:"sweepHosts,omitempty"`
 	KnowledgeHost   string                     `json:"knowledgeHost,omitempty"`
 	ThermalDefault  string                     `json:"thermalDefault,omitempty"`

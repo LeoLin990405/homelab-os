@@ -22,6 +22,7 @@ import (
 
 const (
 	fleetProbeTimeout            = 5 * time.Second
+	fleetRemoteProbeTimeout      = 10 * time.Second
 	fleetOnDemandTimeout         = 1500 * time.Millisecond
 	fleetOnDemandOfflineInterval = 5 * time.Minute
 	fleetProbeInterval           = 30 * time.Second
@@ -30,6 +31,21 @@ const (
 	fleetHTTPClientLimit         = 64
 	fleetMetricsMaxBytes         = 512 << 10
 )
+
+func isRemoteProbeURL(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	if ip == nil {
+		return true
+	}
+	if ip.IsLoopback() || ip.IsPrivate() {
+		return false
+	}
+	return true
+}
 
 func sanitizeHTTPURL(raw string) string {
 	raw = strings.TrimSpace(raw)
@@ -48,14 +64,15 @@ func sanitizeHTTPURL(raw string) string {
 }
 
 var fleetHTTPClient = &http.Client{
-	Timeout: fleetProbeTimeout,
+	Timeout: 12 * time.Second,
 	Transport: &http.Transport{
 		DialContext: (&net.Dialer{
 			Timeout:   fleetProbeTimeout,
-			KeepAlive: 0,
+			KeepAlive: 30 * time.Second,
 		}).DialContext,
-		DisableKeepAlives: true,
-		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true},
+		MaxIdleConnsPerHost: 2,
+		IdleConnTimeout:     45 * time.Second,
+		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true},
 	},
 	CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
@@ -336,7 +353,11 @@ func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, volumes []str
 	start := time.Now()
 	var connStart time.Time
 	var connectMs float64
-	reqCtx, cancel := context.WithTimeout(ctx, fleetProbeTimeout)
+	timeout := fleetProbeTimeout
+	if isRemoteProbeURL(metricsURL) {
+		timeout = fleetRemoteProbeTimeout
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	trace := &httptrace.ClientTrace{
 		ConnectStart: func(_, _ string) { connStart = time.Now() },

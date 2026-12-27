@@ -213,7 +213,7 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 	go func() {
 		defer recoverTask("collect.nas")
 		defer wg.Done()
-		nas = collectAllNAS(ctx, c.effectiveNASProfiles(), c.NASProbes)
+		nas = collectAllNAS(ctx, c.effectiveNASProfiles(), spokePolicy.sshNASHosts(), c.NASProbes)
 	}()
 	go func() {
 		defer recoverTask("collect.k3s")

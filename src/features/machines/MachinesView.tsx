@@ -3,6 +3,7 @@ import { tr } from "../../i18n/index.ts";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { SpokeHealthStrip } from "../overview/SpokeHealthStrip";
+import { DiscoveryPanel } from "./DiscoveryPanel";
 import { MachineStatusPage } from "./MachineStatusPage";
 import { MachinesRankTable, type MachineSortKey } from "./MachinesRankTable";
 
@@ -180,6 +181,8 @@ export function MachinesView({
           </div>
         </header>
 
+        <DiscoveryPanel />
+
         {viewMode === "rank" ? (
           <MachinesRankTable
             nodes={visible}
@@ -260,7 +263,13 @@ export function MachinesView({
                               {node.name}
                             </div>
                             <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                              {[node.host, node.provider].filter(Boolean).join(" · ")}
+                              {[
+                                node.host,
+                                (node.interfaces?.length ?? 0) >= 2 ? tr("{0} 网口", node.interfaces!.length) : "",
+                                node.provider,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </div>
                           </div>
                         </div>

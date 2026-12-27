@@ -15,6 +15,7 @@ import {
   type SpokePresence,
 } from "../../engine/api/controlPlaneApi";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
+import { mergeNasNodes } from "../nas/mergeNasNodes";
 
 let cachedSpokes: SpokePresence[] = [];
 let cachedRecent: ActionAuditRecord[] = [];
@@ -353,7 +354,7 @@ export function CommandCenterView({
   const onlineMachines = useMemo(() => nodes.filter((n) => n.online).length, [nodes]);
   const standbyCount = useMemo(() => nodes.filter((n) => !n.online && n.powerMode === "on-demand").length, [nodes]);
   const k3s = spoke?.k3s;
-  const nasList = spoke?.nas ?? [];
+  const nasList = useMemo(() => mergeNasNodes(spoke?.nas, nodes), [spoke?.nas, nodes]);
   const knowledge = spoke?.knowledge;
   const onlineSpokes = spokes.filter((s) => s.online);
   const alerts = useMemo(
@@ -534,7 +535,9 @@ export function CommandCenterView({
 
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("双 NAS 存储")}</span>
+                <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                  {tr("NAS 存储集群")} ({nasList.length})
+                </span>
                 <button type="button" onClick={onOpenStorage} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
                   {tr("查看 RAID 与物理盘")}
                 </button>

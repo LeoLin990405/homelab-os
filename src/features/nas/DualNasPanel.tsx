@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { FleetNode, SpokeNASSnapshot, SpokeSnapshot } from "../../types/network";
+import type { FleetNode, SpokeSnapshot } from "../../types/network";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { KnowledgeMemoryPanel } from "./KnowledgeMemoryPanel";
+import { mergeNasNodes } from "./mergeNasNodes";
 
 function fmtSize(gb: number): string {
   return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
@@ -29,13 +30,11 @@ export function DualNasPanel({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [fileQuery, setFileQuery] = useState("");
 
-  const spokeNas = spoke?.nas ?? [];
-  const fleetNas = (fleetNodes ?? []).filter(
-    (n) => (n.tags ?? []).includes("nas") || (n.group ?? "").includes("NAS"),
-  );
-  if (spokeNas.length === 0 && fleetNas.length === 0) return null;
+  const mergedNas = mergeNasNodes(spoke?.nas, fleetNodes);
+  if (mergedNas.length === 0) return null;
 
-  const fleetById = new Map(fleetNas.map((n) => [n.id.toLowerCase(), n]));
+  const fnosSearchable = mergedNas.filter((n) => n.kind !== "ssh");
+  const fleetById = new Map((fleetNodes ?? []).map((n) => [n.id.toLowerCase(), n]));
 
   const inspectDisk = async (profile: string, disk: string) => {
     const key = `${profile}:${disk}`;
@@ -76,36 +75,38 @@ export function DualNasPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-            {tr("双 NAS 存储中心")}
+            {tr("NAS 存储中心")} ({mergedNas.length})
           </span>
           {spoke && (
             <span className={`u5-mono text-[length:var(--u5-fs-xs)] ${spoke.stale ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"}`}>
               {spoke.stale
-                ? tr("fnos-cli 缓存陈旧 · {0}", formatAge(spoke.ageSec))
-                : tr("fnos-cli 实时 · {0}", formatAge(spoke.ageSec))}
+                ? tr("遥测缓存陈旧 · {0}", formatAge(spoke.ageSec))
+                : tr("多机实时遥测 · {0}", formatAge(spoke.ageSec))}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <input
-            type="search"
-            value={fileQuery}
-            onChange={(e) => setFileQuery(e.target.value)}
-            placeholder={tr("跨 NAS 只读搜文件")}
-            className="u5-input h-[28px] w-[176px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]"
-          />
-          {spokeNas.map((n) => (
-            <button
-              key={`srch-${n.profile}`}
-              type="button"
-              disabled={busyKey !== null || !fileQuery.trim()}
-              onClick={() => void searchFiles(n.profile)}
-              className="u5-btn u5-btn-secondary h-[28px] px-2.5 u5-mono text-[length:var(--u5-fs-xs)]"
-            >
-              {n.profile.toUpperCase()}
-            </button>
-          ))}
-        </div>
+        {fnosSearchable.length > 0 && (
+          <div className="flex items-center gap-2">
+            <input
+              type="search"
+              value={fileQuery}
+              onChange={(e) => setFileQuery(e.target.value)}
+              placeholder={tr("跨 NAS 只读搜文件")}
+              className="u5-input h-[28px] w-[176px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]"
+            />
+            {fnosSearchable.map((n) => (
+              <button
+                key={`srch-${n.profile}`}
+                type="button"
+                disabled={busyKey !== null || !fileQuery.trim()}
+                onClick={() => void searchFiles(n.profile)}
+                className="u5-btn u5-btn-secondary h-[28px] px-2.5 u5-mono text-[length:var(--u5-fs-xs)]"
+              >
+                {n.profile.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {inspectErr && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{inspectErr}</div>}
@@ -115,22 +116,12 @@ export function DualNasPanel({
 
       <KnowledgeMemoryPanel initial={spoke?.knowledge} />
 
-      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-b border-[var(--u5-hairline)] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-        {(spokeNas.length > 0
-          ? spokeNas
-          : fleetNas.map(
-              (f): SpokeNASSnapshot => ({
-                profile: f.id,
-                name: f.name,
-                online: f.online,
-                load1: f.load1,
-                tempC: f.tempC,
-                memUsedGb: f.memUsedGb,
-                memTotalGb: f.memTotalGb,
-                dockerAvailable: false,
-              }),
-            )
-        ).map((nas, idx) => {
+      <div
+        className={`grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-b border-[var(--u5-hairline)] lg:divide-x lg:divide-y-0 ${
+          mergedNas.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"
+        }`}
+      >
+        {mergedNas.map((nas, idx) => {
           const prom = fleetById.get(nas.profile.toLowerCase());
           const volumes = prom?.volumes ?? [];
           const arrays = nas.arrays ?? [];
@@ -139,9 +130,10 @@ export function DualNasPanel({
           );
           const disks = physicalDisks.length > 0 ? physicalDisks : (nas.disks ?? []);
           const webHref = prom?.webUrl && /^https?:\/\//i.test(prom.webUrl) ? prom.webUrl : undefined;
+          const isFnos = nas.kind !== "ssh";
 
           return (
-            <div key={nas.profile} className={`flex min-w-0 flex-col gap-4 py-5 ${idx > 0 ? "lg:pl-6" : "lg:pr-6"}`}>
+            <div key={nas.profile} className={`flex min-w-0 flex-col gap-4 py-5 ${idx > 0 ? "lg:pl-5" : ""} ${idx < mergedNas.length - 1 ? "lg:pr-5" : ""}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${nas.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
@@ -155,7 +147,7 @@ export function DualNasPanel({
                   )}
                   {webHref && (
                     <a href={webHref} target="_blank" rel="noreferrer" className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
-                      fnOS
+                      {isFnos ? "fnOS" : tr("管理后台")}
                     </a>
                   )}
                 </div>
@@ -203,7 +195,9 @@ export function DualNasPanel({
 
               {arrays.length > 0 && (
                 <div className="flex flex-col gap-2">
-                  <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("fnOS 存储池 / RAID")}</span>
+                  <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
+                    {isFnos ? tr("fnOS 存储池 / RAID") : tr("存储池 / 数据卷")}
+                  </span>
                   {arrays.map((arr) => {
                     const mdState = (arr.md ?? []).map((m) => `${m.name}:${m.state}`).join(", ");
                     const barColor = arr.usedPct >= 92 ? "bg-[var(--u5-bad)]" : arr.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]";

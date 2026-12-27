@@ -100,6 +100,49 @@ function MultiMetricTrendStrip({ samples }: { samples: FleetHistorySample[] }) {
   );
 }
 
+function MachineInterfacesSection({ interfaces }: { interfaces?: FleetNode["interfaces"] }) {
+  if (!interfaces || interfaces.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2.5 border-t border-[var(--u5-hairline)] pt-5">
+      <div className="flex items-center justify-between">
+        <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+          {tr("网络连接与网口")} ({interfaces.length})
+        </span>
+        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+          {tr("{0}/{1} 活跃", interfaces.filter((i) => i.online).length, interfaces.length)}
+        </span>
+      </div>
+      <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
+        {interfaces.map((iface, idx) => (
+          <div key={`${iface.ip ?? iface.mac ?? idx}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${iface.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-offline)]"}`} />
+              <span className="font-medium text-[var(--u5-ink)]">{iface.label}</span>
+              {iface.primary && (
+                <span className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">{tr("主接口")}</span>
+              )}
+              {iface.ip && <span className="u5-mono text-[var(--u5-blue)]">{iface.ip}</span>}
+              {iface.mac && <span className="u5-mono text-[var(--u5-ink-3)]">{iface.mac}</span>}
+            </div>
+            <div className="u5-mono flex shrink-0 items-center gap-3 text-[var(--u5-ink-2)]">
+              {typeof iface.speedMbps === "number" && iface.speedMbps > 0 && (
+                <span>{iface.speedMbps >= 1000 ? `${iface.speedMbps / 1000}GbE` : `${iface.speedMbps}M`}</span>
+              )}
+              {typeof iface.signalDbm === "number" && iface.signalDbm < 0 && (
+                <span>{iface.signalDbm} dBm</span>
+              )}
+              {iface.uplink && <span className="text-[var(--u5-ink-3)]">{iface.uplink}</span>}
+              {((iface.rxMbps ?? 0) > 0.05 || (iface.txMbps ?? 0) > 0.05) && (
+                <span>↑{(iface.txMbps ?? 0).toFixed(1)} ↓{(iface.rxMbps ?? 0).toFixed(1)} Mbps</span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function MachineStorageSection({
   volumes,
   longhorn,
@@ -661,6 +704,8 @@ export function MachineStatusPage({
         />
 
         {/* Storage Volumes & Attached Longhorn PVCs */}
+        <MachineInterfacesSection interfaces={node.interfaces} />
+
         <MachineStorageSection volumes={node.volumes} longhorn={longhorn} />
       </div>
     </div>

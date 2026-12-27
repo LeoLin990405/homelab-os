@@ -93,6 +93,8 @@ export interface ClientDevice {
   alias?: string;
   hostname: string;
   model: string;
+  machineId?: string;
+  machineName?: string;
   mac: string;
   ip: string;
   fixedIp: boolean;
@@ -437,6 +439,21 @@ export interface FleetServiceStatus {
   source?: string;
 }
 
+export interface FleetInterface {
+  label: string;
+  ip?: string;
+  mac?: string;
+  kind: "wired" | "wifi" | "tailscale" | "oob" | string;
+  band?: string;
+  speedMbps?: number;
+  signalDbm?: number;
+  uplink?: string;
+  online: boolean;
+  primary?: boolean;
+  rxMbps?: number;
+  txMbps?: number;
+}
+
 export interface FleetNode {
   id: string;
   name: string;
@@ -445,6 +462,7 @@ export interface FleetNode {
   tags?: string[];
   host: string;
   mac?: string;
+  interfaces?: FleetInterface[];
   powerMode?: string;
   crossdeskId?: string;
   provider?: string;
@@ -522,6 +540,7 @@ export interface SpokeNASContainer {
 export interface SpokeNASSnapshot {
   profile: string;
   name?: string;
+  kind?: "fnos" | "ssh" | string;
   online: boolean;
   error?: string;
   cpuModel?: string;

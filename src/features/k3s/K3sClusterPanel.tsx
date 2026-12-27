@@ -93,7 +93,7 @@ export function K3sClusterPanel({
           {tr("等待 Spoke 同步 K3s 与 NAS 容器数据")}
         </span>
         <span className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-          {tr("在控制端运行 homelab-spoke-sync 后，这里会自动呈现 K3s 集群节点、命名空间、异常 Pod 与双 NAS 容器。")}
+          {tr("在控制端运行 homelab-spoke-sync 后，这里会自动呈现 K3s 集群节点、命名空间、异常 Pod 与 NAS 容器。")}
         </span>
       </section>
     );

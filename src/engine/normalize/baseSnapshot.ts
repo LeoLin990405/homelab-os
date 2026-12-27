@@ -235,6 +235,8 @@ export interface LiveTelemetryPayload {
     hostname: string;
     alias?: string;
     model?: string;
+    machineId?: string;
+    machineName?: string;
     fixedIp?: boolean;
     online: boolean;
     iface?: string;

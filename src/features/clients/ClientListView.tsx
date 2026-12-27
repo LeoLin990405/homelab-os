@@ -1,5 +1,5 @@
 import { tr } from "../../i18n/index.ts";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   IconChevronRight as ChevronRight,
   IconTimeMachine as TimeMachine,
@@ -11,6 +11,7 @@ import { deviceControlState, type ControlStatus } from "../../components/control
 import { wifiSignalTextClass } from "../../lib/signalTone";
 import { CapsuleSeg, InlineSparkline, MobileGlassHeader, OutlineSeg, SignalBars, fmtCompactRate, fmtGb } from "../../components/v5/UniFiPrimitives";
 import type { ClientsSubTab } from "../../components/v5/ClientsV5";
+import { groupClientsByMachine, type MachineClientGroup } from "./groupClientsByMachine";
 
 interface ClientListViewProps {
   snap: NetworkSnapshot;
@@ -327,6 +328,175 @@ function ClientMobileRow({
   );
 }
 
+function MachineGroupRow({
+  group,
+  apNodes,
+  expanded,
+  selectedClientId,
+  isClientPaused,
+  onToggleExpand,
+  onSelectClient,
+}: {
+  group: MachineClientGroup;
+  apNodes: ApRadioNode[];
+  expanded: boolean;
+  selectedClientId: string | null;
+  isClientPaused: (c: ClientDevice) => boolean;
+  onToggleExpand: () => void;
+  onSelectClient: (id: string) => void;
+}) {
+  const c = group.primary;
+  const bandLabels = Array.from(new Set(group.nics.map((n) => formatMobileBand(n) || tr("有线"))));
+  const onlineNics = group.nics.filter((n) => n.online).length;
+  return (
+    <Fragment>
+      <tr onClick={onToggleExpand} className="clickable bg-[var(--u5-surface)]">
+        <td>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <HardwareGlyph kind={c.kind} size="sm" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 font-medium text-[var(--u5-ink)]">
+                <span className={`truncate ${group.online ? "" : "text-[var(--u5-ink-3)]"}`}>{group.displayName}</span>
+                <span
+                  className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                    group.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-border-strong)]"
+                  }`}
+                />
+                <span className="u5-mono u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">
+                  {tr("{0} 网口", group.nics.length)} {expanded ? "▾" : "▸"}
+                </span>
+              </div>
+              <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                {group.nics.map((n) => n.ip).filter(Boolean).join(" · ")}
+              </div>
+            </div>
+          </div>
+        </td>
+        <td>
+          <div className="u5-mono font-medium text-[var(--u5-blue)]">{c.ip}</div>
+          <div className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            +{group.nics.length - 1} IP ({onlineNics}/{group.nics.length})
+          </div>
+        </td>
+        <td>
+          <div className="text-[var(--u5-ink)]">{bandLabels.join(" + ")}</div>
+          <div className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {resolveClientUplink(c, apNodes) || "—"}
+          </div>
+        </td>
+        <td className="u5-mono">
+          <span className="text-[var(--u5-ink-2)]">{tr("多网口聚合")}</span>
+        </td>
+        <td>
+          <span className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
+            {c.policy === "rule" ? tr("智能分流") : c.policy === "direct" ? tr("本地直连") : c.policy.toUpperCase()}
+          </span>
+        </td>
+        <td className="u5-mono text-[length:var(--u5-fs-sm)]">
+          {group.online ? (
+            <div className="flex items-center gap-2">
+              <InlineSparkline values={c.historyRx} upValues={c.historyTx ?? []} width={68} height={26} />
+              <div className="flex min-w-[54px] flex-col leading-[1.35]">
+                <span className="text-[var(--rate-up)]">↑ {fmtCompactRate(group.txMbps)}</span>
+                <span className="text-[var(--rate-down)]">↓ {fmtCompactRate(group.rxMbps)}</span>
+              </div>
+            </div>
+          ) : (
+            <span className="text-[var(--u5-ink-3)]">-</span>
+          )}
+        </td>
+        <td>
+          {group.hasTraffic24h ? (
+            <div className="u5-mono flex flex-col items-end text-[length:var(--u5-fs-sm)] leading-[1.35]">
+              <span className="text-[var(--u5-ink-2)]">
+                <span className="mr-1 text-[var(--rate-up)]">↑</span>
+                {fmtGb(group.totalTxGb)}
+              </span>
+              <span className="font-medium text-[var(--u5-ink)]">
+                <span className="mr-1 font-normal text-[var(--rate-down)]">↓</span>
+                {fmtGb(group.totalRxGb)}
+              </span>
+            </div>
+          ) : (
+            <div className="u5-mono text-right text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">—</div>
+          )}
+        </td>
+      </tr>
+      {expanded &&
+        group.nics.map((nic, idx) => (
+          <tr
+            key={nic.id}
+            onClick={() => onSelectClient(nic.id)}
+            className={`clickable bg-[var(--u5-subtle)]/50 ${nic.id === selectedClientId ? "bg-[var(--u5-selected)]" : ""}`}
+          >
+            <td>
+              <div className="flex min-w-0 items-center gap-2 pl-6">
+                <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">└</span>
+                <span
+                  className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
+                    nic.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-border-strong)]"
+                  }`}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">
+                    <span>{tr("网口 {0}", idx + 1)} · {formatMobileBand(nic) || tr("有线")}</span>
+                    {isClientPaused(nic) && (
+                      <span className="u5-badge bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]">{tr("已暂停")}</span>
+                    )}
+                  </div>
+                  <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{nic.mac}</div>
+                </div>
+              </div>
+            </td>
+            <td className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)]">
+              {nic.ip}
+              {nic.fixedIp && <div className="text-[var(--u5-ink-3)]">{tr("固定 IP")}</div>}
+            </td>
+            <td className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+              <div>{resolveClientUplink(nic, apNodes) || "—"}</div>
+              <div className="u5-mono text-[var(--u5-ink-3)]">
+                {nic.band === "wired"
+                  ? typeof nic.linkSpeedMbps === "number" && nic.linkSpeedMbps > 0
+                    ? nic.linkSpeedMbps >= 1000
+                      ? `${nic.linkSpeedMbps / 1000}GbE`
+                      : `${nic.linkSpeedMbps}M`
+                    : tr("有线直连")
+                  : nic.ssid || nic.band?.toUpperCase() || "—"}
+              </div>
+            </td>
+            <td className="u5-mono text-[length:var(--u5-fs-xs)]">
+              {nic.band === "wired" ? (
+                <span className="text-[var(--u5-ink-2)]">{tr("有线")}</span>
+              ) : typeof nic.signalDbm === "number" && nic.signalDbm < 0 ? (
+                <span className={wifiSignalTextClass(nic.signalDbm)}>{nic.signalDbm} dBm</span>
+              ) : (
+                <span className="text-[var(--u5-ink-3)]">-</span>
+              )}
+            </td>
+            <td className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              {nic.policy === "rule" ? tr("智能分流") : nic.policy === "direct" ? tr("本地直连") : nic.policy.toUpperCase()}
+            </td>
+            <td className="u5-mono text-[length:var(--u5-fs-xs)]">
+              {nic.online ? (
+                <div className="flex flex-col leading-[1.35]">
+                  <span className="text-[var(--rate-up)]">↑ {fmtCompactRate(nic.txMbps)}</span>
+                  <span className="text-[var(--rate-down)]">↓ {fmtCompactRate(nic.rxMbps)}</span>
+                </div>
+              ) : (
+                <span className="text-[var(--u5-ink-3)]">-</span>
+              )}
+            </td>
+            <td className="u5-mono text-right text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+              {typeof nic.totalRxGb === "number" || typeof nic.totalTxGb === "number"
+                ? fmtGb((nic.totalRxGb ?? 0) + (nic.totalTxGb ?? 0))
+                : "—"}
+            </td>
+          </tr>
+        ))}
+    </Fragment>
+  );
+}
+
 type ClientScope = "all" | "online" | "5g" | "2.4g" | "wired" | "managed";
 
 export function ClientListView({
@@ -342,6 +512,8 @@ export function ClientListView({
   const [scope, setScope] = useState<ClientScope>("all");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<"traffic" | "rate" | "name">("traffic");
+  const [groupMode, setGroupMode] = useState<"machine" | "nic">("machine");
+  const [expandedMachines, setExpandedMachines] = useState<Record<string, boolean>>({});
 
   const counts = useMemo(() => {
     const all = snap.clients.length;
@@ -388,6 +560,14 @@ export function ClientListView({
 
   const isClientPaused = (c: ClientDevice) =>
     control && c.mac ? deviceControlState(control, c.mac) === "paused" : Boolean(c.internetPaused);
+
+  const machineGroups = useMemo(() => groupClientsByMachine(filtered), [filtered]);
+  const multiNicCount = useMemo(
+    () => machineGroups.filter((g) => g.nics.length >= 2).length,
+    [machineGroups],
+  );
+  const toggleMachine = (key: string) =>
+    setExpandedMachines((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const onlineRows = filtered.filter((c) => c.online);
   const offlineRows = filtered.filter((c) => !c.online);
@@ -494,6 +674,17 @@ export function ClientListView({
           </span>
           <button
             type="button"
+            onClick={() => setGroupMode((m) => (m === "machine" ? "nic" : "machine"))}
+            className="font-medium text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
+          >
+            {groupMode === "machine"
+              ? multiNicCount > 0
+                ? tr("按机器归队 ({0} 多网口)", multiNicCount)
+                : tr("按机器归队")
+              : tr("按网口平铺")}
+          </button>
+          <button
+            type="button"
             onClick={() => setSortBy((s) => (s === "traffic" ? "rate" : s === "rate" ? "name" : "traffic"))}
             className="font-medium text-[var(--u5-blue)] hover:underline"
           >
@@ -526,16 +717,40 @@ export function ClientListView({
               </tr>
             </thead>
             <tbody>
-              {filtered.map((c) => (
-                <ClientTableRow
-                  key={c.id}
-                  client={c}
-                  apNodes={snap.apNodes}
-                  isSelected={c.id === selectedClientId}
-                  isPaused={isClientPaused(c)}
-                  onSelect={() => onSelectClient(c.id)}
-                />
-              ))}
+              {groupMode === "machine"
+                ? machineGroups.map((g) =>
+                    g.nics.length >= 2 ? (
+                      <MachineGroupRow
+                        key={g.key}
+                        group={g}
+                        apNodes={snap.apNodes}
+                        expanded={Boolean(expandedMachines[g.key])}
+                        selectedClientId={selectedClientId}
+                        isClientPaused={isClientPaused}
+                        onToggleExpand={() => toggleMachine(g.key)}
+                        onSelectClient={onSelectClient}
+                      />
+                    ) : (
+                      <ClientTableRow
+                        key={g.primary.id}
+                        client={g.primary}
+                        apNodes={snap.apNodes}
+                        isSelected={g.primary.id === selectedClientId}
+                        isPaused={isClientPaused(g.primary)}
+                        onSelect={() => onSelectClient(g.primary.id)}
+                      />
+                    ),
+                  )
+                : filtered.map((c) => (
+                    <ClientTableRow
+                      key={c.id}
+                      client={c}
+                      apNodes={snap.apNodes}
+                      isSelected={c.id === selectedClientId}
+                      isPaused={isClientPaused(c)}
+                      onSelect={() => onSelectClient(c.id)}
+                    />
+                  ))}
             </tbody>
           </table>
         </div>

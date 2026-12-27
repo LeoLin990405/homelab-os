@@ -74,6 +74,8 @@ type FleetNodeConfig struct {
 	MetricsURL   string   `json:"metricsUrl,omitempty"`
 	WebURL       string   `json:"webUrl,omitempty"`
 	MAC          string   `json:"mac,omitempty"`
+	ExtraIPs     []string `json:"extraIps,omitempty"`
+	ExtraMACs    []string `json:"extraMacs,omitempty"`
 	PowerMode    string   `json:"powerMode,omitempty"` // "always-on" (default) | "on-demand"
 	OS           string   `json:"os,omitempty"`        // "linux" | "openwrt" | "macos" | "windows"
 	SSHAlias     string   `json:"sshAlias,omitempty"`  // ~/.ssh/config alias used by Spoke native ops

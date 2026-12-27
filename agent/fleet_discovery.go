@@ -1,0 +1,353 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"homelab-agent/internal/config"
+	"homelab-agent/internal/model"
+	"homelab-agent/internal/sysx"
+)
+
+type tailscalePeerEntry struct {
+	HostName    string
+	DNSName     string
+	OS          string
+	TailscaleIP string
+	DirectIP    string
+	Relay       string
+	Online      bool
+	Self        bool
+}
+
+var tsPeersCache struct {
+	mu      sync.RWMutex
+	peers   []tailscalePeerEntry
+	fetched time.Time
+	loading bool
+}
+
+func extractAddrIP(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		return strings.TrimSpace(h)
+	}
+	return s
+}
+
+func readTailscalePeersLive() []tailscalePeerEntry {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	raw, err := sysx.Command(ctx, "tailscale", "status", "--json").Output()
+	if err != nil {
+		return nil
+	}
+	var parsed struct {
+		Self struct {
+			HostName     string   `json:"HostName"`
+			DNSName      string   `json:"DNSName"`
+			OS           string   `json:"OS"`
+			TailscaleIPs []string `json:"TailscaleIPs"`
+		} `json:"Self"`
+		Peer map[string]struct {
+			HostName     string   `json:"HostName"`
+			DNSName      string   `json:"DNSName"`
+			OS           string   `json:"OS"`
+			TailscaleIPs []string `json:"TailscaleIPs"`
+			CurAddr      string   `json:"CurAddr"`
+			Relay        string   `json:"Relay"`
+			Online       bool     `json:"Online"`
+		} `json:"Peer"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil
+	}
+	out := make([]tailscalePeerEntry, 0, len(parsed.Peer)+1)
+	if len(parsed.Self.TailscaleIPs) > 0 {
+		out = append(out, tailscalePeerEntry{
+			HostName:    strings.TrimSpace(parsed.Self.HostName),
+			DNSName:     strings.TrimSuffix(strings.TrimSpace(parsed.Self.DNSName), "."),
+			OS:          strings.TrimSpace(parsed.Self.OS),
+			TailscaleIP: strings.TrimSpace(parsed.Self.TailscaleIPs[0]),
+			Online:      true,
+			Self:        true,
+		})
+	}
+	for _, p := range parsed.Peer {
+		if len(p.TailscaleIPs) == 0 {
+			continue
+		}
+		out = append(out, tailscalePeerEntry{
+			HostName:    strings.TrimSpace(p.HostName),
+			DNSName:     strings.TrimSuffix(strings.TrimSpace(p.DNSName), "."),
+			OS:          strings.TrimSpace(p.OS),
+			TailscaleIP: strings.TrimSpace(p.TailscaleIPs[0]),
+			DirectIP:    extractAddrIP(p.CurAddr),
+			Relay:       strings.TrimSpace(p.Relay),
+			Online:      p.Online,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].HostName < out[j].HostName })
+	return out
+}
+
+func cachedTailscalePeersSnapshot() []tailscalePeerEntry {
+	tsPeersCache.mu.RLock()
+	fresh := !tsPeersCache.fetched.IsZero() && time.Since(tsPeersCache.fetched) < 30*time.Second
+	loading := tsPeersCache.loading
+	snap := append([]tailscalePeerEntry(nil), tsPeersCache.peers...)
+	tsPeersCache.mu.RUnlock()
+	if !fresh && !loading {
+		tsPeersCache.mu.Lock()
+		if !tsPeersCache.loading {
+			tsPeersCache.loading = true
+			go func() {
+				defer recoverTask("tailscale.peers")
+				peers := readTailscalePeersLive()
+				tsPeersCache.mu.Lock()
+				if peers != nil {
+					tsPeersCache.peers = peers
+				}
+				tsPeersCache.fetched = time.Now()
+				tsPeersCache.loading = false
+				tsPeersCache.mu.Unlock()
+			}()
+		}
+		tsPeersCache.mu.Unlock()
+	}
+	return snap
+}
+
+func normHostToken(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimSuffix(s, ".lan")
+	s = strings.TrimSuffix(s, ".local")
+	return s
+}
+
+func hostIPOnly(host string) string {
+	h := strings.TrimSpace(host)
+	if h == "" {
+		return ""
+	}
+	if ip, _, err := net.SplitHostPort(h); err == nil {
+		return strings.TrimSpace(ip)
+	}
+	return h
+}
+
+func peerMatchesNode(p tailscalePeerEntry, node FleetNodeTelemetry, cfg config.FleetNodeConfig, ipSet map[string]bool) bool {
+	if p.Self {
+		return false
+	}
+	if ipSet[p.TailscaleIP] || (p.DirectIP != "" && ipSet[p.DirectIP]) {
+		return true
+	}
+	id := strings.ToLower(strings.TrimSpace(node.ID))
+	alias := strings.ToLower(strings.TrimSpace(cfg.SSHAlias))
+	ph := normHostToken(p.HostName)
+	if ph == "" {
+		return false
+	}
+	if ph == id || (alias != "" && ph == alias) {
+		return true
+	}
+	return id != "" && len(id) >= 3 && (strings.HasSuffix(ph, "-"+id) || strings.HasPrefix(ph, id+"-"))
+}
+
+func clientMatchesNode(c ClientTelemetry, node FleetNodeTelemetry, ipSet, macSet map[string]bool) bool {
+	if c.IP != "" && ipSet[c.IP] {
+		return true
+	}
+	if mac := strings.ToUpper(strings.TrimSpace(c.MAC)); mac != "" && macSet[mac] {
+		return true
+	}
+	id := normHostToken(node.ID)
+	ch := normHostToken(c.Hostname)
+	ca := normHostToken(c.Alias)
+	if id != "" && len(id) >= 3 {
+		if ch == id || ca == id {
+			return true
+		}
+		if strings.Contains(ch, "-"+id) || strings.HasSuffix(ch, id) && len(ch) <= len(id)+6 {
+			return true
+		}
+	}
+	return false
+}
+
+func buildClientInterfaceLabel(c ClientTelemetry) (string, string) {
+	if c.Band == "wired" {
+		if c.LinkSpeedMbps >= 2500 {
+			return "有线 2.5GbE", "wired"
+		}
+		if c.LinkSpeedMbps >= 1000 {
+			return "有线 1GbE", "wired"
+		}
+		return "有线网口", "wired"
+	}
+	if c.Band != "" {
+		return "Wi-Fi " + strings.ToUpper(c.Band), "wifi"
+	}
+	return "Wi-Fi", "wifi"
+}
+
+func attachMachineInterfaces(
+	site *config.SiteConfig,
+	nodes []FleetNodeTelemetry,
+	clients []ClientTelemetry,
+	tsPeers []tailscalePeerEntry,
+) {
+	if len(nodes) == 0 {
+		return
+	}
+	cfgByID := make(map[string]config.FleetNodeConfig, len(nodes))
+	if site != nil {
+		for _, fn := range site.FleetNodes {
+			cfgByID[strings.ToLower(strings.TrimSpace(fn.ID))] = fn
+		}
+	}
+	oobByParent := make(map[string]FleetNodeTelemetry)
+	for _, n := range nodes {
+		low := strings.ToLower(strings.TrimSpace(n.ID))
+		if strings.HasSuffix(low, "-ilo") {
+			oobByParent[strings.TrimSuffix(low, "-ilo")] = n
+		}
+	}
+
+	for i := range nodes {
+		node := &nodes[i]
+		lowID := strings.ToLower(strings.TrimSpace(node.ID))
+		cfg := cfgByID[lowID]
+		// Sub-services with host:port share a parent machine; skip grabbing LAN NICs.
+		if strings.Contains(node.Host, ":") {
+			continue
+		}
+		ipSet := make(map[string]bool, 4)
+		macSet := make(map[string]bool, 4)
+		primaryIP := hostIPOnly(node.Host)
+		if primaryIP != "" {
+			ipSet[primaryIP] = true
+		}
+		for _, ip := range cfg.ExtraIPs {
+			if s := hostIPOnly(ip); s != "" {
+				ipSet[s] = true
+			}
+		}
+		if mac := strings.ToUpper(strings.TrimSpace(node.MAC)); mac != "" {
+			macSet[mac] = true
+		}
+		for _, mac := range cfg.ExtraMACs {
+			if m := strings.ToUpper(strings.TrimSpace(mac)); m != "" {
+				macSet[m] = true
+			}
+		}
+
+		var matchedPeer *tailscalePeerEntry
+		for pi := range tsPeers {
+			if peerMatchesNode(tsPeers[pi], *node, cfg, ipSet) {
+				matchedPeer = &tsPeers[pi]
+				if tsPeers[pi].DirectIP != "" {
+					ipSet[tsPeers[pi].DirectIP] = true
+				}
+				break
+			}
+		}
+
+		var ifaces []model.FleetInterfaceTelemetry
+		seenIP := make(map[string]bool, 4)
+		for ci := range clients {
+			c := &clients[ci]
+			if !clientMatchesNode(*c, *node, ipSet, macSet) {
+				continue
+			}
+			if c.MachineID == "" {
+				c.MachineID = node.ID
+				c.MachineName = node.Name
+			}
+			label, kind := buildClientInterfaceLabel(*c)
+			ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+				Label:     label,
+				IP:        c.IP,
+				MAC:       c.MAC,
+				Kind:      kind,
+				Band:      c.Band,
+				SpeedMbps: c.LinkSpeedMbps,
+				SignalDbm: c.SignalDbm,
+				Uplink:    c.UplinkNode,
+				Online:    c.Online,
+				Primary:   c.IP == primaryIP,
+				RxMbps:    c.RxMbps,
+				TxMbps:    c.TxMbps,
+			})
+			if c.IP != "" {
+				seenIP[c.IP] = true
+			}
+		}
+
+		if primaryIP != "" && !seenIP[primaryIP] {
+			kind := "wired"
+			ifaceLabel := "主接口"
+			if strings.HasPrefix(primaryIP, "100.") {
+				kind = "tailscale"
+				ifaceLabel = "Tailscale"
+			}
+			ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+				Label:   ifaceLabel,
+				IP:      primaryIP,
+				MAC:     strings.ToUpper(strings.TrimSpace(node.MAC)),
+				Kind:    kind,
+				Online:  node.Online,
+				Primary: true,
+			})
+			seenIP[primaryIP] = true
+		}
+		for _, extra := range cfg.ExtraIPs {
+			eip := hostIPOnly(extra)
+			if eip != "" && !seenIP[eip] {
+				ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+					Label:  "扩展网口",
+					IP:     eip,
+					Kind:   "wired",
+					Online: false,
+				})
+				seenIP[eip] = true
+			}
+		}
+		if matchedPeer != nil && matchedPeer.TailscaleIP != "" && !seenIP[matchedPeer.TailscaleIP] {
+			uplink := "direct"
+			if matchedPeer.DirectIP == "" && matchedPeer.Relay != "" {
+				uplink = "relay:" + matchedPeer.Relay
+			}
+			ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+				Label:  "Tailscale",
+				IP:     matchedPeer.TailscaleIP,
+				Kind:   "tailscale",
+				Uplink: uplink,
+				Online: matchedPeer.Online,
+			})
+			seenIP[matchedPeer.TailscaleIP] = true
+		}
+		if oob, ok := oobByParent[lowID]; ok {
+			oobIP := hostIPOnly(oob.Host)
+			if oobIP != "" && !seenIP[oobIP] {
+				ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+					Label:  "iLO 带外",
+					IP:     oobIP,
+					MAC:    oob.MAC,
+					Kind:   "oob",
+					Online: oob.Online,
+				})
+			}
+		}
+		node.Interfaces = ifaces
+	}
+}

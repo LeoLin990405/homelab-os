@@ -65,6 +65,7 @@ func (s *spokePolicyStore) updateFromHub(p model.SpokePolicy) {
 		BlockedHosts:    normalizeLowerSlice(p.BlockedHosts),
 		AllowedEgoNodes: normalizeLowerSlice(p.AllowedEgoNodes),
 		NASProfiles:     normalizeLowerSlice(p.NASProfiles),
+		SSHNASHosts:     normalizeLowerSlice(p.SSHNASHosts),
 		SweepHosts:      normalizeLowerSlice(p.SweepHosts),
 		KnowledgeHost:   strings.TrimSpace(p.KnowledgeHost),
 		ThermalDefault:  strings.ToLower(strings.TrimSpace(p.ThermalDefault)),
@@ -168,6 +169,13 @@ func (s *spokePolicyStore) hostTarget(host string) (sshTarget, osName string) {
 func (s *spokePolicyStore) nasProfiles() []string {
 	s.mu.RLock()
 	out := append([]string(nil), s.current.NASProfiles...)
+	s.mu.RUnlock()
+	return out
+}
+
+func (s *spokePolicyStore) sshNASHosts() []string {
+	s.mu.RLock()
+	out := append([]string(nil), s.current.SSHNASHosts...)
 	s.mu.RUnlock()
 	return out
 }

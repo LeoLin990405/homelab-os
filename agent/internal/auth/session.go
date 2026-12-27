@@ -92,11 +92,11 @@ func TokenRouteAllowed(method, p string, tok *TokenInfo) bool {
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
 	case method == http.MethodGet && p == "/api/v1/spokes/summary":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
-	case method == http.MethodGet && (p == "/api/v2/overview" || p == "/api/v2/machines" || p == "/api/v2/actions" || p == "/api/v2/egress/audit" || p == "/api/v2/egress/ping" || p == "/api/v2/portal/apps" || p == "/api/v2/fleet/history" || p == "/api/v2/insights/live"):
+	case method == http.MethodGet && (p == "/api/v2/overview" || p == "/api/v2/machines" || p == "/api/v2/actions" || p == "/api/v2/egress/audit" || p == "/api/v2/egress/ping" || p == "/api/v2/portal/apps" || p == "/api/v2/fleet/history" || p == "/api/v2/fleet/discovered" || p == "/api/v2/insights/live"):
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
 	case method == http.MethodPost && p == "/api/v2/actions/run":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
-	case method == http.MethodPost && p == "/api/v2/ai/triage":
+	case method == http.MethodPost && (p == "/api/v2/ai/triage" || p == "/api/v2/fleet/adopt" || p == "/api/v2/fleet/ignore"):
 		return tok.HasScope(ScopeOps)
 	case method == http.MethodGet && (p == "/api/v2/spokes/poll" || p == "/api/v2/spokes/heartbeat"):
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)

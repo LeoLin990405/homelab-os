@@ -644,6 +644,25 @@ export function mergeLiveTelemetry(
             source: typeof s.source === "string" ? s.source : undefined,
           }))
       : undefined;
+    const rawIfaces = (fn as { interfaces?: unknown[] }).interfaces;
+    const interfaces = Array.isArray(rawIfaces)
+      ? rawIfaces
+          .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+          .map((x) => ({
+            label: typeof x.label === "string" ? x.label : "",
+            ip: typeof x.ip === "string" && x.ip.trim() ? x.ip.trim() : undefined,
+            mac: typeof x.mac === "string" && x.mac.trim() ? x.mac.trim() : undefined,
+            kind: typeof x.kind === "string" ? x.kind : "wired",
+            band: typeof x.band === "string" ? x.band : undefined,
+            speedMbps: finiteNum(x.speedMbps),
+            signalDbm: finiteNum(x.signalDbm),
+            uplink: typeof x.uplink === "string" && x.uplink.trim() ? x.uplink.trim() : undefined,
+            online: x.online === true,
+            primary: x.primary === true ? true : undefined,
+            rxMbps: finiteNum(x.rxMbps),
+            txMbps: finiteNum(x.txMbps),
+          }))
+      : undefined;
     nextFleetNodesRaw.push({
       id: fn.id.trim(),
       name: typeof fn.name === "string" && fn.name.trim() ? fn.name.trim() : fn.id.trim(),
@@ -652,6 +671,7 @@ export function mergeLiveTelemetry(
       tags: tags && tags.length > 0 ? tags : undefined,
       host: typeof fn.host === "string" ? fn.host.trim() : "",
       mac: typeof fn.mac === "string" && fn.mac.trim() ? fn.mac.trim() : undefined,
+      interfaces: interfaces && interfaces.length > 0 ? interfaces : undefined,
       powerMode: typeof fn.powerMode === "string" && fn.powerMode.trim() ? fn.powerMode.trim().toLowerCase() : undefined,
       crossdeskId: typeof fn.crossdeskId === "string" && fn.crossdeskId.trim() ? fn.crossdeskId.trim() : undefined,
       provider: typeof fn.provider === "string" && fn.provider.trim() ? fn.provider.trim() : undefined,

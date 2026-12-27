@@ -296,6 +296,8 @@ export function normalizeClients(
       alias,
       hostname: hostname || ip,
       model: model || inferred.model,
+      machineId: typeof c.machineId === "string" && c.machineId.trim() ? c.machineId.trim() : undefined,
+      machineName: typeof c.machineName === "string" && c.machineName.trim() ? c.machineName.trim() : undefined,
       mac,
       ip,
       fixedIp: Boolean(c.fixedIp),

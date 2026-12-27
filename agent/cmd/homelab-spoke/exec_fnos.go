@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -147,7 +148,7 @@ func parseFnosStorageRaw(raw map[string]any) ([]model.SpokeNASArray, []model.Spo
 }
 
 func collectSingleNAS(ctx context.Context, profile string, profiles []string, probeDefs []nasHTTPProbeDef) model.SpokeNASSnapshot {
-	snap := model.SpokeNASSnapshot{Profile: profile, Name: strings.ToUpper(profile)}
+	snap := model.SpokeNASSnapshot{Profile: profile, Name: strings.ToUpper(profile), Kind: "fnos"}
 	raw, err := runFnosJSON(ctx, profile, profiles, "+status")
 	if err != nil {
 		snap.Error = err.Error()
@@ -222,19 +223,143 @@ func collectSingleNAS(ctx context.Context, profile string, profiles []string, pr
 	return snap
 }
 
-func collectAllNAS(ctx context.Context, profiles []string, probeDefs []nasHTTPProbeDef) []model.SpokeNASSnapshot {
-	if len(profiles) == 0 || findFnosCLI() == "" {
+const sshNASProbeScript = `sh -c 'echo "HOST=$(hostname)"; echo "LOAD=$(cut -d" " -f1 /proc/loadavg 2>/dev/null)"; echo "MEM=$(awk "/MemTotal|MemAvailable/{print \$1,\$2}" /proc/meminfo 2>/dev/null | tr "\n" " ")"; echo "TEMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"; echo "===DF==="; df -P -B1 2>/dev/null | awk "NR>1 && (\$6 ~ /^\\/data/ || \$6 ~ /^\\/vol/ || \$6 ~ /^\\/srv/ || \$6 == \"/\") {print \$1,\$2,\$3,\$6}"; echo "===DISKS==="; lsblk -dn -b -o NAME,SIZE,MODEL 2>/dev/null | grep -E "^(sd|nvme|hd)"'`
+
+func collectGenericSSHNAS(ctx context.Context, hostID string) model.SpokeNASSnapshot {
+	snap := model.SpokeNASSnapshot{Profile: hostID, Name: strings.ToUpper(hostID), Kind: "ssh"}
+	if spokePolicy.isBlocked(hostID) {
+		return snap
+	}
+	target, _ := spokePolicy.hostTarget(hostID)
+	raw, err := runCmd(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, sshNASProbeScript)
+	if err != nil {
+		snap.Error = strings.TrimSpace(string(raw))
+		return snap
+	}
+	snap.Online = true
+	section := ""
+	var memTotalKB, memAvailKB float64
+	seenMount := make(map[string]bool)
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if line == "===DF===" || line == "===DISKS===" {
+			section = line
+			continue
+		}
+		switch section {
+		case "":
+			if strings.HasPrefix(line, "HOST=") {
+				if h := strings.TrimSpace(strings.TrimPrefix(line, "HOST=")); h != "" {
+					snap.Name = h
+				}
+			} else if strings.HasPrefix(line, "LOAD=") {
+				if v, e := strconv.ParseFloat(strings.TrimSpace(strings.TrimPrefix(line, "LOAD=")), 64); e == nil && v >= 0 {
+					snap.Load1 = ptrF(round2(v))
+				}
+			} else if strings.HasPrefix(line, "TEMP=") {
+				if v, e := strconv.ParseFloat(strings.TrimSpace(strings.TrimPrefix(line, "TEMP=")), 64); e == nil && v > 0 {
+					if v > 200 {
+						v = v / 1000.0
+					}
+					if v > 0 && v < 120 {
+						snap.TempC = ptrF(round1(v))
+					}
+				}
+			} else if strings.HasPrefix(line, "MEM=") {
+				fields := strings.Fields(strings.TrimPrefix(line, "MEM="))
+				for i := 0; i+1 < len(fields); i += 2 {
+					v, e := strconv.ParseFloat(fields[i+1], 64)
+					if e != nil {
+						continue
+					}
+					if strings.HasPrefix(fields[i], "MemTotal") {
+						memTotalKB = v
+					} else if strings.HasPrefix(fields[i], "MemAvailable") {
+						memAvailKB = v
+					}
+				}
+			}
+		case "===DF===":
+			fields := strings.Fields(line)
+			if len(fields) < 4 {
+				continue
+			}
+			totB, e1 := strconv.ParseFloat(fields[1], 64)
+			usedB, e2 := strconv.ParseFloat(fields[2], 64)
+			mp := fields[3]
+			if e1 != nil || e2 != nil || totB <= 0 || seenMount[mp] {
+				continue
+			}
+			seenMount[mp] = true
+			totGB := round1(totB / (1024 * 1024 * 1024))
+			usedGB := round1(usedB / (1024 * 1024 * 1024))
+			if mp == "/" && totGB < 32 {
+				continue // skip tiny rootfs when data pools exist
+			}
+			pct := round1(usedB * 100.0 / totB)
+			snap.Arrays = append(snap.Arrays, model.SpokeNASArray{
+				Name:       mp,
+				Mountpoint: mp,
+				UsedGB:     usedGB,
+				TotalGB:    totGB,
+				UsedPct:    pct,
+			})
+		case "===DISKS===":
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
+				continue
+			}
+			szB, err := strconv.ParseFloat(fields[1], 64)
+			if err != nil || szB <= 0 {
+				continue
+			}
+			modelName := strings.ReplaceAll(strings.Join(fields[2:], " "), "_", " ")
+			snap.Disks = append(snap.Disks, model.SpokeNASDisk{
+				Name:   fields[0],
+				Model:  strings.TrimSpace(modelName),
+				SizeGB: ptrF(round1(szB / (1024 * 1024 * 1024))),
+			})
+		}
+	}
+	if memTotalKB > 0 {
+		tot := round1(memTotalKB / (1024 * 1024))
+		snap.MemTotalGB = ptrF(tot)
+		if memAvailKB > 0 && memAvailKB <= memTotalKB {
+			snap.MemUsedGB = ptrF(round1((memTotalKB - memAvailKB) / (1024 * 1024)))
+		}
+	}
+	return snap
+}
+
+func collectAllNAS(ctx context.Context, profiles []string, sshHosts []string, probeDefs []nasHTTPProbeDef) []model.SpokeNASSnapshot {
+	var fnosProfs []string
+	if findFnosCLI() != "" {
+		fnosProfs = profiles
+	}
+	total := len(fnosProfs) + len(sshHosts)
+	if total == 0 {
 		return nil
 	}
-	out := make([]model.SpokeNASSnapshot, len(profiles))
+	out := make([]model.SpokeNASSnapshot, total)
 	var wg sync.WaitGroup
-	for i, p := range profiles {
+	for i, p := range fnosProfs {
 		wg.Add(1)
 		go func(idx int, prof string) {
 			defer recoverTask("nas." + prof)
 			defer wg.Done()
 			out[idx] = collectSingleNAS(ctx, prof, profiles, probeDefs)
 		}(i, p)
+	}
+	for i, h := range sshHosts {
+		wg.Add(1)
+		go func(idx int, hostID string) {
+			defer recoverTask("nas.ssh." + hostID)
+			defer wg.Done()
+			out[idx] = collectGenericSSHNAS(ctx, hostID)
+		}(len(fnosProfs)+i, h)
 	}
 	wg.Wait()
 	return out
