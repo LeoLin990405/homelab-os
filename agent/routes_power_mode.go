@@ -256,6 +256,13 @@ func buildPowerModePayload(ctx context.Context, a *Agent, refresh bool) PowerMod
 		}
 	}
 
+	cfgByID := make(map[string]config.FleetNodeConfig)
+	if site != nil {
+		for _, cfg := range site.FleetNodes {
+			cfgByID[strings.ToLower(strings.TrimSpace(cfg.ID))] = cfg
+		}
+	}
+
 	var nasStorage []PowerModeNASSummary
 	hddActive, hddStandby, hddTotal := 0, 0, 0
 	if spoke != nil {
@@ -263,10 +270,11 @@ func buildPowerModePayload(ctx context.Context, a *Agent, refresh bool) PowerMod
 			pid := strings.ToLower(strings.TrimSpace(nas.Profile))
 			sc, hasSpindown := spindownByHost[pid]
 			live := fleetByID[pid]
-			isAllFlash := !hasSpindown && slices.Contains(live.Tags, "all-flash")
+			cfg := cfgByID[pid]
+			isAllFlash := !hasSpindown && (slices.Contains(cfg.Tags, "all-flash") || slices.Contains(live.Tags, "all-flash"))
 			sum := PowerModeNASSummary{
 				Host:            nas.Profile,
-				Name:            firstNonEmptyStr(live.Name, nas.Name, strings.ToUpper(nas.Profile)),
+				Name:            firstNonEmptyStr(cfg.Name, live.Name, nas.Name, strings.ToUpper(nas.Profile)),
 				Online:          nas.Online || live.Online,
 				AllFlash:        isAllFlash,
 				LowPowerDockers: sc.LowPowerStopDockers,
@@ -277,11 +285,19 @@ func buildPowerModePayload(ctx context.Context, a *Agent, refresh bool) PowerMod
 					continue
 				}
 				ps := strings.ToLower(strings.TrimSpace(d.PowerState))
-				if strings.HasPrefix(low, "nvme") || isAllFlash {
-					if ps == "" {
-						ps = "nvme"
+				if isAllFlash {
+					if strings.HasPrefix(low, "nvme") {
+						sum.Disks = append(sum.Disks, PowerModeNASDisk{Name: d.Name, Model: d.Model, PowerState: "nvme"})
 					}
-					sum.Disks = append(sum.Disks, PowerModeNASDisk{Name: d.Name, Model: d.Model, PowerState: ps})
+					continue
+				}
+				if strings.HasPrefix(low, "nvme") {
+					sum.Disks = append(sum.Disks, PowerModeNASDisk{Name: d.Name, Model: d.Model, PowerState: "nvme"})
+					continue
+				}
+				// Skip non-rotational SSDs / USB boot sticks when Spoke has zero-wake spindown telemetry
+				// (fleet-hdd-spindown reports only ROTA=1 SATA/SAS disks).
+				if hasSpindown && ps == "" {
 					continue
 				}
 				if ps == "" {

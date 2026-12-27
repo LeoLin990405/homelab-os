@@ -72,6 +72,19 @@ func TestPowerModeStatusAndAlertSuppression(t *testing.T) {
 		t.Fatalf("expected macos-lowpower m4a to remain always-on, got %q", effLow[4].PowerMode)
 	}
 
+	// Verify token RBAC allowlist for /api/v2/power-mode endpoints.
+	readTok := &auth.TokenInfo{ID: "r1", Scopes: []string{auth.ScopeRead}}
+	opsTok := &auth.TokenInfo{ID: "o1", Scopes: []string{auth.ScopeOps}}
+	if !auth.TokenRouteAllowed(http.MethodGet, "/api/v2/power-mode", readTok) {
+		t.Fatal("GET /api/v2/power-mode must allow ScopeRead")
+	}
+	if auth.TokenRouteAllowed(http.MethodPost, "/api/v2/power-mode/apply", readTok) {
+		t.Fatal("POST /api/v2/power-mode/apply must deny ScopeRead")
+	}
+	if !auth.TokenRouteAllowed(http.MethodPost, "/api/v2/power-mode/apply", opsTok) {
+		t.Fatal("POST /api/v2/power-mode/apply must allow ScopeOps")
+	}
+
 	// Verify GET /api/v2/power-mode summarizes HDD standby and All-Flash NAS accurately.
 	h := servicesRoutes{a: a}
 	rec := httptest.NewRecorder()
