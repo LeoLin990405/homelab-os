@@ -580,7 +580,7 @@ echo "suspend-scheduled"
 }
 
 func (c spokeConfig) execWindowsSleep(ctx context.Context, target nativeHostTarget) (any, error) {
-	ps := `Start-Process -WindowStyle Hidden powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 2; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false)'
+	ps := `Start-Process -WindowStyle Hidden cmd.exe -ArgumentList '/c','timeout /t 2 /nobreak >nul && rundll32.exe powrprof.dll,SetSuspendState 0,1,0'
 Write-Output 'win-s3-scheduled'
 `
 	if _, err := runWindowsPS(ctx, target.SSHTarget, ps); err != nil {
@@ -653,11 +653,11 @@ func (c spokeConfig) execNASSpindown(ctx context.Context, args map[string]any) (
 		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown status\n")
 	case "low-power":
 		if len(validContainers) > 0 {
-			b.WriteString("for c in")
+			b.WriteString("$SUDO docker stop -t 8")
 			for _, cname := range validContainers {
 				b.WriteString(" '" + cname + "'")
 			}
-			b.WriteString("; do $SUDO docker stop -t 10 \"$c\" >/dev/null 2>&1 || true; done\n")
+			b.WriteString(" >/dev/null 2>&1 || true\n")
 		}
 		b.WriteString(fmt.Sprintf("$SUDO /usr/local/sbin/fleet-hdd-spindown apply --minutes %d >/dev/null\n", idleMin))
 		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown standby >/dev/null\n")
@@ -666,11 +666,11 @@ func (c spokeConfig) execNASSpindown(ctx context.Context, args map[string]any) (
 	case "full":
 		b.WriteString(fmt.Sprintf("$SUDO /usr/local/sbin/fleet-hdd-spindown apply --minutes %d >/dev/null\n", idleMin))
 		if len(validContainers) > 0 {
-			b.WriteString("for c in")
+			b.WriteString("$SUDO docker start")
 			for _, cname := range validContainers {
 				b.WriteString(" '" + cname + "'")
 			}
-			b.WriteString("; do $SUDO docker start \"$c\" >/dev/null 2>&1 || true; done\n")
+			b.WriteString(" >/dev/null 2>&1 || true\n")
 		}
 		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown status\n")
 	default:
