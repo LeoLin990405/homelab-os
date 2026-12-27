@@ -399,6 +399,8 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 		return c.execDesktopScreenshot(ctx, args)
 	case action == "knowledge.status":
 		return c.collectKnowledge(ctx), nil
+	case action == "knowledge.vector_run":
+		return c.execKnowledgeVectorRun(ctx, args)
 	default:
 		return nil, fmt.Errorf("unsupported action: %s", action)
 	}

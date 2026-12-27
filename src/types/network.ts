@@ -736,12 +736,62 @@ export interface SpokeLanceDBStatus {
   error?: string;
 }
 
+export interface SpokeVectorEmbedderStatus {
+  id?: string;
+  label?: string;
+  model?: string;
+  online: boolean;
+  latencyMs?: number;
+  tunnelUnit?: string;
+  tunnelActive?: boolean;
+  error?: string;
+}
+
+export interface SpokeVectorSourceProgress {
+  id: string;
+  domain?: string;
+  total: number;
+  indexed: number;
+  pending: number;
+  upsertedLastRun?: number;
+  chunksLastRun?: number;
+  error?: string;
+}
+
+export interface SpokeMemfwAdapterStatus {
+  ok: boolean;
+  admitted: number;
+  synced: number;
+  finishedAt?: string;
+  durationMs?: number;
+  timerActive: boolean;
+}
+
+export interface SpokeVectorWorkflowStatus {
+  nodeId?: string;
+  status?: string;
+  ok: boolean;
+  running: boolean;
+  trigger?: string;
+  scope?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  timerActive: boolean;
+  nextRun?: string;
+  embedder?: SpokeVectorEmbedderStatus;
+  sources?: SpokeVectorSourceProgress[];
+  memfwAdapter?: SpokeMemfwAdapterStatus;
+  errors?: string[];
+}
+
 export interface SpokeKnowledgeSnapshot {
   updatedAt?: number;
   memfw?: SpokeMemfwStatus;
   qmd?: SpokeQMDStatus;
   qdrant?: SpokeQdrantStatus;
   lancedb?: SpokeLanceDBStatus;
+  vectorWorkflow?: SpokeVectorWorkflowStatus;
 }
 
 export interface SpokeHostService {

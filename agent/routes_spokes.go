@@ -315,6 +315,9 @@ func mergeKnowledgeSnapshot(prev, cur *model.SpokeKnowledgeSnapshot) *model.Spok
 	if merged.LanceDB == nil {
 		merged.LanceDB = prev.LanceDB
 	}
+	if merged.VectorWorkflow == nil {
+		merged.VectorWorkflow = prev.VectorWorkflow
+	}
 	if prev.Memfw != nil && prev.Memfw.Memories > 0 {
 		if merged.Memfw == nil || merged.Memfw.Memories == 0 {
 			cp := *prev.Memfw

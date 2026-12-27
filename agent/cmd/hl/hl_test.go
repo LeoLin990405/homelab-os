@@ -1147,3 +1147,64 @@ func TestEnergyCommand(t *testing.T) {
 		t.Fatalf("unexpected unconfigured output: %s", buf.String())
 	}
 }
+
+func TestVectorWorkflowCLI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v2/actions/run" {
+			http.NotFound(w, r)
+			return
+		}
+		var req struct {
+			Action string         `json:"action"`
+			Args   map[string]any `json:"args"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		snap := map[string]any{
+			"lancedb": map[string]any{"online": true, "version": "0.42.1", "embedModel": "bge-m3", "ollamaOk": true, "diskMb": 12.4, "sources": 600, "chunks": 2100, "links": 0},
+			"qdrant":  map[string]any{"online": true, "collection": "fleet-memfw-view", "points": 1862},
+			"qmd":     map[string]any{"available": true, "activeDocs": 42410, "vectorDocs": 41437, "coveragePct": 98.4},
+			"vectorWorkflow": map[string]any{
+				"nodeId":      "ha500",
+				"status":      "ok",
+				"ok":          true,
+				"running":     false,
+				"timerActive": true,
+				"finishedAt":  "2026-12-27T16:30:00+00:00",
+				"durationMs":  42100,
+				"embedder":    map[string]any{"id": "m4a-metal-bge-m3", "label": "M4a Metal (bge-m3 via SSH tunnel)", "model": "bge-m3", "online": true, "latencyMs": 14.2, "tunnelActive": true},
+				"sources": []map[string]any{
+					{"id": "memfw-memory", "domain": "memory", "total": 1862, "indexed": 600, "pending": 1262, "upsertedLastRun": 600, "chunksLastRun": 2100},
+				},
+			},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if req.Action == "knowledge.status" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "act_1", "action": req.Action, "status": "ok", "result": snap})
+			return
+		}
+		if req.Action == "knowledge.vector_run" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "act_2", "action": req.Action, "status": "ok",
+				"result": map[string]any{"ok": true, "host": "ha500", "pipeline": req.Args["pipeline"], "output": "started:lancedb:memory", "knowledge": snap},
+			})
+			return
+		}
+		http.Error(w, "unexpected action", http.StatusBadRequest)
+	}))
+	defer srv.Close()
+
+	code, out, errOut := runWithMock(t, srv.URL, "vector", "status")
+	if code != 0 {
+		t.Fatalf("hl vector status failed: code=%d err=%s", code, errOut)
+	}
+	for _, want := range []string{"Vector Workflow (ha500)", "M4a Metal", "14.2ms", "memfw-memory", "LanceDB: online=true", "sources=600"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("hl vector status missing %q in:\n%s", want, out)
+		}
+	}
+
+	code, out, errOut = runWithMock(t, srv.URL, "vector", "run", "lancedb", "--scope", "memory")
+	if code != 0 || !strings.Contains(out, "Triggered vector workflow: pipeline=lancedb scope=memory") {
+		t.Fatalf("hl vector run failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+}

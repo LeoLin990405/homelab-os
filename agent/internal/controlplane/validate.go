@@ -561,7 +561,21 @@ func thermalOpsSpecs() []ActionSpec {
 		},
 		{
 			Name: "knowledge.status", Tier: "L0", Scope: auth.ScopeRead, Capability: "knowledge",
-			Description: "Inspect read-only Knowledge Base (QMD/LanceDB) and memfw memory/conversation/Qdrant counts", TimeoutSec: 20,
+			Description: "Inspect read-only Knowledge Base (QMD/LanceDB), memfw memory/conversation/Qdrant counts, and Vectorization Workflow status", TimeoutSec: 20,
+		},
+		{
+			Name: "knowledge.vector_run", Tier: "L1", Scope: auth.ScopeOps, Capability: "knowledge",
+			Description: "Trigger incremental vectorization workflow (lancedb, memfw, or tunnel_reconnect) on the registered knowledge host", TimeoutSec: 30,
+			validate: func(args map[string]any) error {
+				p := strings.ToLower(strArg(args, "pipeline"))
+				if p != "lancedb" && p != "memfw" && p != "tunnel_reconnect" {
+					return errors.New("pipeline must be one of lancedb, memfw, tunnel_reconnect")
+				}
+				if s := strings.ToLower(strArg(args, "scope")); s != "" && s != "all" && s != "memory" && s != "knowledge" {
+					return errors.New("scope must be one of all, memory, knowledge")
+				}
+				return nil
+			},
 		},
 		{
 			Name: "machine.services", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",

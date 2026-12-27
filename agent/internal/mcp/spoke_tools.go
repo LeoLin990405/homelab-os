@@ -219,9 +219,26 @@ var spokeTools = []spokeToolEntry{
 		scope: auth.ScopeRead, action: "knowledge.status", tier: "L0",
 		def: toolDef{
 			Name:        "knowledge_stack_status",
-			Description: "Read-only operational counts for QMD knowledge base (docs/vectors/coverage), memfw memory vault (memories/candidates/sessions/turns), Qdrant points, and LanceDB health (no private content).",
+			Description: "Read-only operational counts for QMD knowledge base (docs/vectors/coverage), memfw memory vault (memories/candidates/sessions/turns), Qdrant points, LanceDB health, and Vectorization Workflow progress (no private content).",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "knowledge.vector_run", tier: "L1",
+		def: toolDef{
+			Name:        "knowledge_vector_run",
+			Description: "Trigger incremental vectorization workflow on the registered knowledge host (pipeline: lancedb | memfw | tunnel_reconnect; optional scope for lancedb: all | memory | knowledge).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"pipeline": map[string]any{"type": "string", "enum": []string{"lancedb", "memfw", "tunnel_reconnect"}},
+					"scope":    map[string]any{"type": "string", "enum": []string{"all", "memory", "knowledge"}},
+				},
+				"required":             []string{"pipeline"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
 	{

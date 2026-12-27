@@ -250,12 +250,62 @@ type SpokeLanceDBStatus struct {
 	Error      string  `json:"error,omitempty"`
 }
 
+type SpokeVectorEmbedderStatus struct {
+	ID           string   `json:"id,omitempty"`
+	Label        string   `json:"label,omitempty"`
+	Model        string   `json:"model,omitempty"`
+	Online       bool     `json:"online"`
+	LatencyMs    *float64 `json:"latencyMs,omitempty"`
+	TunnelUnit   string   `json:"tunnelUnit,omitempty"`
+	TunnelActive *bool    `json:"tunnelActive,omitempty"`
+	Error        string   `json:"error,omitempty"`
+}
+
+type SpokeVectorSourceProgress struct {
+	ID              string `json:"id"`
+	Domain          string `json:"domain,omitempty"`
+	Total           int    `json:"total"`
+	Indexed         int    `json:"indexed"`
+	Pending         int    `json:"pending"`
+	UpsertedLastRun int    `json:"upsertedLastRun,omitempty"`
+	ChunksLastRun   int    `json:"chunksLastRun,omitempty"`
+	Error           string `json:"error,omitempty"`
+}
+
+type SpokeMemfwAdapterStatus struct {
+	OK          bool   `json:"ok"`
+	Admitted    int    `json:"admitted"`
+	Synced      int    `json:"synced"`
+	FinishedAt  string `json:"finishedAt,omitempty"`
+	DurationMs  int64  `json:"durationMs,omitempty"`
+	TimerActive bool   `json:"timerActive"`
+}
+
+type SpokeVectorWorkflowStatus struct {
+	NodeID       string                      `json:"nodeId,omitempty"`
+	Status       string                      `json:"status,omitempty"` // ok | running | failed | idle
+	OK           bool                        `json:"ok"`
+	Running      bool                        `json:"running"`
+	Trigger      string                      `json:"trigger,omitempty"`
+	Scope        string                      `json:"scope,omitempty"`
+	StartedAt    string                      `json:"startedAt,omitempty"`
+	FinishedAt   string                      `json:"finishedAt,omitempty"`
+	DurationMs   int64                       `json:"durationMs,omitempty"`
+	TimerActive  bool                        `json:"timerActive"`
+	NextRun      string                      `json:"nextRun,omitempty"`
+	Embedder     *SpokeVectorEmbedderStatus  `json:"embedder,omitempty"`
+	Sources      []SpokeVectorSourceProgress `json:"sources,omitempty"`
+	MemfwAdapter *SpokeMemfwAdapterStatus    `json:"memfwAdapter,omitempty"`
+	Errors       []string                    `json:"errors,omitempty"`
+}
+
 type SpokeKnowledgeSnapshot struct {
-	UpdatedAt int64               `json:"updatedAt,omitempty"`
-	Memfw     *SpokeMemfwStatus   `json:"memfw,omitempty"`
-	QMD       *SpokeQMDStatus     `json:"qmd,omitempty"`
-	Qdrant    *SpokeQdrantStatus  `json:"qdrant,omitempty"`
-	LanceDB   *SpokeLanceDBStatus `json:"lancedb,omitempty"`
+	UpdatedAt      int64                      `json:"updatedAt,omitempty"`
+	Memfw          *SpokeMemfwStatus          `json:"memfw,omitempty"`
+	QMD            *SpokeQMDStatus            `json:"qmd,omitempty"`
+	Qdrant         *SpokeQdrantStatus         `json:"qdrant,omitempty"`
+	LanceDB        *SpokeLanceDBStatus        `json:"lancedb,omitempty"`
+	VectorWorkflow *SpokeVectorWorkflowStatus `json:"vectorWorkflow,omitempty"`
 }
 
 type SpokeHostService struct {

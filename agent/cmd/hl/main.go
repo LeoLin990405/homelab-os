@@ -96,6 +96,8 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 		return app.cmdPower(ctx, args)
 	case "energy":
 		return app.cmdEnergy(ctx, args)
+	case "vector":
+		return app.cmdVector(ctx, args)
 	case "egress":
 		return app.cmdEgress(ctx, args)
 	case "k3s":
@@ -353,6 +355,8 @@ Commands:
   updates [--refresh]                              Fleet package update inventory across all OS families
   upgrade <host|--all-ready> [--confirm]           Trigger safe package upgrade jobs via Hub update center
   energy [--refresh]                               Real-time rack power, energy cost, and smart plugs (alias: power)
+  vector <status|run> [lancedb|memfw|tunnel_reconnect] [--scope all|memory|knowledge]
+                                                   Knowledge/memory vectorization workflow status and manual trigger
 
 Config:
   Reads HOMELAB_HUB_URL (or HOMELAB_MCP_URL) and HOMELAB_API_TOKEN from

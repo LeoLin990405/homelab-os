@@ -123,15 +123,15 @@ func enrichConversationCounts(ctx context.Context, home string, out *model.Spoke
 	}
 }
 
-func collectRemoteKnowledgeNAS(ctx context.Context, sshHost string) (*model.SpokeQMDStatus, *model.SpokeQdrantStatus, *model.SpokeLanceDBStatus, int) {
+func collectRemoteKnowledgeNAS(ctx context.Context, sshHost string) (*model.SpokeQMDStatus, *model.SpokeQdrantStatus, *model.SpokeLanceDBStatus, *model.SpokeVectorWorkflowStatus, int) {
 	sshHost = strings.TrimSpace(sshHost)
 	if sshHost == "" {
-		return nil, nil, nil, 0
+		return nil, nil, nil, nil, 0
 	}
-	rCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	rCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	pyScript := `import json,os,sqlite3,urllib.request
-out={"qmd":None,"qdrant":None,"lancedb":None,"auth_rows":0}
+	pyScript := `import json,os,sqlite3,subprocess,time,urllib.request
+out={"qmd":None,"qdrant":None,"lancedb":None,"vector_workflow":None,"auth_rows":0}
 cur="/vol1/fleet-memory/qmd-m4/CURRENT"
 if os.path.exists(cur):
  gen=open(cur).read().strip()
@@ -168,6 +168,58 @@ try:
   out["lancedb"]={"online":ld.get("status")=="ok","version":ld.get("lancedb_version",""),"embedModel":ld.get("embed_model",""),"ollamaOk":bool(ld.get("ollama_ok")),"diskMb":round(float(ld.get("disk_mb") or 0),2),"sources":int(tb.get("sources") or 0),"chunks":int(tb.get("chunks") or 0),"links":int(tb.get("links") or 0)}
 except Exception as e:
  out["lancedb"]={"online":False,"error":str(e)[:120]}
+def is_active(unit):
+ try:
+  r=subprocess.run(["systemctl","is-active",unit],capture_output=True,text=True,timeout=2)
+  return r.stdout.strip()=="active"
+ except Exception:
+  return False
+cfg_path="/etc/fleet-lancedb-ingest.json"
+if os.path.exists(cfg_path):
+ try:
+  cfg=json.load(open(cfg_path))
+  st_path=os.path.join(cfg.get("state_dir","/opt/lancedb-data/.ingest-state"),"status.json")
+  st=json.load(open(st_path)) if os.path.exists(st_path) else {}
+  ecfg=cfg.get("embedder") or {}
+  emb={"id":ecfg.get("id",""),"label":ecfg.get("label",""),"model":ecfg.get("model",""),"online":False,"tunnelUnit":ecfg.get("tunnel_unit","")}
+  if emb["tunnelUnit"]:
+   emb["tunnelActive"]=is_active(emb["tunnelUnit"])
+  turl=ecfg.get("tags_url","")
+  if turl:
+   t0=time.monotonic()
+   try:
+    with urllib.request.urlopen(turl,timeout=2) as er:
+     ed=json.loads(er.read().decode())
+     ms=[m.get("name","") for m in (ed.get("models") or [])]
+     emb["latencyMs"]=round((time.monotonic()-t0)*1000.0,1)
+     emb["online"]=any(emb["model"] in m for m in ms)
+     if not emb["online"]:
+      emb["error"]=f"model {emb['model']} missing"
+   except Exception as ee:
+    emb["error"]=str(ee)[:120]
+  srcs=[]
+  st_srcs=st.get("sources") or {}
+  for sc in (cfg.get("sources") or []):
+   sid=sc.get("id","")
+   s=st_srcs.get(sid) or {}
+   srcs.append({"id":sid,"domain":sc.get("domain",""),"total":int(s.get("total") or 0),"indexed":int(s.get("indexed") or 0),"pending":int(s.get("pending") or 0),"upsertedLastRun":int(s.get("upserted_last_run") or 0),"chunksLastRun":int(s.get("chunks_last_run") or 0),"error":str(s.get("error") or "")[:160]})
+  running=bool(st.get("running")) or is_active("fleet-lancedb-ingest.service")
+  wf={"nodeId":cfg.get("node_id",""),"status":"running" if running else (st.get("status") or "idle"),"ok":bool(st.get("ok")) if st else False,"running":running,"trigger":st.get("trigger",""),"scope":st.get("scope",""),"startedAt":st.get("started_at",""),"finishedAt":st.get("finished_at",""),"durationMs":int(st.get("duration_ms") or 0),"timerActive":is_active("fleet-lancedb-ingest.timer"),"embedder":emb,"sources":srcs,"errors":[str(x)[:160] for x in (st.get("errors") or [])[:5]]}
+  try:
+   nr=subprocess.run(["systemctl","show","fleet-lancedb-ingest.timer","-p","NextElapseUSecRealtime","--value"],capture_output=True,text=True,timeout=2)
+   wf["nextRun"]=nr.stdout.strip()
+  except Exception:
+   pass
+  ma_path="/vol1/derived/memfw-adapters/status.json"
+  if os.path.exists(ma_path):
+   try:
+    ma=json.load(open(ma_path))
+    wf["memfwAdapter"]={"ok":bool(ma.get("ok")),"admitted":int(ma.get("admitted") or 0),"synced":int(ma.get("synced") or 0),"finishedAt":ma.get("finished_at",""),"durationMs":int(ma.get("duration_ms") or 0),"timerActive":is_active("fleet-memfw-adapter-view.timer")}
+   except Exception:
+    wf["memfwAdapter"]={"ok":True,"timerActive":is_active("fleet-memfw-adapter-view.timer")}
+  out["vector_workflow"]=wf
+ except Exception as e:
+  out["vector_workflow"]={"status":"failed","ok":False,"errors":[str(e)[:160]]}
 mv="/vol1/fleet-memory/memfw-vault/index.sqlite3"
 if os.path.exists(mv):
  try:
@@ -187,18 +239,19 @@ print(json.dumps(out))`
 		if msg == "" {
 			msg = err.Error()
 		}
-		return &model.SpokeQMDStatus{Available: false, Error: msg}, nil, nil, 0
+		return &model.SpokeQMDStatus{Available: false, Error: msg}, nil, nil, nil, 0
 	}
 	var doc struct {
-		QMD      *model.SpokeQMDStatus     `json:"qmd"`
-		Qdrant   *model.SpokeQdrantStatus  `json:"qdrant"`
-		LanceDB  *model.SpokeLanceDBStatus `json:"lancedb"`
-		AuthRows int                       `json:"auth_rows"`
+		QMD            *model.SpokeQMDStatus            `json:"qmd"`
+		Qdrant         *model.SpokeQdrantStatus         `json:"qdrant"`
+		LanceDB        *model.SpokeLanceDBStatus        `json:"lancedb"`
+		VectorWorkflow *model.SpokeVectorWorkflowStatus `json:"vector_workflow"`
+		AuthRows       int                              `json:"auth_rows"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return &model.SpokeQMDStatus{Available: false, Error: "invalid remote knowledge JSON"}, nil, nil, 0
+		return &model.SpokeQMDStatus{Available: false, Error: "invalid remote knowledge JSON"}, nil, nil, nil, 0
 	}
-	return doc.QMD, doc.Qdrant, doc.LanceDB, doc.AuthRows
+	return doc.QMD, doc.Qdrant, doc.LanceDB, doc.VectorWorkflow, doc.AuthRows
 }
 
 func collectLanceDBHealth(ctx context.Context, probeDefs []nasHTTPProbeDef) *model.SpokeLanceDBStatus {
@@ -258,6 +311,7 @@ func (c spokeConfig) collectKnowledge(ctx context.Context) *model.SpokeKnowledge
 	var qmd *model.SpokeQMDStatus
 	var qdrant *model.SpokeQdrantStatus
 	var remoteLance, httpLance *model.SpokeLanceDBStatus
+	var vectorWf *model.SpokeVectorWorkflowStatus
 	var authRows int
 
 	wg.Add(3)
@@ -269,7 +323,7 @@ func (c spokeConfig) collectKnowledge(ctx context.Context) *model.SpokeKnowledge
 	go func() {
 		defer recoverTask("knowledge.nas")
 		defer wg.Done()
-		qmd, qdrant, remoteLance, authRows = collectRemoteKnowledgeNAS(ctx, spokePolicy.knowledgeHost())
+		qmd, qdrant, remoteLance, vectorWf, authRows = collectRemoteKnowledgeNAS(ctx, spokePolicy.knowledgeHost())
 	}()
 	go func() {
 		defer recoverTask("knowledge.lancedb")
@@ -290,14 +344,72 @@ func (c spokeConfig) collectKnowledge(ctx context.Context) *model.SpokeKnowledge
 			memfw.AuthoritativeRows = authRows
 		}
 	}
-	if memfw == nil && qmd == nil && qdrant == nil && lancedb == nil {
+	if memfw == nil && qmd == nil && qdrant == nil && lancedb == nil && vectorWf == nil {
 		return nil
 	}
 	return &model.SpokeKnowledgeSnapshot{
-		UpdatedAt: time.Now().UnixMilli(),
-		Memfw:     memfw,
-		QMD:       qmd,
-		Qdrant:    qdrant,
-		LanceDB:   lancedb,
+		UpdatedAt:      time.Now().UnixMilli(),
+		Memfw:          memfw,
+		QMD:            qmd,
+		Qdrant:         qdrant,
+		LanceDB:        lancedb,
+		VectorWorkflow: vectorWf,
 	}
 }
+
+func (c spokeConfig) execKnowledgeVectorRun(ctx context.Context, args map[string]any) (any, error) {
+	sshHost := strings.TrimSpace(spokePolicy.knowledgeHost())
+	if sshHost == "" {
+		return nil, os.ErrInvalid
+	}
+	pipeline := strings.ToLower(strField(args, "pipeline"))
+	scope := strings.ToLower(strField(args, "scope"))
+	if scope == "" {
+		scope = "all"
+	}
+
+	var remoteCmd string
+	switch pipeline {
+	case "lancedb":
+		if scope == "all" {
+			remoteCmd = "sudo -n systemctl start --no-block fleet-lancedb-ingest.service && echo started:lancedb:all"
+		} else {
+			unit := "fleet-lancedb-ingest-" + scope
+			remoteCmd = "sudo -n systemd-run --no-block --collect --unit=" + unit +
+				" -p User=root -p ReadWritePaths=/opt/lancedb-data" +
+				" /opt/lancedb-venv/bin/python /opt/lancedb-service/ingest_worker.py --scope " + scope + " --trigger manual" +
+				" && echo started:lancedb:" + scope
+		}
+	case "memfw":
+		remoteCmd = "sudo -n systemctl start --no-block fleet-memfw-adapter-view.service && echo started:memfw"
+	case "tunnel_reconnect":
+		remoteCmd = "sudo -n systemctl restart fleet-memfw-embed-tunnel.service && sleep 2 && sudo -n systemctl is-active fleet-memfw-embed-tunnel.service"
+	default:
+		return nil, os.ErrInvalid
+	}
+
+	rCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(rCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", sshHost, remoteCmd)
+	raw, err := cmd.CombinedOutput()
+	outStr := strings.TrimSpace(string(raw))
+	if err != nil {
+		if outStr == "" {
+			outStr = err.Error()
+		}
+		return nil, &os.PathError{Op: "knowledge.vector_run", Path: sshHost, Err: &vectorRunErr{msg: outStr}}
+	}
+	snap := c.collectKnowledge(ctx)
+	return map[string]any{
+		"ok":        true,
+		"host":      sshHost,
+		"pipeline":  pipeline,
+		"scope":     scope,
+		"output":    outStr,
+		"knowledge": snap,
+	}, nil
+}
+
+type vectorRunErr struct{ msg string }
+
+func (e *vectorRunErr) Error() string { return e.msg }
