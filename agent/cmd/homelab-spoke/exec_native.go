@@ -580,7 +580,7 @@ echo "suspend-scheduled"
 }
 
 func (c spokeConfig) execWindowsSleep(ctx context.Context, target nativeHostTarget) (any, error) {
-	ps := `Start-Process -WindowStyle Hidden cmd.exe -ArgumentList '/c','timeout /t 2 /nobreak >nul && rundll32.exe powrprof.dll,SetSuspendState 0,1,0'
+	ps := `Start-Process -WindowStyle Hidden cmd.exe -ArgumentList '/c','ping -n 3 127.0.0.1 >nul && rundll32.exe powrprof.dll,SetSuspendState 0,1,0'
 Write-Output 'win-s3-scheduled'
 `
 	if _, err := runWindowsPS(ctx, target.SSHTarget, ps); err != nil {
