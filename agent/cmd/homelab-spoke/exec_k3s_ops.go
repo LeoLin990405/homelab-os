@@ -575,13 +575,16 @@ func (c spokeConfig) execComputeAction(ctx context.Context, action string, args 
 }
 
 func (c spokeConfig) execThermalAction(ctx context.Context, action string, args map[string]any) (any, error) {
-	bin := findHomeTool(".local/bin/fleet-thermal")
-	if bin == "" {
-		return nil, errors.New("fleet-thermal not found")
-	}
 	host := strings.ToLower(strField(args, "host"))
 	if spokePolicy.isBlocked(host) {
 		return nil, fmt.Errorf("host %q is blocked by Homelab isolation policy", host)
+	}
+	if action == "thermal.fan_control" {
+		return c.execFanControl(ctx, host, args)
+	}
+	bin := findHomeTool(".local/bin/fleet-thermal")
+	if bin == "" {
+		return nil, errors.New("fleet-thermal not found")
 	}
 	switch action {
 	case "thermal.status":
@@ -617,8 +620,6 @@ func (c spokeConfig) execThermalAction(ctx context.Context, action string, args 
 		}
 		raw, err := runCmd(ctx, bin, cmdArgs...)
 		return jsonOrRaw(raw), err
-	case "thermal.fan_control":
-		return c.execFanControl(ctx, host, args)
 	}
 	return nil, errors.New("unknown thermal action")
 }

@@ -75,7 +75,7 @@ type ActionSpec struct {
 	Name        string `json:"name"`
 	Tier        string `json:"tier"` // "L0" read-only | "L1" reversible write | "L2" high-impact guarded
 	Scope       string `json:"scope"`
-	Capability  string `json:"capability"` // "fnos" | "k3s" | "thermal" | "ops"
+	Capability  string `json:"capability"` // "fnos" | "k3s" | "thermal" | "fanctl" | "ops"
 	Description string `json:"description"`
 	TimeoutSec  int    `json:"timeoutSec"`
 	validate    func(args map[string]any) error
@@ -448,7 +448,7 @@ func thermalOpsSpecs() []ActionSpec {
 			},
 		},
 		{
-			Name: "thermal.fan_control", Tier: "L1", Scope: auth.ScopeOps, Capability: "thermal",
+			Name: "thermal.fan_control", Tier: "L1", Scope: auth.ScopeOps, Capability: "fanctl",
 			Description: "Control macOS AppleSMC hardware fans (status / auto / boost 72% / max 95%, clamped >= minRpm with TTL watchdog)", TimeoutSec: 15,
 			validate: func(args map[string]any) error {
 				h := strArg(args, "host")

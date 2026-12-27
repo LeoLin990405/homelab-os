@@ -162,6 +162,11 @@ func detectCapabilities(profiles []string) []string {
 	if findHomeTool(".local/bin/fleet-thermal") != "" {
 		caps = append(caps, "thermal")
 	}
+	if _, err := os.Stat("/usr/local/libexec/homelab-fanctl"); err == nil {
+		caps = append(caps, "fanctl")
+	} else if _, err := os.Stat("/usr/local/libexec/macos-smc-fanctl"); err == nil {
+		caps = append(caps, "fanctl")
+	}
 	if findHomeTool("bin/homelab-status") != "" || findHomeTool("bin/fleet-ego") != "" {
 		caps = append(caps, "ops")
 	}
