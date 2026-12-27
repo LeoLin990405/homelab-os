@@ -18,6 +18,7 @@ import {
 } from "../../engine/api/controlPlaneApi";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { mergeNasNodes } from "../nas/mergeNasNodes";
+import { PowerModePanel } from "../power/PowerModePanel";
 
 let cachedSpokes: SpokePresence[] = [];
 let cachedRecent: ActionAuditRecord[] = [];
@@ -616,10 +617,12 @@ export function CommandCenterView({
               {onlineSpokes.length > 0 ? onlineSpokes.map((s) => s.id).join(" + ") : tr("离线")}
             </span>
             <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 60` : tr("等待双向 Spoke 接入")}
+              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 62` : tr("等待双向 Spoke 接入")}
             </span>
           </button>
         </section>
+
+        <PowerModePanel />
 
         {/* Open Two-Column Architectural Ledgers */}
         <section className="grid grid-cols-1 gap-8 lg:grid-cols-12">

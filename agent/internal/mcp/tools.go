@@ -323,6 +323,32 @@ var allTools = []struct {
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_power_mode_status",
+			Description: "Inspect active Homelab global power mode (full vs low-power), live watts vs switch baseline, elastic node sleep/online states, and NAS mechanical HDD active/standby status (zero disk wake).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"refresh": map[string]any{"type": "boolean"}}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_power_mode_switch",
+			Description: "Switch Homelab global power mode between 'low-power' (graceful K3s S5 shutdown, Win S3 sleep, macOS lowpowermode, pause HDD containers & spin down mechanical NAS disks while keeping routers + All-Flash NAS online) and 'full' (WoL wake elastic nodes + resume containers). Requires confirm=true.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"mode":    map[string]any{"type": "string", "enum": []string{"full", "low-power"}},
+					"confirm": map[string]any{"type": "boolean"},
+				},
+				"required":             []string{"mode", "confirm"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
 }
 
 func tokenCanUseScope(tok *auth.TokenInfo, scope string) bool {
@@ -599,10 +625,10 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_jobs_list", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_jobs_list", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
-	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_machine_upgrade":
+	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_machine_upgrade", "homelab_power_mode_switch":
 		return s.handleOpsToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	default:

@@ -373,8 +373,16 @@ func (a *appContext) cmdPower(ctx context.Context, args []string) error {
 			"host": host, "action": "reboot", "confirm": true,
 		}, nil)
 
+	case "sleep", "poweroff", "k3s-s5", "win-s3":
+		if flags["confirm"] != "true" {
+			return fmt.Errorf("refusing L2 %s on %q without --confirm flag", op, host)
+		}
+		return a.runAction(ctx, "machine.power", map[string]any{
+			"host": host, "action": op, "confirm": true,
+		}, nil)
+
 	default:
-		return fmt.Errorf("invalid power operation %q (allowed: wake, reboot)", op)
+		return fmt.Errorf("invalid power operation %q (allowed: wake, reboot, sleep, poweroff, k3s-s5, win-s3)", op)
 	}
 }
 

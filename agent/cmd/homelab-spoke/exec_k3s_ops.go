@@ -357,6 +357,8 @@ func collectOps(ctx context.Context) []model.SpokeOpsHost {
 
 func (c spokeConfig) executeAction(ctx context.Context, action string, args map[string]any) (any, error) {
 	switch {
+	case action == "nas.spindown":
+		return c.execNASSpindown(ctx, args)
 	case strings.HasPrefix(action, "nas."):
 		return c.execNASAction(ctx, action, args)
 	case strings.HasPrefix(action, "compute."):

@@ -118,6 +118,15 @@ func (f *fakeBackend) MachineUpgrade(_ context.Context, req MachineUpgradeReques
 func (f *fakeBackend) EnergyStatus(_ context.Context, refresh bool) (any, error) {
 	return map[string]any{"configured": true, "online": true, "bridgeState": "online", "refresh": refresh, "summary": map[string]any{"totalPowerW": 420.5}, "plugs": []any{}, "history": []any{}}, nil
 }
+func (f *fakeBackend) PowerModeStatus(_ context.Context, refresh bool) (any, error) {
+	return map[string]any{"ok": true, "mode": "full", "refresh": refresh, "elasticTotal": 4, "hddTotal": 9}, nil
+}
+func (f *fakeBackend) PowerModeSwitch(_ context.Context, mode string, confirm bool, _ registry.Actor) (any, error) {
+	if !confirm {
+		return nil, fmt.Errorf("confirm=true required")
+	}
+	return map[string]any{"ok": true, "mode": mode}, nil
+}
 func (f *fakeBackend) DispatchAction(_ context.Context, action string, args map[string]any, _ registry.Actor) (json.RawMessage, error) {
 	raw, _ := json.Marshal(map[string]any{"ok": true, "action": action, "args": args})
 	return raw, nil
@@ -637,6 +646,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		{"homelab_topology_home", `{}`},
 		{"homelab_updates_status", `{"refresh":true}`},
 		{"homelab_energy_status", `{"refresh":true}`},
+		{"homelab_power_mode_status", `{"refresh":true}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -647,6 +657,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		{"homelab_jobs_run", `{"host":"k3s-1","cmd":"uname -a","label":"probe"}`},
 		{"homelab_jobs_cancel", `{"jobId":"job_test1"}`},
 		{"homelab_machine_upgrade", `{"host":"k3s-1","confirm":false}`},
+		{"homelab_power_mode_switch", `{"mode":"low-power","confirm":true}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -658,7 +669,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		}
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 60 {
-		t.Fatalf("expected 60 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 62 {
+		t.Fatalf("expected 62 total MCP tools for full token, got %d", got)
 	}
 }

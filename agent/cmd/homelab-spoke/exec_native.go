@@ -457,35 +457,242 @@ func (c spokeConfig) execMachinePower(ctx context.Context, args map[string]any) 
 	if err != nil {
 		return nil, err
 	}
-	if strings.ToLower(strings.TrimSpace(strField(args, "action"))) != "reboot" {
-		return nil, errors.New("action must be reboot")
-	}
+	act := strings.ToLower(strings.TrimSpace(strField(args, "action")))
 	confirmed, ok := args["confirm"].(bool)
 	if !ok || !confirmed {
 		return nil, errors.New("confirm=true is required for machine.power")
 	}
-	switch target.OS {
-	case "macos":
-		return nil, errors.New("macOS remote reboot is blocked by safety guard")
-	case "openwrt":
-		if _, err = nativeSSHRunner(ctx, target.SSHTarget, "sh -s", "(sleep 2; reboot) >/dev/null 2>&1 &\necho scheduled\n"); err != nil {
-			return nil, fmt.Errorf("reboot failed on %s: %w", target.Host, err)
+
+	switch act {
+	case "reboot":
+		switch target.OS {
+		case "macos":
+			return nil, errors.New("macOS remote reboot is blocked by safety guard")
+		case "openwrt":
+			if _, err = nativeSSHRunner(ctx, target.SSHTarget, "sh -s", "(sleep 2; reboot) >/dev/null 2>&1 &\necho scheduled\n"); err != nil {
+				return nil, fmt.Errorf("reboot failed on %s: %w", target.Host, err)
+			}
+			return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": "reboot", "scheduled": true, "delaySec": 2}, nil
+		case "linux":
+			script := "if [ \"$(id -u)\" -eq 0 ]; then (sleep 2; reboot) >/dev/null 2>&1 & echo scheduled; else sudo -n shutdown -r +1 'HomelabOS control-plane reboot'; fi\n"
+			if _, err = nativeSSHRunner(ctx, target.SSHTarget, "sh -s", script); err != nil {
+				return nil, fmt.Errorf("reboot failed on %s: %w", target.Host, err)
+			}
+			return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": "reboot", "scheduled": true, "delaySec": 2}, nil
+		case "windows":
+			if _, err = runWindowsPS(ctx, target.SSHTarget, "shutdown.exe /r /t 10 /c \"HomelabOS control-plane reboot\"\n"); err != nil {
+				return nil, fmt.Errorf("reboot failed on %s: %w", target.Host, err)
+			}
+			return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": "reboot", "scheduled": true, "delaySec": 10}, nil
+		default:
+			return nil, fmt.Errorf("unsupported host OS: %s", target.OS)
 		}
-		return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": "reboot", "scheduled": true, "delaySec": 2}, nil
-	case "linux":
-		script := "if [ \"$(id -u)\" -eq 0 ]; then (sleep 2; reboot) >/dev/null 2>&1 & echo scheduled; else sudo -n shutdown -r +1 'HomelabOS control-plane reboot'; fi\n"
+
+	case "k3s-s5":
+		if target.OS != "linux" {
+			return nil, errors.New("k3s-s5 is only supported on Linux hosts")
+		}
+		script := `set -e
+SUDO=""
+[ "$(id -u)" -ne 0 ] && SUDO="sudo -n"
+for svc in k3s k3s-agent; do
+  if $SUDO systemctl is-active --quiet "$svc" 2>/dev/null; then
+    $SUDO systemctl stop "$svc"
+  fi
+done
+sync
+nohup sh -c "sleep 2; $SUDO systemctl poweroff" >/dev/null 2>&1 &
+echo "k3s-stopped-poweroff-scheduled"
+`
 		if _, err = nativeSSHRunner(ctx, target.SSHTarget, "sh -s", script); err != nil {
-			return nil, fmt.Errorf("reboot failed on %s: %w", target.Host, err)
+			return nil, fmt.Errorf("k3s-s5 failed on %s: %w", target.Host, err)
 		}
-		return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": "reboot", "scheduled": true, "delaySec": 2}, nil
-	case "windows":
-		if _, err = runWindowsPS(ctx, target.SSHTarget, "shutdown.exe /r /t 10 /c \"HomelabOS control-plane reboot\"\n"); err != nil {
-			return nil, fmt.Errorf("reboot failed on %s: %w", target.Host, err)
+		return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": "k3s-s5", "scheduled": true, "delaySec": 2}, nil
+
+	case "poweroff", "linux-s5":
+		if target.OS != "linux" {
+			return nil, fmt.Errorf("%s is only supported on Linux hosts", act)
 		}
-		return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": "reboot", "scheduled": true, "delaySec": 10}, nil
+		script := `SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo -n"
+sync
+nohup sh -c "sleep 2; $SUDO systemctl poweroff" >/dev/null 2>&1 &
+echo "poweroff-scheduled"
+`
+		if _, err = nativeSSHRunner(ctx, target.SSHTarget, "sh -s", script); err != nil {
+			return nil, fmt.Errorf("poweroff failed on %s: %w", target.Host, err)
+		}
+		return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": act, "scheduled": true, "delaySec": 2}, nil
+
+	case "sleep", "linux-s3":
+		switch target.OS {
+		case "linux":
+			script := `SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo -n"
+sync
+nohup sh -c "sleep 2; $SUDO systemctl suspend" >/dev/null 2>&1 &
+echo "suspend-scheduled"
+`
+			if _, err = nativeSSHRunner(ctx, target.SSHTarget, "sh -s", script); err != nil {
+				return nil, fmt.Errorf("suspend failed on %s: %w", target.Host, err)
+			}
+			return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": act, "scheduled": true, "delaySec": 2}, nil
+		case "windows":
+			return c.execWindowsSleep(ctx, target)
+		default:
+			return nil, fmt.Errorf("sleep not supported on %s", target.OS)
+		}
+
+	case "win-s3":
+		if target.OS != "windows" {
+			return nil, errors.New("win-s3 is only supported on Windows hosts")
+		}
+		return c.execWindowsSleep(ctx, target)
+
+	case "macos-lowpower-on", "macos-lowpower-off":
+		if target.OS != "macos" {
+			return nil, fmt.Errorf("%s is only supported on macOS hosts", act)
+		}
+		val := "0"
+		if act == "macos-lowpower-on" {
+			val = "1"
+		}
+		script := fmt.Sprintf("sudo -n pmset -a lowpowermode %s\n", val)
+		if val == "1" {
+			// Best-effort unload loaded Ollama models to free unified memory and GPU power.
+			script += "if command -v ollama >/dev/null 2>&1; then ollama ps 2>/dev/null | awk 'NR>1 && $1 != \"\" {print $1}' | xargs -r -n1 ollama stop >/dev/null 2>&1 || true; fi\n"
+		}
+		script += "pmset -g | grep -E 'lowpowermode' || true\n"
+		out, err := runLocalOrSSH(ctx, target, script, "sh", "-c", script)
+		if err != nil {
+			return nil, fmt.Errorf("%s failed on %s: %w", act, target.Host, err)
+		}
+		return map[string]any{
+			"ok":           true,
+			"host":         target.Host,
+			"os":           target.OS,
+			"action":       act,
+			"lowPowerMode": val == "1",
+			"output":       trimBound(string(out), 200),
+		}, nil
+
 	default:
-		return nil, fmt.Errorf("unsupported host OS: %s", target.OS)
+		return nil, fmt.Errorf("unsupported power action: %s", act)
 	}
+}
+
+func (c spokeConfig) execWindowsSleep(ctx context.Context, target nativeHostTarget) (any, error) {
+	ps := `Start-Process -WindowStyle Hidden powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 2; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false)'
+Write-Output 'win-s3-scheduled'
+`
+	if _, err := runWindowsPS(ctx, target.SSHTarget, ps); err != nil {
+		return nil, fmt.Errorf("windows sleep failed on %s: %w", target.Host, err)
+	}
+	return map[string]any{"ok": true, "host": target.Host, "os": target.OS, "action": "win-s3", "scheduled": true, "delaySec": 2}, nil
+}
+
+var safeDockerNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+
+func stringSliceField(args map[string]any, key string) []string {
+	if args == nil {
+		return nil
+	}
+	raw, ok := args[key]
+	if !ok || raw == nil {
+		return nil
+	}
+	var out []string
+	switch v := raw.(type) {
+	case []string:
+		out = append(out, v...)
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				s = strings.TrimSpace(s)
+				if s != "" {
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (c spokeConfig) execNASSpindown(ctx context.Context, args map[string]any) (any, error) {
+	target, err := resolveNativeHost(c.SpokeID, strField(args, "host"))
+	if err != nil {
+		return nil, err
+	}
+	act := strings.ToLower(strings.TrimSpace(strField(args, "action")))
+	if act == "" {
+		act = "status"
+	}
+	idleMin, hasIdle := intField(args, "idleMinutes")
+	if !hasIdle {
+		if act == "low-power" {
+			idleMin = 10
+		} else {
+			idleMin = 30
+		}
+	}
+	containers := stringSliceField(args, "containers")
+	var validContainers []string
+	for _, cname := range containers {
+		if !safeDockerNameRe.MatchString(cname) {
+			return nil, fmt.Errorf("invalid container name: %q", cname)
+		}
+		validContainers = append(validContainers, cname)
+	}
+
+	var b strings.Builder
+	b.WriteString("set -e\nSUDO=\"\"; [ \"$(id -u)\" -ne 0 ] && SUDO=\"sudo -n\"\n")
+	switch act {
+	case "status":
+		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown status\n")
+	case "standby":
+		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown standby >/dev/null\n")
+		b.WriteString("sleep 1\n")
+		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown status\n")
+	case "low-power":
+		if len(validContainers) > 0 {
+			b.WriteString("for c in")
+			for _, cname := range validContainers {
+				b.WriteString(" '" + cname + "'")
+			}
+			b.WriteString("; do $SUDO docker stop -t 10 \"$c\" >/dev/null 2>&1 || true; done\n")
+		}
+		b.WriteString(fmt.Sprintf("$SUDO /usr/local/sbin/fleet-hdd-spindown apply --minutes %d >/dev/null\n", idleMin))
+		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown standby >/dev/null\n")
+		b.WriteString("sleep 2\n")
+		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown status\n")
+	case "full":
+		b.WriteString(fmt.Sprintf("$SUDO /usr/local/sbin/fleet-hdd-spindown apply --minutes %d >/dev/null\n", idleMin))
+		if len(validContainers) > 0 {
+			b.WriteString("for c in")
+			for _, cname := range validContainers {
+				b.WriteString(" '" + cname + "'")
+			}
+			b.WriteString("; do $SUDO docker start \"$c\" >/dev/null 2>&1 || true; done\n")
+		}
+		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown status\n")
+	default:
+		return nil, fmt.Errorf("unsupported nas.spindown action: %s", act)
+	}
+
+	tctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(tctx, "ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", target.SSHTarget, "sh -s")
+	cmd.Stdin = strings.NewReader(b.String())
+	raw, err := execStdout(cmd)
+	if err != nil {
+		return nil, fmt.Errorf("nas.spindown %s failed on %s: %w", act, target.Host, err)
+	}
+	var statusDoc map[string]any
+	if err := json.Unmarshal([]byte(extractJSONObject(string(raw))), &statusDoc); err != nil {
+		return map[string]any{"ok": true, "host": target.Host, "action": act, "raw": trimBound(string(raw), 400)}, nil
+	}
+	statusDoc["ok"] = true
+	statusDoc["action"] = act
+	statusDoc["containersAffected"] = validContainers
+	return statusDoc, nil
 }
 
 func parseSafeUCISummary(raw string) (map[string]any, []map[string]any, string) {

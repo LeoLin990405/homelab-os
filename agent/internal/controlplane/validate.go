@@ -632,17 +632,42 @@ func machineNativeSpecs() []ActionSpec {
 		},
 		{
 			Name: "machine.power", Tier: "L2", Scope: auth.ScopeOps, Capability: "ops",
-			Description: "Guarded native host reboot requiring explicit confirm=true (blocked hosts and macOS protected)", TimeoutSec: 20,
+			Description: "Guarded native host power operation (reboot, sleep, poweroff, k3s-s5, win-s3, macos-lowpower-on/off) requiring explicit confirm=true", TimeoutSec: 45,
 			validate: func(args map[string]any) error {
 				if err := requireAllowedHost(args); err != nil {
 					return err
 				}
-				if strings.ToLower(strArg(args, "action")) != "reboot" {
-					return errors.New("action must be reboot")
+				act := strings.ToLower(strArg(args, "action"))
+				allowed := []string{"reboot", "sleep", "poweroff", "k3s-s5", "linux-s5", "linux-s3", "win-s3", "macos-lowpower-on", "macos-lowpower-off"}
+				if !slices.Contains(allowed, act) {
+					return errors.New("action must be one of reboot, sleep, poweroff, k3s-s5, linux-s5, linux-s3, win-s3, macos-lowpower-on, macos-lowpower-off")
 				}
 				confirmed, ok := args["confirm"].(bool)
 				if !ok || !confirmed {
 					return errors.New("confirm=true is required for machine.power")
+				}
+				return nil
+			},
+		},
+		{
+			Name: "nas.spindown", Tier: "L1", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Zero-wake SATA/SAS HDD spindown inspection and low-power/full container+standby control on mechanical NAS hosts (never touches NVMe)", TimeoutSec: 60,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				act := strings.ToLower(strArg(args, "action"))
+				if act == "" {
+					act = "status"
+				}
+				if !slices.Contains([]string{"status", "low-power", "full", "standby"}, act) {
+					return errors.New("action must be status, low-power, full, or standby")
+				}
+				if args != nil && args["idleMinutes"] != nil {
+					m, ok := intArg(args, "idleMinutes")
+					if !ok || m < 0 || m > 240 {
+						return errors.New("idleMinutes must be between 0 and 240")
+					}
 				}
 				return nil
 			},

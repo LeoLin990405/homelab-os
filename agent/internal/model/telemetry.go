@@ -362,8 +362,10 @@ type FleetNodeTelemetry struct {
 	Tags         []string                  `json:"tags,omitempty"`
 	Host         string                    `json:"host"`
 	MAC          string                    `json:"mac,omitempty"`
+	WolMAC       string                    `json:"wolMac,omitempty"`
 	Interfaces   []FleetInterfaceTelemetry `json:"interfaces,omitempty"`
-	PowerMode    string                 `json:"powerMode,omitempty"`
+	PowerMode    string                    `json:"powerMode,omitempty"`
+	SleepMethod  string                    `json:"sleepMethod,omitempty"`
 	OS           string                 `json:"os,omitempty"`
 	CrossDeskID  string                 `json:"crossdeskId,omitempty"`
 	Provider     string                 `json:"provider,omitempty"`

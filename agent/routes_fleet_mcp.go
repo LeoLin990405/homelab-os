@@ -378,7 +378,10 @@ func (b aiBackend) WakeDevice(_ context.Context, req mcp.WakeDeviceRequest, acto
 		a.cache.mu.RLock()
 		for _, fn := range a.cache.fleetNodes {
 			if strings.EqualFold(fn.ID, targetName) || strings.EqualFold(fn.Name, targetName) {
-				macRaw = fn.MAC
+				macRaw = strings.TrimSpace(fn.WolMAC)
+				if macRaw == "" {
+					macRaw = fn.MAC
+				}
 				targetName = fn.Name
 				break
 			}
@@ -462,6 +465,14 @@ func (b aiBackend) MachineUpgrade(ctx context.Context, req mcp.MachineUpgradeReq
 
 func (b aiBackend) EnergyStatus(ctx context.Context, refresh bool) (any, error) {
 	return buildEnergyPayload(ctx, b.a, refresh), nil
+}
+
+func (b aiBackend) PowerModeStatus(ctx context.Context, refresh bool) (any, error) {
+	return buildPowerModePayload(ctx, b.a, refresh), nil
+}
+
+func (b aiBackend) PowerModeSwitch(ctx context.Context, mode string, confirm bool, actor registry.Actor) (any, error) {
+	return applyPowerMode(ctx, b.a, PowerModeApplyRequest{Mode: mode, Confirm: confirm}, actor.Label)
 }
 
 func (b aiBackend) DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error) {

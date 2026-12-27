@@ -463,8 +463,10 @@ export interface FleetNode {
   tags?: string[];
   host: string;
   mac?: string;
+  wolMac?: string;
   interfaces?: FleetInterface[];
   powerMode?: string;
+  sleepMethod?: string;
   crossdeskId?: string;
   provider?: string;
   renewalDate?: string;
@@ -515,6 +517,7 @@ export interface SpokeNASDisk {
   sizeGb?: number;
   tempC?: number;
   health?: string;
+  powerState?: string;
   powerOnHours?: number;
   powerCycles?: number;
 }

@@ -5,6 +5,7 @@ import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { KnowledgeMemoryPanel } from "./KnowledgeMemoryPanel";
 import { StorageTierRegistryPanel } from "./StorageTierRegistryPanel";
+import { PowerModePanel } from "../power/PowerModePanel";
 import { mergeNasNodes } from "./mergeNasNodes";
 
 function fmtSize(gb: number): string {
@@ -115,6 +116,8 @@ export function DualNasPanel({
         <StructuredResultView title={inspectTitle} data={inspectData} onClose={() => setInspectData(null)} />
       )}
 
+      <PowerModePanel />
+
       <KnowledgeMemoryPanel initial={spoke?.knowledge} />
 
       <StorageTierRegistryPanel tiers={spoke?.storageTiers} />
@@ -137,6 +140,9 @@ export function DualNasPanel({
           const disks = physicalDisks.length > 0 ? physicalDisks : (nas.disks ?? []);
           const webHref = prom?.webUrl && /^https?:\/\//i.test(prom.webUrl) ? prom.webUrl : undefined;
           const isFnos = nas.kind !== "ssh";
+          const hddDisks = disks.filter((d) => !/^nvme/i.test(d.name));
+          const standbyHdds = hddDisks.filter((d) => d.powerState === "standby" || d.powerState === "sleeping").length;
+          const allNvme = disks.length > 0 && hddDisks.length === 0;
 
           return (
             <div
@@ -159,6 +165,22 @@ export function DualNasPanel({
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
+                  {allNvme && (
+                    <span className="u5-mono rounded-[var(--u5-r-xs)] bg-[var(--u5-blue-soft)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)]">
+                      {tr("全闪常驻")}
+                    </span>
+                  )}
+                  {!allNvme && hddDisks.length > 0 && (
+                    <span
+                      className={`u5-mono rounded-[var(--u5-r-xs)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] ${
+                        standbyHdds > 0
+                          ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                          : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+                      }`}
+                    >
+                      {tr("休眠")} {standbyHdds}/{hddDisks.length}
+                    </span>
+                  )}
                   {typeof nas.tempC === "number" && (
                     <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{Math.round(nas.tempC)}°C</span>
                   )}
@@ -278,6 +300,23 @@ export function DualNasPanel({
                             {d.model && <span className="truncate u5-mono text-[var(--u5-ink-2)]">{d.model}</span>}
                           </div>
                           <div className="flex shrink-0 items-center gap-2.5 u5-mono whitespace-nowrap">
+                            {d.powerState && (
+                              <span
+                                className={
+                                  d.powerState === "standby" || d.powerState === "sleeping"
+                                    ? "text-[var(--u5-ok)]"
+                                    : d.powerState === "nvme"
+                                      ? "text-[var(--u5-blue)]"
+                                      : "text-[var(--u5-ink-3)]"
+                                }
+                              >
+                                {d.powerState === "standby" || d.powerState === "sleeping"
+                                  ? tr("休眠")
+                                  : d.powerState === "nvme"
+                                    ? "NVMe"
+                                    : tr("活动")}
+                              </span>
+                            )}
                             {d.health && (
                               <span className={d.health === "PASSED" ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
                                 {d.health}

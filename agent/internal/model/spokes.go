@@ -29,6 +29,7 @@ type SpokeNASDisk struct {
 	SizeGB       *float64 `json:"sizeGb,omitempty"`
 	TempC        *float64 `json:"tempC,omitempty"`
 	Health       string   `json:"health,omitempty"`
+	PowerState   string   `json:"powerState,omitempty"` // "standby" | "active/idle" | "nvme"
 	PowerOnHours *int     `json:"powerOnHours,omitempty"`
 	PowerCycles  *int     `json:"powerCycles,omitempty"`
 }

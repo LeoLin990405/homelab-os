@@ -38,11 +38,29 @@ func enrichNASDiskHealth(ctx context.Context, profile string, profiles []string,
 	if len(disks) == 0 {
 		return
 	}
+
+	// Zero-wake power-state inspection for rotational SATA/SAS disks via hdparm -C.
+	// Never issue ATA SMART health reads against spinning HDDs during periodic sweeps,
+	// otherwise sleeping drives wake up every 60 seconds.
+	powerStates := fetchNASHDDPowerStates(ctx, profile)
+
 	limit := min(len(disks), 8)
 	sem := make(chan struct{}, 3)
 	var wg sync.WaitGroup
 	for i := 0; i < limit; i++ {
-		if strings.TrimSpace(disks[i].Name) == "" {
+		name := strings.TrimSpace(disks[i].Name)
+		if name == "" {
+			continue
+		}
+		low := strings.ToLower(name)
+		if strings.HasPrefix(low, "nvme") {
+			disks[i].PowerState = "nvme"
+		} else if st, ok := powerStates[low]; ok {
+			disks[i].PowerState = st
+			// Skip periodic SMART health reads on mechanical disks so standby drives stay asleep.
+			// Users can still trigger explicit SMART inspection on demand via nas.storage.
+			continue
+		} else if strings.HasPrefix(low, "sd") || strings.HasPrefix(low, "hd") {
 			continue
 		}
 		wg.Add(1)
@@ -97,6 +115,41 @@ func enrichNASDiskHealth(ctx context.Context, profile string, profiles []string,
 		}(i)
 	}
 	wg.Wait()
+}
+
+func fetchNASHDDPowerStates(ctx context.Context, profile string) map[string]string {
+	if spokePolicy.isBlocked(profile) {
+		return nil
+	}
+	sshTarget, _ := spokePolicy.hostTarget(profile)
+	if sshTarget == "" {
+		sshTarget = profile
+	}
+	pCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	raw, err := runCmd(pCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "LogLevel=ERROR", sshTarget,
+		"[ -x /usr/local/sbin/fleet-hdd-spindown ] && ( [ \"$(id -u)\" -eq 0 ] && /usr/local/sbin/fleet-hdd-spindown status || sudo -n /usr/local/sbin/fleet-hdd-spindown status )")
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		Disks []struct {
+			Dev   string `json:"dev"`
+			State string `json:"state"`
+		} `json:"disks"`
+	}
+	if json.Unmarshal([]byte(extractJSONObject(string(raw))), &doc) != nil {
+		return nil
+	}
+	out := make(map[string]string, len(doc.Disks))
+	for _, d := range doc.Disks {
+		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Dev), "/dev/"))
+		st := strings.ToLower(strings.TrimSpace(d.State))
+		if name != "" && st != "" {
+			out[name] = st
+		}
+	}
+	return out
 }
 
 var nasProbeClient = &http.Client{Timeout: 3 * time.Second}

@@ -451,7 +451,7 @@ func (a *Agent) refreshAsyncMetrics() {
 
 	if needFleetCheck {
 		maybeAutoRegisterClients(a)
-		fleetCfg := append([]config.FleetNodeConfig(nil), a.siteConfig().FleetNodes...)
+		fleetCfg := applyGlobalPowerModeToFleet(a.life.cfg.DataDir, a.siteConfig(), a.siteConfig().FleetNodes)
 		a.cache.mu.RLock()
 		prevFleet := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)
 		a.cache.mu.RUnlock()

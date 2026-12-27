@@ -74,9 +74,11 @@ type FleetNodeConfig struct {
 	MetricsURL   string   `json:"metricsUrl,omitempty"`
 	WebURL       string   `json:"webUrl,omitempty"`
 	MAC          string   `json:"mac,omitempty"`
+	WolMAC       string   `json:"wolMac,omitempty"` // dedicated WoL-capable NIC MAC when primary is USB/2.5G
 	ExtraIPs     []string `json:"extraIps,omitempty"`
 	ExtraMACs    []string `json:"extraMacs,omitempty"`
-	PowerMode    string   `json:"powerMode,omitempty"` // "always-on" (default) | "on-demand"
+	PowerMode    string   `json:"powerMode,omitempty"`   // "always-on" (default) | "on-demand"
+	SleepMethod  string   `json:"sleepMethod,omitempty"` // "k3s-s5" | "linux-s5" | "linux-s3" | "win-s3" | "macos-lowpower"
 	OS           string   `json:"os,omitempty"`        // "linux" | "openwrt" | "macos" | "windows"
 	SSHAlias     string   `json:"sshAlias,omitempty"`  // ~/.ssh/config alias used by Spoke native ops
 	Sweep        bool     `json:"sweep,omitempty"`     // include in primary Spoke periodic host sweep
@@ -118,6 +120,20 @@ type AIConfig struct {
 	TimeoutSec int    `json:"timeoutSec,omitempty"` // default 15
 }
 
+// NASSpindownConfig describes dynamic HDD spindown and optional HDD-touching containers for a mechanical NAS.
+type NASSpindownConfig struct {
+	Host                string   `json:"host"`
+	LowPowerIdleMinutes int      `json:"lowPowerIdleMinutes,omitempty"` // default 10
+	FullIdleMinutes     int      `json:"fullIdleMinutes,omitempty"`     // default 30
+	LowPowerStopDockers []string `json:"lowPowerStopDockers,omitempty"` // paused in low-power mode, resumed in full mode
+}
+
+// PowerProfilesConfig defines site-level full vs low-power sleep orchestration policies.
+type PowerProfilesConfig struct {
+	DefaultMode string              `json:"defaultMode,omitempty"` // "full" (default) | "low-power"
+	NASSpindown []NASSpindownConfig `json:"nasSpindown,omitempty"`
+}
+
 // EnergyConfig holds optional Zigbee2MQTT power/energy monitoring settings loaded from site.json.
 type EnergyConfig struct {
 	Z2MWsURL        string            `json:"z2mWsUrl,omitempty"`
@@ -156,6 +172,7 @@ type SiteConfig struct {
 	ControlPlane         *ControlPlaneConfig    `json:"controlPlane,omitempty"`
 	AI                   *AIConfig              `json:"ai,omitempty"`
 	Energy               *EnergyConfig          `json:"energy,omitempty"`
+	PowerProfiles        *PowerProfilesConfig   `json:"powerProfiles,omitempty"`
 	KernelDirectTracking bool                   `json:"kernelDirectTracking,omitempty"`
 
 	// EscapeInterface is an out-of-band management port that device restrictions never cover.

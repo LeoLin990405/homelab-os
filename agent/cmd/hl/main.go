@@ -96,6 +96,8 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 		return app.cmdPower(ctx, args)
 	case "energy":
 		return app.cmdEnergy(ctx, args)
+	case "mode":
+		return app.cmdMode(ctx, args)
 	case "vector":
 		return app.cmdVector(ctx, args)
 	case "egress":
@@ -355,6 +357,7 @@ Commands:
   updates [--refresh]                              Fleet package update inventory across all OS families
   upgrade <host|--all-ready> [--confirm]           Trigger safe package upgrade jobs via Hub update center
   energy [--refresh]                               Real-time rack power, energy cost, and smart plugs (alias: power)
+  mode [status|low-power|full] [--confirm]         Global Homelab power mode (full work vs low-power sleep) and NAS HDD standby
   vector <status|run> [lancedb|memfw|tunnel_reconnect] [--scope all|memory|knowledge]
                                                    Knowledge/memory vectorization workflow status and manual trigger
 

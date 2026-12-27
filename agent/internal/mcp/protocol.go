@@ -434,6 +434,8 @@ type Backend interface {
 	UpdatesStatus(ctx context.Context, refresh bool) (any, error)
 	MachineUpgrade(ctx context.Context, req MachineUpgradeRequest, actor registry.Actor) (any, error)
 	EnergyStatus(ctx context.Context, refresh bool) (any, error)
+	PowerModeStatus(ctx context.Context, refresh bool) (any, error)
+	PowerModeSwitch(ctx context.Context, mode string, confirm bool, actor registry.Actor) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 

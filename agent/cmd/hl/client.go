@@ -774,3 +774,77 @@ func (c *Client) GetEnergy(ctx context.Context, refresh bool) (FleetEnergyRespon
 	raw, err := c.doJSON(ctx, http.MethodGet, path, nil, &res)
 	return res, raw, err
 }
+
+type PowerModeStepItem struct {
+	Step       string `json:"step"`
+	Target     string `json:"target"`
+	Status     string `json:"status"`
+	Detail     string `json:"detail,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+}
+
+type PowerModeElasticItem struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Group       string `json:"group,omitempty"`
+	OS          string `json:"os,omitempty"`
+	SleepMethod string `json:"sleepMethod"`
+	WolMAC      string `json:"wolMac,omitempty"`
+	Online      bool   `json:"online"`
+	Standby     bool   `json:"standby"`
+}
+
+type PowerModeNASDiskItem struct {
+	Name       string `json:"name"`
+	Model      string `json:"model,omitempty"`
+	PowerState string `json:"powerState,omitempty"`
+}
+
+type PowerModeNASItem struct {
+	Host         string                 `json:"host"`
+	Name         string                 `json:"name"`
+	Online       bool                   `json:"online"`
+	AllFlash     bool                   `json:"allFlash"`
+	ActiveDisks  int                    `json:"activeDisks"`
+	StandbyDisks int                    `json:"standbyDisks"`
+	TotalDisks   int                    `json:"totalDisks"`
+	Disks        []PowerModeNASDiskItem `json:"disks,omitempty"`
+}
+
+type PowerModeResponse struct {
+	OK             bool                   `json:"ok"`
+	Mode           string                 `json:"mode"`
+	SwitchedAt     int64                  `json:"switchedAt,omitempty"`
+	SwitchedBy     string                 `json:"switchedBy,omitempty"`
+	CurrentWatts   *float64               `json:"currentWatts,omitempty"`
+	BaselineWatts  *float64               `json:"baselineWatts,omitempty"`
+	DeltaWatts     *float64               `json:"deltaWatts,omitempty"`
+	EssentialCount int                    `json:"essentialCount"`
+	ElasticOnline  int                    `json:"elasticOnline"`
+	ElasticTotal   int                    `json:"elasticTotal"`
+	HDDActive      int                    `json:"hddActive"`
+	HDDStandby     int                    `json:"hddStandby"`
+	HDDTotal       int                    `json:"hddTotal"`
+	ElasticNodes   []PowerModeElasticItem `json:"elasticNodes"`
+	NASStorage     []PowerModeNASItem     `json:"nasStorage"`
+	LastRun        []PowerModeStepItem    `json:"lastRun,omitempty"`
+}
+
+func (c *Client) GetPowerMode(ctx context.Context, refresh bool) (PowerModeResponse, json.RawMessage, error) {
+	path := "/api/v2/power-mode"
+	if refresh {
+		path += "?refresh=1"
+	}
+	var res PowerModeResponse
+	raw, err := c.doJSON(ctx, http.MethodGet, path, nil, &res)
+	return res, raw, err
+}
+
+func (c *Client) ApplyPowerMode(ctx context.Context, mode string, confirm bool) (PowerModeResponse, json.RawMessage, error) {
+	var res PowerModeResponse
+	raw, err := c.doJSON(ctx, http.MethodPost, "/api/v2/power-mode/apply", map[string]any{
+		"mode":    strings.TrimSpace(mode),
+		"confirm": confirm,
+	}, &res)
+	return res, raw, err
+}

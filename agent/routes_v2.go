@@ -52,6 +52,8 @@ func (h servicesRoutes) registerV2(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v2/updates/upgrade", h.handleV2UpdatesUpgrade)
 	mux.HandleFunc("/api/v2/energy", h.handleV2Energy)
 	mux.HandleFunc("/api/v2/energy/config", h.handleV2EnergyConfig)
+	mux.HandleFunc("/api/v2/power-mode", h.handleV2PowerMode)
+	mux.HandleFunc("/api/v2/power-mode/apply", h.handleV2PowerModeApply)
 	mux.HandleFunc("/api/v2/spokes/heartbeat", h.handleV2SpokeHeartbeat)
 	mux.HandleFunc("/api/v2/spokes/poll", h.handleV2SpokePoll)
 	mux.HandleFunc("/api/v2/spokes/result", h.handleV2SpokeResult)
