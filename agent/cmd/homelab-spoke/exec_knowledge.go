@@ -180,23 +180,34 @@ if os.path.exists(cfg_path):
   cfg=json.load(open(cfg_path))
   st_path=os.path.join(cfg.get("state_dir","/opt/lancedb-data/.ingest-state"),"status.json")
   st=json.load(open(st_path)) if os.path.exists(st_path) else {}
-  ecfg=cfg.get("embedder") or {}
-  emb={"id":ecfg.get("id",""),"label":ecfg.get("label",""),"model":ecfg.get("model",""),"online":False,"tunnelUnit":ecfg.get("tunnel_unit","")}
-  if emb["tunnelUnit"]:
-   emb["tunnelActive"]=is_active(emb["tunnelUnit"])
-  turl=ecfg.get("tags_url","")
-  if turl:
-   t0=time.monotonic()
-   try:
-    with urllib.request.urlopen(turl,timeout=2) as er:
-     ed=json.loads(er.read().decode())
-     ms=[m.get("name","") for m in (ed.get("models") or [])]
-     emb["latencyMs"]=round((time.monotonic()-t0)*1000.0,1)
-     emb["online"]=any(emb["model"] in m for m in ms)
-     if not emb["online"]:
-      emb["error"]=f"model {emb['model']} missing"
-   except Exception as ee:
-    emb["error"]=str(ee)[:120]
+  st_embs={e.get("id",""):e for e in (st.get("embedders") or []) if isinstance(e,dict)}
+  ecfgs=[e for e in (cfg.get("embedders") or []) if isinstance(e,dict) and e.get("enabled",True)]
+  if not ecfgs and isinstance(cfg.get("embedder"),dict):
+   ecfgs=[cfg.get("embedder")]
+  def probe_one(ecfg):
+   eid=ecfg.get("id","")
+   prev_e=st_embs.get(eid) or {}
+   emb={"id":eid,"label":ecfg.get("label",eid),"role":ecfg.get("role","primary"),"weight":int(ecfg.get("weight") or 1),"model":ecfg.get("model",""),"online":False,"tunnelUnit":ecfg.get("tunnel_unit",""),"chunksLastRun":int(prev_e.get("chunks_last_run") or 0)}
+   if emb["tunnelUnit"]:
+    emb["tunnelActive"]=is_active(emb["tunnelUnit"])
+   turl=ecfg.get("tags_url","")
+   if turl:
+    t0=time.monotonic()
+    try:
+     with urllib.request.urlopen(turl,timeout=2) as er:
+      ed=json.loads(er.read().decode())
+      ms=[m.get("name","") for m in (ed.get("models") or [])]
+      emb["latencyMs"]=round((time.monotonic()-t0)*1000.0,1)
+      emb["online"]=any(emb["model"] in m for m in ms)
+      if not emb["online"]:
+       emb["error"]=f"model {emb['model']} missing"
+    except Exception as ee:
+     emb["error"]=str(ee)[:120]
+   return emb
+  import concurrent.futures
+  with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,len(ecfgs))) as ex:
+   embs=list(ex.map(probe_one,ecfgs))
+  primary_emb=next((e for e in embs if e.get("online")),embs[0] if embs else None)
   srcs=[]
   st_srcs=st.get("sources") or {}
   for sc in (cfg.get("sources") or []):
@@ -204,7 +215,7 @@ if os.path.exists(cfg_path):
    s=st_srcs.get(sid) or {}
    srcs.append({"id":sid,"domain":sc.get("domain",""),"total":int(s.get("total") or 0),"indexed":int(s.get("indexed") or 0),"pending":int(s.get("pending") or 0),"upsertedLastRun":int(s.get("upserted_last_run") or 0),"chunksLastRun":int(s.get("chunks_last_run") or 0),"error":str(s.get("error") or "")[:160]})
   running=bool(st.get("running")) or is_active("fleet-lancedb-ingest.service")
-  wf={"nodeId":cfg.get("node_id",""),"status":"running" if running else (st.get("status") or "idle"),"ok":bool(st.get("ok")) if st else False,"running":running,"trigger":st.get("trigger",""),"scope":st.get("scope",""),"startedAt":st.get("started_at",""),"finishedAt":st.get("finished_at",""),"durationMs":int(st.get("duration_ms") or 0),"timerActive":is_active("fleet-lancedb-ingest.timer"),"embedder":emb,"sources":srcs,"errors":[str(x)[:160] for x in (st.get("errors") or [])[:5]]}
+  wf={"nodeId":cfg.get("node_id",""),"status":"running" if running else (st.get("status") or "idle"),"ok":bool(st.get("ok")) if st else False,"running":running,"trigger":st.get("trigger",""),"scope":st.get("scope",""),"startedAt":st.get("started_at",""),"finishedAt":st.get("finished_at",""),"durationMs":int(st.get("duration_ms") or 0),"timerActive":is_active("fleet-lancedb-ingest.timer"),"embedder":primary_emb,"embedders":embs,"sources":srcs,"errors":[str(x)[:160] for x in (st.get("errors") or [])[:5]]}
   try:
    nr=subprocess.run(["systemctl","show","fleet-lancedb-ingest.timer","-p","NextElapseUSecRealtime","--value"],capture_output=True,text=True,timeout=2)
    wf["nextRun"]=nr.stdout.strip()

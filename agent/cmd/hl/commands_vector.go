@@ -112,14 +112,29 @@ func renderVectorStatus(w io.Writer, raw json.RawMessage) error {
 			FinishedAt  string `json:"finishedAt"`
 			DurationMs  int64  `json:"durationMs"`
 			Embedder    *struct {
-				ID           string   `json:"id"`
-				Label        string   `json:"label"`
-				Model        string   `json:"model"`
-				Online       bool     `json:"online"`
-				LatencyMs    *float64 `json:"latencyMs"`
-				TunnelActive *bool    `json:"tunnelActive"`
-				Error        string   `json:"error"`
+				ID            string   `json:"id"`
+				Label         string   `json:"label"`
+				Role          string   `json:"role"`
+				Weight        int      `json:"weight"`
+				Model         string   `json:"model"`
+				Online        bool     `json:"online"`
+				LatencyMs     *float64 `json:"latencyMs"`
+				TunnelActive  *bool    `json:"tunnelActive"`
+				ChunksLastRun int      `json:"chunksLastRun"`
+				Error         string   `json:"error"`
 			} `json:"embedder"`
+			Embedders []struct {
+				ID            string   `json:"id"`
+				Label         string   `json:"label"`
+				Role          string   `json:"role"`
+				Weight        int      `json:"weight"`
+				Model         string   `json:"model"`
+				Online        bool     `json:"online"`
+				LatencyMs     *float64 `json:"latencyMs"`
+				TunnelActive  *bool    `json:"tunnelActive"`
+				ChunksLastRun int      `json:"chunksLastRun"`
+				Error         string   `json:"error"`
+			} `json:"embedders"`
 			Sources []struct {
 				ID              string `json:"id"`
 				Domain          string `json:"domain"`
@@ -147,7 +162,22 @@ func renderVectorStatus(w io.Writer, raw json.RawMessage) error {
 	if wf := snap.VectorWorkflow; wf != nil {
 		fmt.Fprintf(w, "Vector Workflow (%s): status=%s  timer=%v  last_finished=%s  duration=%.1fs\n",
 			orDash(wf.NodeID), strings.ToUpper(orDash(wf.Status)), wf.TimerActive, orDash(wf.FinishedAt), float64(wf.DurationMs)/1000.0)
-		if emb := wf.Embedder; emb != nil {
+		if len(wf.Embedders) > 0 {
+			for _, emb := range wf.Embedders {
+				lat := "-"
+				if emb.LatencyMs != nil {
+					lat = fmt.Sprintf("%.1fms", *emb.LatencyMs)
+				}
+				state := "STANDBY"
+				if emb.Online {
+					state = "ONLINE"
+				} else if emb.Role == "primary" {
+					state = "OFFLINE"
+				}
+				fmt.Fprintf(w, "Embedder [%s/w%d]: %s (%s)  state=%s  latency=%s  last_chunks=%d\n",
+					orDash(emb.Role), max(1, emb.Weight), orDash(emb.Label), orDash(emb.Model), state, lat, emb.ChunksLastRun)
+			}
+		} else if emb := wf.Embedder; emb != nil {
 			lat := "-"
 			if emb.LatencyMs != nil {
 				lat = fmt.Sprintf("%.1fms", *emb.LatencyMs)

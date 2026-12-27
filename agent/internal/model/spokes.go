@@ -251,14 +251,17 @@ type SpokeLanceDBStatus struct {
 }
 
 type SpokeVectorEmbedderStatus struct {
-	ID           string   `json:"id,omitempty"`
-	Label        string   `json:"label,omitempty"`
-	Model        string   `json:"model,omitempty"`
-	Online       bool     `json:"online"`
-	LatencyMs    *float64 `json:"latencyMs,omitempty"`
-	TunnelUnit   string   `json:"tunnelUnit,omitempty"`
-	TunnelActive *bool    `json:"tunnelActive,omitempty"`
-	Error        string   `json:"error,omitempty"`
+	ID            string   `json:"id,omitempty"`
+	Label         string   `json:"label,omitempty"`
+	Role          string   `json:"role,omitempty"`
+	Weight        int      `json:"weight,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	Online        bool     `json:"online"`
+	LatencyMs     *float64 `json:"latencyMs,omitempty"`
+	TunnelUnit    string   `json:"tunnelUnit,omitempty"`
+	TunnelActive  *bool    `json:"tunnelActive,omitempty"`
+	ChunksLastRun int      `json:"chunksLastRun,omitempty"`
+	Error         string   `json:"error,omitempty"`
 }
 
 type SpokeVectorSourceProgress struct {
@@ -294,6 +297,7 @@ type SpokeVectorWorkflowStatus struct {
 	TimerActive  bool                        `json:"timerActive"`
 	NextRun      string                      `json:"nextRun,omitempty"`
 	Embedder     *SpokeVectorEmbedderStatus  `json:"embedder,omitempty"`
+	Embedders    []SpokeVectorEmbedderStatus `json:"embedders,omitempty"`
 	Sources      []SpokeVectorSourceProgress `json:"sources,omitempty"`
 	MemfwAdapter *SpokeMemfwAdapterStatus    `json:"memfwAdapter,omitempty"`
 	Errors       []string                    `json:"errors,omitempty"`

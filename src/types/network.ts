@@ -739,11 +739,14 @@ export interface SpokeLanceDBStatus {
 export interface SpokeVectorEmbedderStatus {
   id?: string;
   label?: string;
+  role?: string;
+  weight?: number;
   model?: string;
   online: boolean;
   latencyMs?: number;
   tunnelUnit?: string;
   tunnelActive?: boolean;
+  chunksLastRun?: number;
   error?: string;
 }
 
@@ -780,6 +783,7 @@ export interface SpokeVectorWorkflowStatus {
   timerActive: boolean;
   nextRun?: string;
   embedder?: SpokeVectorEmbedderStatus;
+  embedders?: SpokeVectorEmbedderStatus[];
   sources?: SpokeVectorSourceProgress[];
   memfwAdapter?: SpokeMemfwAdapterStatus;
   errors?: string[];

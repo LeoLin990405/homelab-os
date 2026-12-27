@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { SpokeKnowledgeSnapshot } from "../../types/network";
+import type { SpokeKnowledgeSnapshot, SpokeVectorWorkflowStatus } from "../../types/network";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 
 function fmtInt(n?: number): string {
@@ -43,6 +43,147 @@ function CoverageRing({ pct }: { pct: number }) {
       <span className="u5-mono absolute text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
         {Math.round(clamped)}%
       </span>
+    </div>
+  );
+}
+
+function VectorWorkflowStrip({
+  wf,
+  actionBusy,
+  onTrigger,
+}: {
+  wf: SpokeVectorWorkflowStatus;
+  actionBusy: string;
+  onTrigger: (pipeline: "lancedb" | "memfw" | "tunnel_reconnect", scope?: "all" | "memory" | "knowledge", label?: string) => void;
+}) {
+  const wfStatusTone = wf.running
+    ? "bg-[var(--u5-blue)]"
+    : wf.status === "failed" || (wf.errors && wf.errors.length > 0)
+      ? "bg-[var(--u5-bad)]"
+      : wf.ok
+        ? "bg-[var(--u5-ok)]"
+        : "bg-[var(--u5-warn)]";
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-[var(--u5-hairline)] pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-[length:var(--u5-fs-xs)]">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${wfStatusTone}`} />
+          <span className="font-semibold text-[var(--u5-ink)]">{tr("自动化向量流水线")}</span>
+          <span className="u5-mono rounded bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[var(--u5-ink-2)]">
+            {wf.running ? tr("向量化运行中") : wf.status === "ok" ? tr("定时就绪 (30m)") : wf.status || "idle"}
+          </span>
+          {wf.embedders && wf.embedders.length > 0 ? (
+            wf.embedders.map((emb) => {
+              const tone = emb.online
+                ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                : emb.role === "burst"
+                  ? "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+                  : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]";
+              return (
+                <span key={emb.id || emb.label} className={`u5-mono rounded px-1.5 py-0.5 ${tone}`}>
+                  {emb.label || emb.id}
+                  {emb.online && typeof emb.latencyMs === "number"
+                    ? ` · ${emb.latencyMs.toFixed(0)}ms`
+                    : !emb.online
+                      ? ` · ${emb.role === "burst" ? tr("待机") : tr("离线")}`
+                      : ""}
+                  {emb.chunksLastRun ? ` (${fmtInt(emb.chunksLastRun)})` : ""}
+                </span>
+              );
+            })
+          ) : wf.embedder ? (
+            <span className={`u5-mono rounded px-1.5 py-0.5 ${wf.embedder.online ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"}`}>
+              {wf.embedder.label || wf.embedder.id}
+              {typeof wf.embedder.latencyMs === "number" ? ` · ${wf.embedder.latencyMs.toFixed(0)}ms` : ""}
+            </span>
+          ) : null}
+          {wf.finishedAt && (
+            <span className="u5-mono text-[var(--u5-ink-3)]">
+              {tr("上次完成")} {fmtShortTime(wf.finishedAt)}
+              {wf.durationMs ? ` (${(wf.durationMs / 1000).toFixed(1)}s)` : ""}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!!actionBusy || wf.running}
+            onClick={() => onTrigger("lancedb", "all", tr("LanceDB 增量向量化"))}
+            className="u5-btn u5-btn-primary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)]"
+          >
+            {actionBusy === "lancedb:all" ? tr("触发中…") : tr("增量向量化")}
+          </button>
+          <button
+            type="button"
+            disabled={!!actionBusy || wf.running}
+            onClick={() => onTrigger("lancedb", "memory", tr("仅向量化记忆"))}
+            className="u5-btn u5-btn-secondary h-[26px] px-2 text-[length:var(--u5-fs-xs)]"
+          >
+            {actionBusy === "lancedb:memory" ? tr("触发中…") : tr("仅记忆")}
+          </button>
+          <button
+            type="button"
+            disabled={!!actionBusy}
+            onClick={() => onTrigger("memfw", undefined, tr("刷新 Qdrant 记忆视图"))}
+            className="u5-btn u5-btn-secondary h-[26px] px-2 text-[length:var(--u5-fs-xs)]"
+          >
+            {actionBusy === "memfw:" ? tr("触发中…") : tr("刷新 Qdrant")}
+          </button>
+          <button
+            type="button"
+            disabled={!!actionBusy}
+            onClick={() => onTrigger("tunnel_reconnect", undefined, tr("重连算力隧道"))}
+            className="u5-btn u5-btn-secondary h-[26px] px-2 text-[length:var(--u5-fs-xs)]"
+          >
+            {actionBusy === "tunnel_reconnect:" ? tr("重连中…") : tr("重连隧道")}
+          </button>
+        </div>
+      </div>
+
+      {wf.sources && wf.sources.length > 0 && (
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {wf.sources.map((src) => {
+            const pct = src.total > 0 ? Math.min(100, Math.round((src.indexed * 100) / src.total)) : 0;
+            return (
+              <div
+                key={src.id}
+                className="flex flex-col gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/60 px-3 py-2 text-[length:var(--u5-fs-xs)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--u5-ink)]">
+                    {src.domain === "memory" ? tr("记忆库 → LanceDB") : src.domain === "knowledge" ? tr("知识库 → LanceDB") : src.id}
+                  </span>
+                  <span className="u5-mono text-[var(--u5-ink-2)]">
+                    {fmtInt(src.indexed)} / {fmtInt(src.total)} ({pct}%)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-hairline)]">
+                  <div
+                    className="h-full rounded-full bg-[var(--u5-blue)] transition-all"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[var(--u5-ink-3)] u5-mono">
+                  <span>{tr("待增量")} {fmtInt(src.pending)}</span>
+                  <span>
+                    {src.upsertedLastRun
+                      ? `+${fmtInt(src.upsertedLastRun)} docs / ${fmtInt(src.chunksLastRun)} chunks`
+                      : tr("本轮无新增")}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {wf.errors && wf.errors.length > 0 && (
+        <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-bad)]/30 bg-[var(--u5-bad-soft)] px-2.5 py-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
+          {wf.errors.join(" | ")}
+        </div>
+      )}
     </div>
   );
 }
@@ -106,14 +247,6 @@ export function KnowledgeMemoryPanel({
       setActionBusy("");
     }
   };
-
-  const wfStatusTone = wf?.running
-    ? "bg-[var(--u5-blue)]"
-    : wf?.status === "failed" || (wf?.errors && wf.errors.length > 0)
-      ? "bg-[var(--u5-bad)]"
-      : wf?.ok
-        ? "bg-[var(--u5-ok)]"
-        : "bg-[var(--u5-warn)]";
 
   return (
     <section className="u5-cq-pane flex flex-col gap-3">
@@ -288,109 +421,12 @@ export function KnowledgeMemoryPanel({
         </div>
       </div>
 
-      {/* Vectorization Automation Workflow Strip */}
       {wf && (
-        <div className="flex flex-col gap-3 border-t border-[var(--u5-hairline)] pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-[length:var(--u5-fs-xs)]">
-              <span className={`h-2 w-2 shrink-0 rounded-full ${wfStatusTone}`} />
-              <span className="font-semibold text-[var(--u5-ink)]">{tr("自动化向量流水线")}</span>
-              <span className="u5-mono rounded bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[var(--u5-ink-2)]">
-                {wf.running ? tr("向量化运行中") : wf.status === "ok" ? tr("定时就绪 (30m)") : wf.status || "idle"}
-              </span>
-              {wf.embedder && (
-                <span className={`u5-mono rounded px-1.5 py-0.5 ${wf.embedder.online ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"}`}>
-                  {wf.embedder.label || wf.embedder.id}
-                  {typeof wf.embedder.latencyMs === "number" ? ` · ${wf.embedder.latencyMs.toFixed(0)}ms` : ""}
-                </span>
-              )}
-              {wf.finishedAt && (
-                <span className="u5-mono text-[var(--u5-ink-3)]">
-                  {tr("上次完成")} {fmtShortTime(wf.finishedAt)}
-                  {wf.durationMs ? ` (${(wf.durationMs / 1000).toFixed(1)}s)` : ""}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={!!actionBusy || wf.running}
-                onClick={() => void triggerVectorRun("lancedb", "all", tr("LanceDB 增量向量化"))}
-                className="u5-btn u5-btn-primary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)]"
-              >
-                {actionBusy === "lancedb:all" ? tr("触发中…") : tr("增量向量化")}
-              </button>
-              <button
-                type="button"
-                disabled={!!actionBusy || wf.running}
-                onClick={() => void triggerVectorRun("lancedb", "memory", tr("仅向量化记忆"))}
-                className="u5-btn u5-btn-secondary h-[26px] px-2 text-[length:var(--u5-fs-xs)]"
-              >
-                {actionBusy === "lancedb:memory" ? tr("触发中…") : tr("仅记忆")}
-              </button>
-              <button
-                type="button"
-                disabled={!!actionBusy}
-                onClick={() => void triggerVectorRun("memfw", undefined, tr("刷新 Qdrant 记忆视图"))}
-                className="u5-btn u5-btn-secondary h-[26px] px-2 text-[length:var(--u5-fs-xs)]"
-              >
-                {actionBusy === "memfw:" ? tr("触发中…") : tr("刷新 Qdrant")}
-              </button>
-              <button
-                type="button"
-                disabled={!!actionBusy}
-                onClick={() => void triggerVectorRun("tunnel_reconnect", undefined, tr("重连算力隧道"))}
-                className="u5-btn u5-btn-secondary h-[26px] px-2 text-[length:var(--u5-fs-xs)]"
-              >
-                {actionBusy === "tunnel_reconnect:" ? tr("重连中…") : tr("重连隧道")}
-              </button>
-            </div>
-          </div>
-
-          {wf.sources && wf.sources.length > 0 && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {wf.sources.map((src) => {
-                const pct = src.total > 0 ? Math.min(100, Math.round((src.indexed * 100) / src.total)) : 0;
-                return (
-                  <div
-                    key={src.id}
-                    className="flex flex-col gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/60 px-3 py-2 text-[length:var(--u5-fs-xs)]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[var(--u5-ink)]">
-                        {src.domain === "memory" ? tr("记忆库 → LanceDB") : src.domain === "knowledge" ? tr("知识库 → LanceDB") : src.id}
-                      </span>
-                      <span className="u5-mono text-[var(--u5-ink-2)]">
-                        {fmtInt(src.indexed)} / {fmtInt(src.total)} ({pct}%)
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-hairline)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--u5-blue)] transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-[var(--u5-ink-3)] u5-mono">
-                      <span>{tr("待增量")} {fmtInt(src.pending)}</span>
-                      <span>
-                        {src.upsertedLastRun
-                          ? `+${fmtInt(src.upsertedLastRun)} docs / ${fmtInt(src.chunksLastRun)} chunks`
-                          : tr("本轮无新增")}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {wf.errors && wf.errors.length > 0 && (
-            <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-bad)]/30 bg-[var(--u5-bad-soft)] px-2.5 py-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
-              {wf.errors.join(" | ")}
-            </div>
-          )}
-        </div>
+        <VectorWorkflowStrip
+          wf={wf}
+          actionBusy={actionBusy}
+          onTrigger={(p, s, l) => void triggerVectorRun(p, s, l)}
+        />
       )}
     </section>
   );
