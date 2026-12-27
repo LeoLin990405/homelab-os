@@ -33,6 +33,7 @@ const ACTION_DESC_ZH: Record<string, () => string> = {
   "machine.service_logs": () => tr("按平台原生方式拉取指定服务最近日志（journalctl / logread / WinEvent / macOS）"),
   "machine.services": () => tr("实时抓取授权主机的运行服务、监听 TCP 端口与 Top 8 进程"),
   "machine.storage_inspect": () => tr("巡检主机挂载点容量与零风险白名单可清理缓存（不含模型与个人数据）"),
+  "machine.upgrade": () => tr("受权限与风险分级保护的跨平台一键系统软件包升级"),
   "nas.apps": () => tr("列出飞牛 NAS 应用中心已装应用及可更新数量"),
   "nas.docker_action": () => tr("受控启动、停止或重启飞牛 NAS Docker 容器"),
   "nas.docker_ls": () => tr("列出飞牛 NAS 上的 Docker 容器与运行状态"),

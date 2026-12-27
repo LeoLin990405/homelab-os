@@ -350,7 +350,16 @@ func (c spokeConfig) pollLoop(ctx context.Context, client *http.Client) {
 
 func (c spokeConfig) executeAndReply(ctx context.Context, client *http.Client, job cp.ActionJob) {
 	defer recoverTask("execute." + job.Action)
-	execCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	timeout := 35 * time.Second
+	if job.Deadline > 0 {
+		if rem := time.Until(time.UnixMilli(job.Deadline)) - 2*time.Second; rem > timeout {
+			timeout = min(rem, 295*time.Second)
+		}
+	}
+	if job.Action == "machine.upgrade" && timeout < 290*time.Second {
+		timeout = 295 * time.Second
+	}
+	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	res, err := c.executeAction(execCtx, job.Action, job.Args)
 	payload := map[string]any{

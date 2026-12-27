@@ -271,12 +271,23 @@ func (c spokeConfig) execMachineOSInspect(ctx context.Context, args map[string]a
 func inspectOpenWrt(ctx context.Context, target nativeHostTarget, kind string) (any, error) {
 	switch kind {
 	case "updates":
-		raw, err := nativeSSHRunner(ctx, target.SSHTarget, "sh -s", "opkg list-upgradable 2>/dev/null || true\n")
+		raw, err := nativeSSHRunner(ctx, target.SSHTarget, "sh -s", openwrtUpdatesInspectScript)
 		if err != nil {
 			return nil, err
 		}
-		items := parseOpkgUpgradable(string(raw))
-		return map[string]any{"host": target.Host, "os": target.OS, "kind": kind, "manager": "opkg", "upgradableCount": len(items), "summary": fmt.Sprintf("%d upgradable opkg packages", len(items)), "items": items, "raw": trimBound(string(raw), 3000)}, nil
+		mgr, user, items := parseOpenWrtUpgradable(string(raw))
+		return map[string]any{
+			"host":            target.Host,
+			"os":              target.OS,
+			"kind":            kind,
+			"manager":         mgr,
+			"permission":      "ready",
+			"user":            user,
+			"upgradableCount": len(items),
+			"summary":         fmt.Sprintf("%d upgradable %s packages", len(items), mgr),
+			"items":           items,
+			"raw":             trimBound(string(raw), 3000),
+		}, nil
 	case "uci":
 		raw, err := nativeSSHRunner(ctx, target.SSHTarget, "sh -s", "for sec in system network dhcp firewall; do uci show \"$sec\" 2>/dev/null; done\n")
 		if err != nil {
@@ -300,13 +311,23 @@ func inspectOpenWrt(ctx context.Context, target nativeHostTarget, kind string) (
 func inspectLinux(ctx context.Context, target nativeHostTarget, kind string) (any, error) {
 	switch kind {
 	case "updates":
-		script := "if command -v apt >/dev/null 2>&1; then echo 'MGR=apt'; apt list --upgradable 2>/dev/null | sed '1d' | head -n 60; elif command -v dnf >/dev/null 2>&1; then echo 'MGR=dnf'; dnf check-update -q 2>/dev/null | head -n 60 || true; else echo 'MGR=none'; fi\n"
-		raw, err := nativeSSHRunner(ctx, target.SSHTarget, "sh -s", script)
+		raw, err := nativeSSHRunner(ctx, target.SSHTarget, "sh -s", linuxUpdatesInspectScript)
 		if err != nil {
 			return nil, err
 		}
-		mgr, items := parseLinuxUpgradable(string(raw))
-		return map[string]any{"host": target.Host, "os": target.OS, "kind": kind, "manager": mgr, "upgradableCount": len(items), "summary": fmt.Sprintf("%d upgradable packages (%s)", len(items), mgr), "items": items, "raw": trimBound(string(raw), 3000)}, nil
+		mgr, perm, user, items := parseLinuxUpgradable(string(raw))
+		return map[string]any{
+			"host":            target.Host,
+			"os":              target.OS,
+			"kind":            kind,
+			"manager":         mgr,
+			"permission":      perm,
+			"user":            user,
+			"upgradableCount": len(items),
+			"summary":         fmt.Sprintf("%d upgradable packages (%s)", len(items), mgr),
+			"items":           items,
+			"raw":             trimBound(string(raw), 3000),
+		}, nil
 	case "info":
 		script := "echo \"HOST=$(uname -n)\"; echo \"KERNEL=$(uname -r)\"; echo \"ARCH=$(uname -m)\"; echo \"CORES=$(nproc 2>/dev/null || echo 0)\"; echo \"UPTIME=$(cut -d. -f1 /proc/uptime 2>/dev/null)\"; [ -f /etc/os-release ] && grep -E '^(PRETTY_NAME|ID|VERSION_ID)=' /etc/os-release || true\n"
 		raw, err := nativeSSHRunner(ctx, target.SSHTarget, "sh -s", script)
@@ -332,7 +353,18 @@ func inspectMacOS(ctx context.Context, target nativeHostTarget, kind string) (an
 			return nil, err
 		}
 		items := parseBrewOutdated(raw)
-		return map[string]any{"host": target.Host, "os": target.OS, "kind": kind, "manager": "homebrew", "upgradableCount": len(items), "summary": fmt.Sprintf("%d outdated Homebrew packages", len(items)), "items": items, "raw": trimBound(string(raw), 3000)}, nil
+		return map[string]any{
+			"host":            target.Host,
+			"os":              target.OS,
+			"kind":            kind,
+			"manager":         "homebrew",
+			"permission":      "ready",
+			"user":            localMacUser(target),
+			"upgradableCount": len(items),
+			"summary":         fmt.Sprintf("%d outdated Homebrew packages", len(items)),
+			"items":           items,
+			"raw":             trimBound(string(raw), 3000),
+		}, nil
 	case "pmset":
 		raw, err := runLocalOrSSH(ctx, target, "pmset -g\n", "pmset", "-g")
 		if err != nil {
@@ -366,6 +398,24 @@ func inspectMacOS(ctx context.Context, target nativeHostTarget, kind string) (an
 
 func inspectWindows(ctx context.Context, target nativeHostTarget, kind string) (any, error) {
 	switch kind {
+	case "updates":
+		raw, err := runWindowsPS(ctx, target.SSHTarget, winUpdatesInspectPS)
+		if err != nil {
+			return nil, err
+		}
+		mgr, user, items := parseWingetUpgradable(string(raw))
+		return map[string]any{
+			"host":            target.Host,
+			"os":              target.OS,
+			"kind":            kind,
+			"manager":         mgr,
+			"permission":      "ready",
+			"user":            user,
+			"upgradableCount": len(items),
+			"summary":         fmt.Sprintf("%d upgradable %s packages", len(items), mgr),
+			"items":           items,
+			"raw":             trimBound(string(raw), 3000),
+		}, nil
 	case "wsl":
 		raw, err := runWindowsPS(ctx, target.SSHTarget, "$env:WSL_UTF8='1'; wsl.exe --list --verbose\n")
 		if err != nil {
@@ -438,21 +488,6 @@ func (c spokeConfig) execMachinePower(ctx context.Context, args map[string]any) 
 	}
 }
 
-func parseOpkgUpgradable(raw string) []map[string]any {
-	var items []map[string]any
-	for _, line := range strings.Split(raw, "\n") {
-		parts := strings.Split(strings.TrimSpace(line), " - ")
-		if len(parts) < 3 {
-			continue
-		}
-		items = append(items, map[string]any{"name": strings.TrimSpace(parts[0]), "current": strings.TrimSpace(parts[1]), "latest": strings.TrimSpace(parts[2])})
-		if len(items) >= 50 {
-			break
-		}
-	}
-	return items
-}
-
 func parseSafeUCISummary(raw string) (map[string]any, []map[string]any, string) {
 	counts := map[string]int{}
 	var items []map[string]any
@@ -480,33 +515,6 @@ func parseSafeUCISummary(raw string) (map[string]any, []map[string]any, string) 
 	return sections, items, strings.Join(safeLines, "\n")
 }
 
-func parseLinuxUpgradable(raw string) (string, []map[string]any) {
-	mgr := "none"
-	var items []map[string]any
-	for _, line := range strings.Split(raw, "\n") {
-		s := strings.TrimSpace(line)
-		if s == "" {
-			continue
-		}
-		if strings.HasPrefix(s, "MGR=") {
-			mgr = strings.TrimPrefix(s, "MGR=")
-			continue
-		}
-		fields := strings.Fields(s)
-		if mgr == "apt" {
-			if slash := strings.IndexByte(s, '/'); slash > 0 && len(fields) >= 2 {
-				items = append(items, map[string]any{"name": s[:slash], "latest": fields[1]})
-			}
-		} else if mgr == "dnf" && len(fields) >= 2 {
-			items = append(items, map[string]any{"name": fields[0], "latest": fields[1]})
-		}
-		if len(items) >= 50 {
-			break
-		}
-	}
-	return mgr, items
-}
-
 func parseBrewOutdated(raw []byte) []map[string]any {
 	var doc struct {
 		Formulae []struct {
@@ -523,13 +531,13 @@ func parseBrewOutdated(raw []byte) []map[string]any {
 	if err := json.Unmarshal([]byte(extractJSONObject(string(raw))), &doc); err != nil {
 		return nil
 	}
-	var items []map[string]any
+	items := make([]map[string]any, 0, len(doc.Formulae)+len(doc.Casks))
 	for _, f := range doc.Formulae {
 		cur := ""
 		if len(f.InstalledVersions) > 0 {
 			cur = f.InstalledVersions[0]
 		}
-		items = append(items, map[string]any{"name": f.Name, "kind": "formula", "current": cur, "latest": f.CurrentVersion})
+		items = append(items, map[string]any{"name": f.Name, "kind": "formula", "current": cur, "target": f.CurrentVersion})
 	}
 	for _, c := range doc.Casks {
 		cur := ""
@@ -538,7 +546,7 @@ func parseBrewOutdated(raw []byte) []map[string]any {
 		} else if list, ok := c.InstalledVersions.([]any); ok && len(list) > 0 {
 			cur = fmt.Sprint(list[0])
 		}
-		items = append(items, map[string]any{"name": c.Name, "kind": "cask", "current": cur, "latest": c.CurrentVersion})
+		items = append(items, map[string]any{"name": c.Name, "kind": "cask", "current": cur, "target": c.CurrentVersion})
 	}
 	return items
 }

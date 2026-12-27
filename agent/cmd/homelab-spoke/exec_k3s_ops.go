@@ -375,6 +375,8 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 		return c.execMachineOSInspect(ctx, args)
 	case action == "machine.power":
 		return c.execMachinePower(ctx, args)
+	case action == "machine.upgrade":
+		return c.execMachineUpgrade(ctx, args)
 	case action == "machine.memory_inspect":
 		return c.execMachineMemoryInspect(ctx, args)
 	case action == "machine.storage_inspect":

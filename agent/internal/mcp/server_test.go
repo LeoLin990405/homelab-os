@@ -109,6 +109,12 @@ func (f *fakeBackend) JobsCancel(_ context.Context, jobID string, _ registry.Act
 func (f *fakeBackend) TopologyHome(_ context.Context) (any, error) {
 	return map[string]any{"ok": true, "summary": map[string]int{"routers": 2}, "tree": map[string]any{"id": "internet", "kind": "internet"}}, nil
 }
+func (f *fakeBackend) UpdatesStatus(_ context.Context, refresh bool) (any, error) {
+	return map[string]any{"ok": true, "cached": !refresh, "summary": map[string]int{"totalHosts": 2, "upgradableHosts": 1}, "hosts": []any{}}, nil
+}
+func (f *fakeBackend) MachineUpgrade(_ context.Context, req MachineUpgradeRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "jobs": []any{map[string]any{"id": "job_upg1", "host": req.Host, "label": "upgrade:" + req.Host, "status": "running"}}, "skipped": []any{}}, nil
+}
 func (f *fakeBackend) DispatchAction(_ context.Context, action string, args map[string]any, _ registry.Actor) (json.RawMessage, error) {
 	raw, _ := json.Marshal(map[string]any{"ok": true, "action": action, "args": args})
 	return raw, nil
@@ -621,11 +627,12 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 			t.Fatalf("ops token calling %s failed: %d %s", tc.name, rec.Code, rec.Body.String())
 		}
 	}
-	// v4.2 Hub MCP tools: read-only tools allowed on readTok; job run/cancel denied on readTok & allowed on opsTok.
+	// v4.2 + v4.4 Hub MCP tools: read-only tools allowed on readTok; job/upgrade ops denied on readTok & allowed on opsTok.
 	for _, tc := range []struct{ name, args string }{
 		{"homelab_compute_capacity", `{"os":"linux","minMemGb":4}`},
 		{"homelab_jobs_list", `{}`},
 		{"homelab_topology_home", `{}`},
+		{"homelab_updates_status", `{"refresh":true}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -635,6 +642,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	for _, tc := range []struct{ name, args string }{
 		{"homelab_jobs_run", `{"host":"k3s-1","cmd":"uname -a","label":"probe"}`},
 		{"homelab_jobs_cancel", `{"jobId":"job_test1"}`},
+		{"homelab_machine_upgrade", `{"host":"k3s-1","confirm":false}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -646,7 +654,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		}
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 56 {
-		t.Fatalf("expected 56 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 58 {
+		t.Fatalf("expected 58 total MCP tools for full token, got %d", got)
 	}
 }

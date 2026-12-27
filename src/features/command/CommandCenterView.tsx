@@ -279,17 +279,28 @@ function SmartInsightsColumn({
 function CommandQuickActions({
   onOpenTerminal,
   onOpenDesktop,
+  onOpenUpdates,
   onOpenPortal,
   onOpenComputeScheduler,
 }: {
   onOpenTerminal?: () => void;
   onOpenDesktop?: () => void;
+  onOpenUpdates?: () => void;
   onOpenPortal?: () => void;
   onOpenComputeScheduler?: () => void;
 }) {
-  if (!onOpenTerminal && !onOpenDesktop && !onOpenPortal && !onOpenComputeScheduler) return null;
+  if (!onOpenTerminal && !onOpenDesktop && !onOpenUpdates && !onOpenPortal && !onOpenComputeScheduler) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {onOpenUpdates && (
+        <button
+          type="button"
+          onClick={onOpenUpdates}
+          className="u5-tactile u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+        >
+          {tr("系统更新")}
+        </button>
+      )}
       {onOpenComputeScheduler && (
         <button
           type="button"
@@ -337,6 +348,7 @@ export function CommandCenterView({
   onOpenPortal,
   onOpenTerminal,
   onOpenDesktop,
+  onOpenUpdates,
   onOpenComputeScheduler,
   onOpenStorage,
   onOpenCompute,
@@ -349,6 +361,7 @@ export function CommandCenterView({
   onOpenPortal?: () => void;
   onOpenTerminal?: () => void;
   onOpenDesktop?: () => void;
+  onOpenUpdates?: () => void;
   onOpenComputeScheduler?: () => void;
   onOpenStorage: () => void;
   onOpenCompute: () => void;
@@ -489,6 +502,7 @@ export function CommandCenterView({
               <CommandQuickActions
                 onOpenTerminal={onOpenTerminal}
                 onOpenDesktop={onOpenDesktop}
+                onOpenUpdates={onOpenUpdates}
                 onOpenPortal={onOpenPortal}
                 onOpenComputeScheduler={onOpenComputeScheduler}
               />
@@ -554,7 +568,7 @@ export function CommandCenterView({
               {onlineSpokes.length > 0 ? onlineSpokes.map((s) => s.id).join(" + ") : tr("离线")}
             </span>
             <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 56` : tr("等待双向 Spoke 接入")}
+              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 58` : tr("等待双向 Spoke 接入")}
             </span>
           </button>
         </section>

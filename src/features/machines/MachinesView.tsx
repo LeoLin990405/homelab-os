@@ -7,6 +7,7 @@ import { DiscoveryPanel } from "./DiscoveryPanel";
 import { MachineStatusPage } from "./MachineStatusPage";
 import { MachinesRankTable, type MachineSortKey } from "./MachinesRankTable";
 import { RemoteDesktopView } from "../portal/RemoteDesktopView";
+import { SystemUpdatesView } from "../updates/SystemUpdatesView";
 import type { FleetNode, SpokeHostDetail, SpokeNASSnapshot, SpokeThermalHost } from "../../types/network";
 
 function MachineCardItem({
@@ -326,6 +327,10 @@ export function MachinesView({
 
   if (tab === "desktop" && !activeNode) {
     return <RemoteDesktopView compact={compact} onOpenTerminal={onOpenTerminal} />;
+  }
+
+  if (tab === "updates" && !activeNode) {
+    return <SystemUpdatesView onSelectMachine={onSelectMachine} onOpenTerminal={onOpenTerminal} />;
   }
 
   if (activeNode) {

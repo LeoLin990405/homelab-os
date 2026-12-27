@@ -127,6 +127,10 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 		return app.cmdJob(ctx, args)
 	case "topology", "topo":
 		return app.cmdTopology(ctx, args)
+	case "updates":
+		return app.cmdUpdates(ctx, args)
+	case "upgrade":
+		return app.cmdUpgrade(ctx, args)
 	default:
 		return fmt.Errorf("unknown subcommand %q (run 'hl --help' for usage)", subcmd)
 	}
@@ -341,6 +345,8 @@ Commands:
                                                    Rank compute hosts by idle capacity score and active workloads
   job <ls|run|cancel> [args...]                    List, launch, or cancel managed remote compute jobs
   topology [--router <id>] [--online]              Full-home multi-router topology tree (alias: topo)
+  updates [--refresh]                              Fleet package update inventory across all OS families
+  upgrade <host|--all-ready> [--confirm]           Trigger safe package upgrade jobs via Hub update center
 
 Config:
   Reads HOMELAB_HUB_URL (or HOMELAB_MCP_URL) and HOMELAB_API_TOKEN from

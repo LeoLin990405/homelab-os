@@ -331,6 +331,29 @@ func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
 					},
 				},
 			})
+		case "/api/v2/updates":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"generatedAt": 1735000000000, "cached": r.URL.Query().Get("refresh") != "1",
+				"summary": map[string]any{"totalHosts": 2, "onlineHosts": 2, "upgradableHosts": 2, "totalPackages": 7, "readyHosts": 1, "needsSudoHosts": 1},
+				"hosts": []map[string]any{
+					{"id": "k3s-01", "name": "K3s 01", "os": "linux", "online": true, "manager": "apt", "permission": "ready", "riskTier": "safe_1click", "canUpgrade": true, "upgradableCount": 2},
+					{"id": "arch-box", "name": "Arch Box", "os": "linux", "online": true, "manager": "pacman", "permission": "needs_sudo", "riskTier": "safe_1click", "canUpgrade": false, "upgradableCount": 5},
+				},
+			})
+		case "/api/v2/updates/upgrade":
+			host, _ := rec.Body["host"].(string)
+			if host == "" {
+				host = "k3s-01"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"jobs": []map[string]any{
+					{"id": "job_upg1", "host": host, "label": "upgrade:" + host, "status": "running"},
+				},
+				"skipped": []map[string]any{
+					{"host": "arch-box", "reason": "needs_sudo"},
+				},
+			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
@@ -951,5 +974,58 @@ func TestTopologyCommand(t *testing.T) {
 	// 5. unknown --router returns error
 	if code, _, errOut := runWithMock(t, srv.URL, "topo", "--router", "no-such-node"); code == 0 || !strings.Contains(errOut, "not found") {
 		t.Fatalf("expected not found error, got code=%d err=%s", code, errOut)
+	}
+}
+
+func TestUpdatesAndUpgradeCommands(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	// 1. hl updates --refresh
+	code, out, errOut := runWithMock(t, srv.URL, "updates", "--refresh")
+	if code != 0 || !strings.Contains(out, "Fleet Updates (live)") || !strings.Contains(out, "linux/pacman") || !strings.Contains(out, "needs_sudo") {
+		t.Fatalf("hl updates failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	mu.Lock()
+	uReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if uReq.Path != "/api/v2/updates" || uReq.Query != "refresh=1" {
+		t.Fatalf("unexpected updates request: %+v", uReq)
+	}
+
+	// 2. hl updates --json
+	code, out, errOut = runWithMock(t, srv.URL, "updates", "--json")
+	if code != 0 || !json.Valid([]byte(out)) {
+		t.Fatalf("hl updates --json failed: code=%d err=%s", code, errOut)
+	}
+
+	// 3. hl upgrade <host> --confirm
+	code, out, errOut = runWithMock(t, srv.URL, "upgrade", "router-1", "--confirm")
+	if code != 0 || !strings.Contains(out, "job_upg1") || !strings.Contains(out, "arch-box") {
+		t.Fatalf("hl upgrade host failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	mu.Lock()
+	upgReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if upgReq.Path != "/api/v2/updates/upgrade" || upgReq.Body["host"] != "router-1" || upgReq.Body["confirm"] != true || upgReq.Body["allReady"] != false {
+		t.Fatalf("unexpected upgrade payload: %+v", upgReq)
+	}
+
+	// 4. hl upgrade --all-ready
+	if code, _, errOut := runWithMock(t, srv.URL, "upgrade", "--all-ready"); code != 0 {
+		t.Fatalf("hl upgrade --all-ready failed: %s", errOut)
+	}
+	mu.Lock()
+	allReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if allReq.Body["allReady"] != true || allReq.Body["host"] != "" {
+		t.Fatalf("unexpected upgrade --all-ready payload: %+v", allReq)
+	}
+
+	// 5. Reject missing target or combining host + --all-ready.
+	if code, _, _ := runWithMock(t, srv.URL, "upgrade"); code == 0 {
+		t.Fatal("expected error when neither host nor --all-ready provided")
+	}
+	if code, _, _ := runWithMock(t, srv.URL, "upgrade", "k3s-01", "--all-ready"); code == 0 {
+		t.Fatal("expected error when combining host and --all-ready")
 	}
 }

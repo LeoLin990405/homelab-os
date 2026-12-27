@@ -405,6 +405,12 @@ type JobsRunRequest struct {
 	Label string `json:"label,omitempty"`
 }
 
+type MachineUpgradeRequest struct {
+	Host     string `json:"host,omitempty"`
+	Confirm  bool   `json:"confirm,omitempty"`
+	AllReady bool   `json:"allReady,omitempty"`
+}
+
 type Backend interface {
 	MCPEnabled(now time.Time) bool
 	Overview(ctx context.Context) OverviewSummary
@@ -425,6 +431,8 @@ type Backend interface {
 	JobsRun(ctx context.Context, req JobsRunRequest, actor registry.Actor) (any, error)
 	JobsCancel(ctx context.Context, jobID string, actor registry.Actor) (any, error)
 	TopologyHome(ctx context.Context) (any, error)
+	UpdatesStatus(ctx context.Context, refresh bool) (any, error)
+	MachineUpgrade(ctx context.Context, req MachineUpgradeRequest, actor registry.Actor) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 

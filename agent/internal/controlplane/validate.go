@@ -633,6 +633,24 @@ func machineNativeSpecs() []ActionSpec {
 				return nil
 			},
 		},
+		{
+			Name: "machine.upgrade", Tier: "L1", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Run non-destructive package manager upgrade on an authorized host (openwrt requires confirm=true; blocked/readonly/fnOS rejected)", TimeoutSec: 300,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				if strings.EqualFold(strArg(args, "host"), "q2c") {
+					return errors.New("host is readonly and cannot be upgraded")
+				}
+				if args != nil && args["confirm"] != nil {
+					if _, ok := args["confirm"].(bool); !ok {
+						return errors.New("confirm must be a boolean")
+					}
+				}
+				return nil
+			},
+		},
 	}
 }
 

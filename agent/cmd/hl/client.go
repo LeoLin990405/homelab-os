@@ -328,6 +328,71 @@ type HomeTopologyResponse struct {
 	Tree        HomeTopoNode        `json:"tree"`
 }
 
+// UpdatePackageItem mirrors one upgradable package row from GET /api/v2/updates.
+type UpdatePackageItem struct {
+	Name    string `json:"name"`
+	Current string `json:"current,omitempty"`
+	Target  string `json:"target,omitempty"`
+}
+
+// FleetUpdatesSummary mirrors summary counters from GET /api/v2/updates.
+type FleetUpdatesSummary struct {
+	TotalHosts      int `json:"totalHosts"`
+	OnlineHosts     int `json:"onlineHosts"`
+	UpgradableHosts int `json:"upgradableHosts"`
+	TotalPackages   int `json:"totalPackages"`
+	ReadyHosts      int `json:"readyHosts"`
+	NeedsSudoHosts  int `json:"needsSudoHosts"`
+	GuardedHosts    int `json:"guardedHosts"`
+	AdvisoryHosts   int `json:"advisoryHosts"`
+	ReadonlyHosts   int `json:"readonlyHosts"`
+	RunningJobs     int `json:"runningJobs"`
+}
+
+// HostUpdateStatus mirrors one host row from GET /api/v2/updates.
+type HostUpdateStatus struct {
+	ID              string              `json:"id"`
+	Name            string              `json:"name"`
+	Group           string              `json:"group,omitempty"`
+	Role            string              `json:"role,omitempty"`
+	OS              string              `json:"os,omitempty"`
+	Online          bool                `json:"online"`
+	Manager         string              `json:"manager,omitempty"`
+	Permission      string              `json:"permission,omitempty"`
+	RiskTier        string              `json:"riskTier,omitempty"`
+	CanUpgrade      bool                `json:"canUpgrade"`
+	RequiresConfirm bool                `json:"requiresConfirm"`
+	UpgradableCount int                 `json:"upgradableCount"`
+	Packages        []UpdatePackageItem `json:"packages,omitempty"`
+	SSHUser         string              `json:"sshUser,omitempty"`
+	SudoSetupSteps  []string            `json:"sudoSetupSteps,omitempty"`
+	AdvisoryNote    string              `json:"advisoryNote,omitempty"`
+	CheckedAt       int64               `json:"checkedAt,omitempty"`
+	Error           string              `json:"error,omitempty"`
+	LastUpgradeJob  *ManagedJob         `json:"lastUpgradeJob,omitempty"`
+}
+
+// FleetUpdatesResponse mirrors GET /api/v2/updates.
+type FleetUpdatesResponse struct {
+	GeneratedAt int64               `json:"generatedAt"`
+	Cached      bool                `json:"cached"`
+	Summary     FleetUpdatesSummary `json:"summary"`
+	Hosts       []HostUpdateStatus  `json:"hosts"`
+}
+
+// UpgradeSkippedEntry mirrors one skipped host from POST /api/v2/updates/upgrade.
+type UpgradeSkippedEntry struct {
+	Host   string `json:"host"`
+	Reason string `json:"reason"`
+}
+
+// UpgradeTriggerResponse mirrors POST /api/v2/updates/upgrade.
+type UpgradeTriggerResponse struct {
+	OK      bool                  `json:"ok"`
+	Jobs    []ManagedJob          `json:"jobs"`
+	Skipped []UpgradeSkippedEntry `json:"skipped,omitempty"`
+}
+
 func defaultEnvFilePath() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -617,5 +682,26 @@ func (c *Client) CancelJob(ctx context.Context, id string) (JobActionResponse, j
 func (c *Client) GetHomeTopology(ctx context.Context) (HomeTopologyResponse, json.RawMessage, error) {
 	var res HomeTopologyResponse
 	raw, err := c.doJSON(ctx, http.MethodGet, "/api/v2/topology/home", nil, &res)
+	return res, raw, err
+}
+
+func (c *Client) GetUpdates(ctx context.Context, refresh bool) (FleetUpdatesResponse, json.RawMessage, error) {
+	path := "/api/v2/updates"
+	if refresh {
+		path += "?refresh=1"
+	}
+	var res FleetUpdatesResponse
+	raw, err := c.doJSON(ctx, http.MethodGet, path, nil, &res)
+	return res, raw, err
+}
+
+func (c *Client) PostUpgrade(ctx context.Context, host string, confirm, allReady bool) (UpgradeTriggerResponse, json.RawMessage, error) {
+	body := map[string]any{
+		"host":     strings.TrimSpace(host),
+		"confirm":  confirm,
+		"allReady": allReady,
+	}
+	var res UpgradeTriggerResponse
+	raw, err := c.doJSON(ctx, http.MethodPost, "/api/v2/updates/upgrade", body, &res)
 	return res, raw, err
 }

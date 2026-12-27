@@ -349,3 +349,98 @@ func TestNativeStdoutNoiseResilienceAndPSPreamble(t *testing.T) {
 		t.Fatalf("failed to parse windows info with trailing CLIXML: %+v", infoMap)
 	}
 }
+
+func TestUpdatesInspectAllManagersAndMachineUpgrade(t *testing.T) {
+	spokePolicy.resetForTest(testFixturePolicy())
+	t.Cleanup(func() { spokePolicy.resetForTest(model.SpokePolicy{}) })
+	origSSH := nativeSSHRunner
+	origUpgSSH := upgradeSSHRunner
+	defer func() {
+		nativeSSHRunner = origSSH
+		upgradeSSHRunner = origUpgSSH
+	}()
+
+	cfg := spokeConfig{SpokeID: "other-spoke"}
+
+	// 1. Linux pacman + needs_sudo + user
+	nativeSSHRunner = func(_ context.Context, sshTarget, _, _ string) ([]byte, error) {
+		switch sshTarget {
+		case "k3s-1":
+			return []byte("USER=opsuser\nMGR=pacman\nPERM=needs_sudo\nlinux 6.12.1-1 -> 6.12.3-1\nmesa 24.3.0-1 -> 24.3.2-1\n"), nil
+		case "router-1-direct":
+			return []byte("USER=root\nMGR=apk\nInstalled:                                Available:\ncurl-8.11.0-r1                          < 8.12.0-r1\n"), nil
+		case "win-1":
+			return []byte("USER=winuser\nMGR=winget\nName            Id              Version  Available  Source\n----------------------------------------------------------\nGit             Git.Git         2.47.0   2.48.0     winget\n1 upgrades available.\n"), nil
+		}
+		return nil, nil
+	}
+
+	pacRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "k3s-1", "kind": "updates"})
+	if err != nil {
+		t.Fatalf("pacman updates inspect failed: %v", err)
+	}
+	pm := pacRes.(map[string]any)
+	if pm["manager"] != "pacman" || pm["permission"] != "needs_sudo" || pm["user"] != "opsuser" || pm["upgradableCount"].(int) != 2 {
+		t.Fatalf("unexpected pacman inspect: %+v", pm)
+	}
+	pItems := pm["items"].([]map[string]any)
+	if pItems[0]["name"] != "linux" || pItems[0]["current"] != "6.12.1-1" || pItems[0]["target"] != "6.12.3-1" {
+		t.Fatalf("unexpected pacman item[0]: %+v", pItems[0])
+	}
+
+	apkRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "router-1", "kind": "updates"})
+	if err != nil {
+		t.Fatalf("apk updates inspect failed: %v", err)
+	}
+	am := apkRes.(map[string]any)
+	if am["manager"] != "apk" || am["permission"] != "ready" || am["upgradableCount"].(int) != 1 {
+		t.Fatalf("unexpected apk inspect: %+v", am)
+	}
+	aItems := am["items"].([]map[string]any)
+	if aItems[0]["name"] != "curl" || aItems[0]["current"] != "8.11.0-r1" || aItems[0]["target"] != "8.12.0-r1" {
+		t.Fatalf("unexpected apk item[0]: %+v", aItems[0])
+	}
+
+	winRes, err := cfg.execMachineOSInspect(context.Background(), map[string]any{"host": "win-1", "kind": "updates"})
+	if err != nil {
+		t.Fatalf("winget updates inspect failed: %v", err)
+	}
+	wm := winRes.(map[string]any)
+	if wm["manager"] != "winget" || wm["permission"] != "ready" || wm["user"] != "winuser" || wm["upgradableCount"].(int) != 1 {
+		t.Fatalf("unexpected winget inspect: %+v", wm)
+	}
+
+	// 2. machine.upgrade guardrails: blocked, q2c, NAS profile, openwrt without confirm.
+	var called bool
+	upgradeSSHRunner = func(_ context.Context, _, _, _ string) ([]byte, error) {
+		called = true
+		return []byte("MGR=apt\n0 upgraded\n"), nil
+	}
+	for _, args := range []map[string]any{
+		{"host": "isolated-host"},
+		{"host": "q2c"},
+		{"host": "nas-1"},
+		{"host": "router-1"},
+		{"host": "router-1", "confirm": false},
+	} {
+		called = false
+		if _, err := cfg.execMachineUpgrade(context.Background(), args); err == nil {
+			t.Fatalf("expected machine.upgrade(%v) to be rejected", args)
+		}
+		if called {
+			t.Fatalf("upgrade SSH should not run for rejected args %v", args)
+		}
+	}
+
+	// 3. machine.upgrade allowed for linux & confirmed openwrt.
+	res, err := cfg.execMachineUpgrade(context.Background(), map[string]any{"host": "k3s-1"})
+	if err != nil {
+		t.Fatalf("linux machine.upgrade failed: %v", err)
+	}
+	if rm := res.(map[string]any); rm["ok"] != true || rm["manager"] != "apt" {
+		t.Fatalf("unexpected linux upgrade result: %+v", rm)
+	}
+	if _, err := cfg.execMachineUpgrade(context.Background(), map[string]any{"host": "router-1", "confirm": true}); err != nil {
+		t.Fatalf("confirmed openwrt machine.upgrade failed: %v", err)
+	}
+}

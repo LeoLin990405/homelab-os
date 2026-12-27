@@ -448,6 +448,18 @@ func (b aiBackend) TopologyHome(_ context.Context) (any, error) {
 	return buildHomeTopologyPayload(b.a), nil
 }
 
+func (b aiBackend) UpdatesStatus(ctx context.Context, refresh bool) (any, error) {
+	return buildFleetUpdatesPayload(ctx, b.a, refresh), nil
+}
+
+func (b aiBackend) MachineUpgrade(ctx context.Context, req mcp.MachineUpgradeRequest, actor registry.Actor) (any, error) {
+	res, _, _, err := triggerFleetUpgrade(ctx, b.a, req, actor.Label)
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
 func (b aiBackend) DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error) {
 	rec, err := b.a.actionBus().Dispatch(ctx, action, args, actor.Label)
 	if err != nil {

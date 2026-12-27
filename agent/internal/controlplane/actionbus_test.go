@@ -301,4 +301,22 @@ func TestWorkspaceActionsValidation(t *testing.T) {
 	if err := specs["desktop.screenshot"].validate(map[string]any{"host": "mac-1"}); err != nil {
 		t.Fatalf("desktop.screenshot valid args failed: %v", err)
 	}
+
+	// machine.upgrade validation
+	upgSpec, ok := specs["machine.upgrade"]
+	if !ok || upgSpec.Tier != "L1" || upgSpec.TimeoutSec != 300 {
+		t.Fatalf("unexpected machine.upgrade spec: ok=%v spec=%+v", ok, upgSpec)
+	}
+	if err := upgSpec.validate(map[string]any{"host": "k3s-1", "confirm": false}); err != nil {
+		t.Fatalf("machine.upgrade valid host failed: %v", err)
+	}
+	if err := upgSpec.validate(map[string]any{"host": "isolated-host"}); err == nil {
+		t.Fatal("machine.upgrade should reject blocked host")
+	}
+	if err := upgSpec.validate(map[string]any{"host": "q2c"}); err == nil {
+		t.Fatal("machine.upgrade should reject readonly q2c host")
+	}
+	if err := upgSpec.validate(map[string]any{"host": "k3s-1", "confirm": "yes"}); err == nil {
+		t.Fatal("machine.upgrade should reject non-bool confirm")
+	}
 }

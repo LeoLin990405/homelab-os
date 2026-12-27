@@ -703,3 +703,79 @@ export function fetchHomeTopology(signal?: AbortSignal): Promise<HomeTopologyRes
     timeoutMs: 10000,
   });
 }
+
+export interface UpdatePackageItem {
+  name: string;
+  current: string;
+  target: string;
+}
+
+export interface HostUpdateStatus {
+  id: string;
+  name: string;
+  group?: string;
+  role?: string;
+  os?: string;
+  online: boolean;
+  manager: "apt" | "dnf" | "pacman" | "homebrew" | "winget" | "opkg" | "apk" | "none" | string;
+  permission: "ready" | "needs_sudo" | "advisory" | "readonly" | "offline" | string;
+  riskTier: "safe_1click" | "guarded_confirm" | "advisory" | "readonly" | string;
+  canUpgrade: boolean;
+  requiresConfirm: boolean;
+  upgradableCount: number;
+  packages?: UpdatePackageItem[];
+  sshUser?: string;
+  sudoSetupSteps?: string[];
+  advisoryNote?: string;
+  checkedAt?: number;
+  error?: string;
+  lastUpgradeJob?: ManagedJob | null;
+}
+
+export interface FleetUpdatesSummary {
+  totalHosts: number;
+  onlineHosts: number;
+  upgradableHosts: number;
+  totalPackages: number;
+  readyHosts: number;
+  needsSudoHosts: number;
+  guardedHosts: number;
+  advisoryHosts: number;
+  readonlyHosts: number;
+  runningJobs: number;
+}
+
+export interface FleetUpdatesResponse {
+  generatedAt: number;
+  cached?: boolean;
+  summary: FleetUpdatesSummary;
+  hosts: HostUpdateStatus[];
+}
+
+export interface UpgradeTriggerRequest {
+  host?: string;
+  confirm?: boolean;
+  allReady?: boolean;
+}
+
+export interface UpgradeTriggerResponse {
+  ok: boolean;
+  jobs: ManagedJob[];
+  skipped?: Array<{ host: string; reason: string }>;
+}
+
+export function fetchFleetUpdates(refresh = false, signal?: AbortSignal): Promise<FleetUpdatesResponse> {
+  return httpGet<FleetUpdatesResponse>(refresh ? "/api/v2/updates?refresh=1" : "/api/v2/updates", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: refresh ? 45000 : 25000,
+  });
+}
+
+export function triggerFleetUpgrade(req: UpgradeTriggerRequest): Promise<UpgradeTriggerResponse> {
+  return httpPost<UpgradeTriggerResponse>("/api/v2/updates/upgrade", { ...req }, {
+    credentials: "same-origin",
+    timeoutMs: 15000,
+  });
+}
