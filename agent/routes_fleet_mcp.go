@@ -460,6 +460,10 @@ func (b aiBackend) MachineUpgrade(ctx context.Context, req mcp.MachineUpgradeReq
 	return res, nil
 }
 
+func (b aiBackend) EnergyStatus(ctx context.Context, refresh bool) (any, error) {
+	return buildEnergyPayload(ctx, b.a, refresh), nil
+}
+
 func (b aiBackend) DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error) {
 	rec, err := b.a.actionBus().Dispatch(ctx, action, args, actor.Label)
 	if err != nil {

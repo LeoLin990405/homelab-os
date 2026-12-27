@@ -115,6 +115,9 @@ func (f *fakeBackend) UpdatesStatus(_ context.Context, refresh bool) (any, error
 func (f *fakeBackend) MachineUpgrade(_ context.Context, req MachineUpgradeRequest, _ registry.Actor) (any, error) {
 	return map[string]any{"ok": true, "jobs": []any{map[string]any{"id": "job_upg1", "host": req.Host, "label": "upgrade:" + req.Host, "status": "running"}}, "skipped": []any{}}, nil
 }
+func (f *fakeBackend) EnergyStatus(_ context.Context, refresh bool) (any, error) {
+	return map[string]any{"configured": true, "online": true, "bridgeState": "online", "refresh": refresh, "summary": map[string]any{"totalPowerW": 420.5}, "plugs": []any{}, "history": []any{}}, nil
+}
 func (f *fakeBackend) DispatchAction(_ context.Context, action string, args map[string]any, _ registry.Actor) (json.RawMessage, error) {
 	raw, _ := json.Marshal(map[string]any{"ok": true, "action": action, "args": args})
 	return raw, nil
@@ -627,12 +630,13 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 			t.Fatalf("ops token calling %s failed: %d %s", tc.name, rec.Code, rec.Body.String())
 		}
 	}
-	// v4.2 + v4.4 Hub MCP tools: read-only tools allowed on readTok; job/upgrade ops denied on readTok & allowed on opsTok.
+	// v4.2 + v4.4 + v4.5 Hub MCP tools: read-only tools allowed on readTok; job/upgrade ops denied on readTok & allowed on opsTok.
 	for _, tc := range []struct{ name, args string }{
 		{"homelab_compute_capacity", `{"os":"linux","minMemGb":4}`},
 		{"homelab_jobs_list", `{}`},
 		{"homelab_topology_home", `{}`},
 		{"homelab_updates_status", `{"refresh":true}`},
+		{"homelab_energy_status", `{"refresh":true}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -654,7 +658,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		}
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 58 {
-		t.Fatalf("expected 58 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 59 {
+		t.Fatalf("expected 59 total MCP tools for full token, got %d", got)
 	}
 }

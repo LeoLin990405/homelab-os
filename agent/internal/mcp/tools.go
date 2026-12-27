@@ -314,6 +314,15 @@ var allTools = []struct {
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_energy_status",
+			Description: "Read real-time Homelab rack power and energy telemetry from Zigbee2MQTT smart plugs (live watts, voltage, current, today/24h/cumulative kWh, estimated daily/monthly cost, 24h peak, per-plug share, and rolling history; strictly read-only).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"refresh": map[string]any{"type": "boolean"}}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func tokenCanUseScope(tok *auth.TokenInfo, scope string) bool {
@@ -590,7 +599,7 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_jobs_list", "homelab_topology_home", "homelab_updates_status":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_jobs_list", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_machine_upgrade":
@@ -601,193 +610,6 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			return s.handleSpokeToolCall(ctx, req.ID, st, args, tok, actor, modern)
 		}
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
-	}
-}
-
-func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMessage, name string, args json.RawMessage, tok *auth.TokenInfo, actor registry.Actor, modern bool) rpcResponse {
-	if !tok.HasScope(auth.ScopeRead) {
-		return toolTextResult(reqID, map[string]any{"error": "insufficient scope: read required"}, true, modern)
-	}
-	switch name {
-	case "homelab_fleet_status":
-		var in FleetStatusRequest
-		if err := json.Unmarshal(args, &in); err != nil {
-			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-		}
-		return toolTextResult(reqID, s.Backend.FleetStatus(ctx, in), false, modern)
-	case "homelab_fleet_node":
-		var in FleetNodeRequest
-		if err := json.Unmarshal(args, &in); err != nil {
-			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-		}
-		res, err := s.Backend.FleetNode(ctx, in, actor)
-		if err != nil {
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		return toolTextResult(reqID, res, false, modern)
-	case "homelab_fleet_alerts":
-		return toolTextResult(reqID, s.Backend.FleetAlerts(ctx), false, modern)
-	case "homelab_proxy_status":
-		return toolTextResult(reqID, s.Backend.ProxyStatus(ctx), false, modern)
-	case "homelab_gateway_services":
-		return toolTextResult(reqID, s.Backend.GatewayServices(ctx), false, modern)
-	case "homelab_egress_audit":
-		var in struct {
-			Refresh bool `json:"refresh"`
-		}
-		if len(args) > 0 {
-			if err := json.Unmarshal(args, &in); err != nil {
-				return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-			}
-		}
-		return toolTextResult(reqID, s.Backend.EgressAudit(ctx, in.Refresh), false, modern)
-	case "homelab_compute_capacity":
-		var in ComputeCapacityRequest
-		if len(args) > 0 {
-			if err := json.Unmarshal(args, &in); err != nil {
-				return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-			}
-		}
-		res, err := s.Backend.ComputeCapacity(ctx, in)
-		if err != nil {
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		return toolTextResult(reqID, res, false, modern)
-	case "homelab_jobs_list":
-		res, err := s.Backend.JobsList(ctx)
-		if err != nil {
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		return toolTextResult(reqID, res, false, modern)
-	case "homelab_topology_home":
-		res, err := s.Backend.TopologyHome(ctx)
-		if err != nil {
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		return toolTextResult(reqID, res, false, modern)
-	case "homelab_updates_status":
-		var in struct {
-			Refresh bool `json:"refresh"`
-		}
-		if len(args) > 0 {
-			if err := json.Unmarshal(args, &in); err != nil {
-				return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-			}
-		}
-		res, err := s.Backend.UpdatesStatus(ctx, in.Refresh)
-		if err != nil {
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		return toolTextResult(reqID, res, false, modern)
-	default:
-		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
-	}
-}
-
-func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, name string, args json.RawMessage, tok *auth.TokenInfo, actor registry.Actor, modern bool) rpcResponse {
-	if !tok.HasScope(auth.ScopeOps) {
-		s.emitAudit(AuditEvent{
-			Category: "security", Level: "warn", Summary: "MCP 运维权限不足",
-			TokenID: tok.ID, Source: "mcp", Tool: name, Result: "rejected", ErrorKind: "scope_denied",
-		})
-		return toolTextResult(reqID, map[string]any{"error": "insufficient scope: ops required"}, true, modern)
-	}
-	switch name {
-	case "homelab_proxy_select":
-		var in ProxySelectRequest
-		if err := json.Unmarshal(args, &in); err != nil {
-			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-		}
-		res, err := s.Backend.SelectProxy(ctx, in.Group, in.Node, actor)
-		if err != nil {
-			s.emitAudit(AuditEvent{
-				Category: "operation", Level: "info", Summary: "MCP 切换代理节点未执行",
-				TokenID: tok.ID, Source: "mcp", Tool: name, Host: registry.HostKindGateway, Result: "rejected", ErrorKind: ClassifyServiceErr(err),
-			})
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		s.emitAudit(AuditEvent{
-			Category: "operation", Level: "notice",
-			Summary: fmt.Sprintf("MCP 切换代理策略组 %s 至 %s", res.Group, res.Node),
-			TokenID: tok.ID, Source: "mcp", Tool: name, Host: registry.HostKindGateway, Result: "ok",
-		})
-		return toolTextResult(reqID, res, false, modern)
-
-	case "homelab_wake_device":
-		var in WakeDeviceRequest
-		if err := json.Unmarshal(args, &in); err != nil {
-			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-		}
-		res, err := s.Backend.WakeDevice(ctx, in, actor)
-		if err != nil {
-			s.emitAudit(AuditEvent{
-				Category: "operation", Level: "info", Summary: "MCP 远程唤醒未执行",
-				TokenID: tok.ID, Source: "mcp", Tool: name, Result: "rejected", ErrorKind: ClassifyServiceErr(err),
-			})
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		s.emitAudit(AuditEvent{
-			Category: "operation", Level: "notice",
-			Summary: fmt.Sprintf("MCP 远程唤醒设备 %s", res.MAC),
-			TokenID: tok.ID, Source: "mcp", Tool: name, Host: "device:" + res.MAC, Result: "ok",
-		})
-		return toolTextResult(reqID, res, false, modern)
-
-	case "homelab_jobs_run":
-		var in JobsRunRequest
-		if err := json.Unmarshal(args, &in); err != nil {
-			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-		}
-		res, err := s.Backend.JobsRun(ctx, in, actor)
-		if err != nil {
-			s.emitAudit(AuditEvent{
-				Category: "operation", Level: "info", Summary: "MCP remote job rejected",
-				TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.Host, Result: "rejected", ErrorKind: "validation_error",
-			})
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		s.emitAudit(AuditEvent{
-			Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP started managed job on %s", in.Host),
-			TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.Host, Result: "ok",
-		})
-		return toolTextResult(reqID, res, false, modern)
-
-	case "homelab_jobs_cancel":
-		var in struct {
-			JobID string `json:"jobId"`
-		}
-		if err := json.Unmarshal(args, &in); err != nil || strings.TrimSpace(in.JobID) == "" {
-			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-		}
-		res, err := s.Backend.JobsCancel(ctx, strings.TrimSpace(in.JobID), actor)
-		if err != nil {
-			s.emitAudit(AuditEvent{
-				Category: "operation", Level: "info", Summary: "MCP job cancel failed",
-				TokenID: tok.ID, Source: "mcp", Tool: name, Result: "rejected", ErrorKind: "not_found",
-			})
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		s.emitAudit(AuditEvent{
-			Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP cancelled managed job %s", strings.TrimSpace(in.JobID)),
-			TokenID: tok.ID, Source: "mcp", Tool: name, Result: "ok",
-		})
-		return toolTextResult(reqID, res, false, modern)
-
-	case "homelab_machine_upgrade":
-		var in MachineUpgradeRequest
-		if err := json.Unmarshal(args, &in); err != nil {
-			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
-		}
-		res, err := s.Backend.MachineUpgrade(ctx, in, actor)
-		if err != nil {
-			s.emitAudit(AuditEvent{Category: "operation", Level: "info", Summary: "MCP machine upgrade rejected", TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.Host, Result: "rejected", ErrorKind: "validation_error"})
-			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
-		}
-		s.emitAudit(AuditEvent{Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP triggered upgrade (host=%s allReady=%v)", in.Host, in.AllReady), TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.Host, Result: "ok"})
-		return toolTextResult(reqID, res, false, modern)
-
-	default:
-		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
 }
 

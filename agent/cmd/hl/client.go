@@ -393,6 +393,65 @@ type UpgradeTriggerResponse struct {
 	Skipped []UpgradeSkippedEntry `json:"skipped,omitempty"`
 }
 
+// EnergySummary mirrors summary in GET /api/v2/energy.
+type EnergySummary struct {
+	TotalPowerW    float64 `json:"totalPowerW"`
+	AvgVoltageV    float64 `json:"avgVoltageV"`
+	TotalCurrentA  float64 `json:"totalCurrentA"`
+	TotalEnergyKwh float64 `json:"totalEnergyKwh"`
+	TodayKwh       float64 `json:"todayKwh"`
+	Last24hKwh     float64 `json:"last24hKwh"`
+	EstDailyKwh    float64 `json:"estDailyKwh"`
+	EstMonthlyKwh  float64 `json:"estMonthlyKwh"`
+	EstDailyCost   float64 `json:"estDailyCost"`
+	EstMonthlyCost float64 `json:"estMonthlyCost"`
+	PeakPower24hW  float64 `json:"peakPower24hW"`
+	PlugCount      int     `json:"plugCount"`
+	OnlinePlugs    int     `json:"onlinePlugs"`
+}
+
+// EnergyPlugItem mirrors one smart plug row in GET /api/v2/energy.
+type EnergyPlugItem struct {
+	ID           string   `json:"id"`
+	Alias        string   `json:"alias"`
+	IEEEAddr     string   `json:"ieeeAddr,omitempty"`
+	Model        string   `json:"model,omitempty"`
+	Vendor       string   `json:"vendor,omitempty"`
+	State        string   `json:"state"`
+	PowerW       float64  `json:"powerW"`
+	VoltageV     float64  `json:"voltageV"`
+	CurrentA     float64  `json:"currentA"`
+	EnergyKwh    float64  `json:"energyKwh"`
+	TodayKwh     float64  `json:"todayKwh"`
+	EstDailyKwh  float64  `json:"estDailyKwh"`
+	EstDailyCost float64  `json:"estDailyCost"`
+	TempC        *float64 `json:"tempC,omitempty"`
+	LQI          *int     `json:"lqi,omitempty"`
+	OutageCount  *int     `json:"outageCount,omitempty"`
+	SharePct     float64  `json:"sharePct"`
+}
+
+// EnergyHistoryPoint mirrors one sample in GET /api/v2/energy history.
+type EnergyHistoryPoint struct {
+	At             int64   `json:"at"`
+	TotalPowerW    float64 `json:"totalPowerW"`
+	TotalEnergyKwh float64 `json:"totalEnergyKwh"`
+}
+
+// FleetEnergyResponse mirrors GET /api/v2/energy.
+type FleetEnergyResponse struct {
+	Configured      bool                 `json:"configured"`
+	Online          bool                 `json:"online"`
+	BridgeState     string               `json:"bridgeState"`
+	UpdatedAt       int64                `json:"updatedAt"`
+	TariffRmbPerKwh float64              `json:"tariffRmbPerKwh"`
+	Currency        string               `json:"currency"`
+	Error           string               `json:"error,omitempty"`
+	Summary         EnergySummary        `json:"summary"`
+	Plugs           []EnergyPlugItem     `json:"plugs"`
+	History         []EnergyHistoryPoint `json:"history"`
+}
+
 func defaultEnvFilePath() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -703,5 +762,15 @@ func (c *Client) PostUpgrade(ctx context.Context, host string, confirm, allReady
 	}
 	var res UpgradeTriggerResponse
 	raw, err := c.doJSON(ctx, http.MethodPost, "/api/v2/updates/upgrade", body, &res)
+	return res, raw, err
+}
+
+func (c *Client) GetEnergy(ctx context.Context, refresh bool) (FleetEnergyResponse, json.RawMessage, error) {
+	path := "/api/v2/energy"
+	if refresh {
+		path += "?refresh=1"
+	}
+	var res FleetEnergyResponse
+	raw, err := c.doJSON(ctx, http.MethodGet, path, nil, &res)
 	return res, raw, err
 }

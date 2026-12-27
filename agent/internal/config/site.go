@@ -118,6 +118,14 @@ type AIConfig struct {
 	TimeoutSec int    `json:"timeoutSec,omitempty"` // default 15
 }
 
+// EnergyConfig holds optional Zigbee2MQTT power/energy monitoring settings loaded from site.json.
+type EnergyConfig struct {
+	Z2MWsURL        string            `json:"z2mWsUrl,omitempty"`
+	TariffRmbPerKwh float64           `json:"tariffRmbPerKwh,omitempty"` // default 0.68
+	Currency        string            `json:"currency,omitempty"`        // default "¥"
+	PlugAliases     map[string]string `json:"plugAliases,omitempty"`
+}
+
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
 // Loaded from <DataDir>/site.json; defaults are strictly neutral and fail-closed with zero private values.
 type SiteConfig struct {
@@ -147,6 +155,7 @@ type SiteConfig struct {
 	AutoRegisterClients  bool                   `json:"autoRegisterClients,omitempty"`
 	ControlPlane         *ControlPlaneConfig    `json:"controlPlane,omitempty"`
 	AI                   *AIConfig              `json:"ai,omitempty"`
+	Energy               *EnergyConfig          `json:"energy,omitempty"`
 	KernelDirectTracking bool                   `json:"kernelDirectTracking,omitempty"`
 
 	// EscapeInterface is an out-of-band management port that device restrictions never cover.

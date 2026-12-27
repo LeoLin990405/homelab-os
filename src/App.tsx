@@ -158,6 +158,7 @@ function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; activeTab:
         { id: "dom:local", label: tr("本机状态") },
         { id: "dom:desktop", label: tr("远程桌面") },
         { id: "dom:updates", label: tr("系统更新") },
+        { id: "dom:energy", label: tr("功耗与用电") },
       ],
       activeTab:
         mod === "local"
@@ -166,7 +167,9 @@ function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; activeTab:
             ? "dom:desktop"
             : route.tab === "updates"
               ? "dom:updates"
-              : "dom:machines",
+              : route.tab === "energy"
+                ? "dom:energy"
+                : "dom:machines",
     };
   }
   if (mod === "drive" || mod === "docker") {
@@ -232,6 +235,7 @@ interface ActiveModuleViewProps {
   onOpenTerminal: (hostId?: string | null) => void;
   onOpenDesktop: () => void;
   onOpenUpdates: () => void;
+  onOpenEnergy: () => void;
   onOpenComputeScheduler: () => void;
   onOpenMachineTriage: (id: string) => void;
   autoTriageMachine: string | null;
@@ -263,6 +267,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
   onOpenTerminal,
   onOpenDesktop,
   onOpenUpdates,
+  onOpenEnergy,
   onOpenComputeScheduler,
   onOpenMachineTriage,
   autoTriageMachine,
@@ -290,6 +295,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
           onOpenTerminal={() => onOpenTerminal(null)}
           onOpenDesktop={onOpenDesktop}
           onOpenUpdates={onOpenUpdates}
+          onOpenEnergy={onOpenEnergy}
           onOpenComputeScheduler={onOpenComputeScheduler}
           onOpenAI={() => onSelectModule("ai")}
           onOpenClients={() => onSelectModule("clients")}
@@ -552,6 +558,10 @@ export function App() {
     navigate({ module: "machines", tab: "updates", clientId: null, machineId: null });
   }, [navigate]);
 
+  const handleOpenEnergy = useCallback(() => {
+    navigate({ module: "machines", tab: "energy", clientId: null, machineId: null });
+  }, [navigate]);
+
   const handleOpenComputeScheduler = useCallback(() => {
     navigate({ module: "docker", tab: "compute", clientId: null, machineId: null });
   }, [navigate]);
@@ -572,6 +582,10 @@ export function App() {
       }
       if (tabId === "dom:updates") {
         handleOpenUpdates();
+        return;
+      }
+      if (tabId === "dom:energy") {
+        handleOpenEnergy();
         return;
       }
       if (tabId === "dom:drive-nas") {
@@ -600,7 +614,7 @@ export function App() {
       }
       selectTab(tabId);
     },
-    [handleOpenComputeScheduler, handleOpenDesktop, handleOpenUpdates, navigate, openMachine, selectModule, selectTab],
+    [handleOpenComputeScheduler, handleOpenDesktop, handleOpenEnergy, handleOpenUpdates, navigate, openMachine, selectModule, selectTab],
   );
 
   const handleMobileConsoleNav = useCallback(
@@ -752,6 +766,7 @@ export function App() {
                     onOpenTerminal={openTerminal}
                     onOpenDesktop={handleOpenDesktop}
                     onOpenUpdates={handleOpenUpdates}
+                    onOpenEnergy={handleOpenEnergy}
                     onOpenComputeScheduler={handleOpenComputeScheduler}
                     onOpenMachineTriage={handleOpenMachineTriage}
                     autoTriageMachine={autoTriageMachine}

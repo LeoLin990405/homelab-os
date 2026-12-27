@@ -8,6 +8,7 @@ import { MachineStatusPage } from "./MachineStatusPage";
 import { MachinesRankTable, type MachineSortKey } from "./MachinesRankTable";
 import { RemoteDesktopView } from "../portal/RemoteDesktopView";
 import { SystemUpdatesView } from "../updates/SystemUpdatesView";
+import { EnergyView } from "../energy/EnergyView";
 import type { FleetNode, SpokeHostDetail, SpokeNASSnapshot, SpokeThermalHost } from "../../types/network";
 
 function MachineCardItem({
@@ -331,6 +332,10 @@ export function MachinesView({
 
   if (tab === "updates" && !activeNode) {
     return <SystemUpdatesView onSelectMachine={onSelectMachine} onOpenTerminal={onOpenTerminal} />;
+  }
+
+  if (tab === "energy" && !activeNode) {
+    return <EnergyView onOpenPortal={onOpenPortal} />;
   }
 
   if (activeNode) {

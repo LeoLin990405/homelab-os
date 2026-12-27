@@ -89,9 +89,9 @@ func renderFleetUpdates(w io.Writer, res FleetUpdatesResponse) error {
 		case h.LastUpgradeJob != nil:
 			note = fmt.Sprintf("%s (%s)", h.LastUpgradeJob.ID, strings.ToUpper(h.LastUpgradeJob.Status))
 		case h.Error != "":
-			note = trunc(h.Error, 34)
+			note = trunc(oneLine(h.Error), 34)
 		case h.AdvisoryNote != "":
-			note = trunc(h.AdvisoryNote, 34)
+			note = trunc(oneLine(h.AdvisoryNote), 34)
 		case h.Permission == "needs_sudo":
 			note = "configure scoped sudoers"
 		case h.RequiresConfirm && h.UpgradableCount > 0:

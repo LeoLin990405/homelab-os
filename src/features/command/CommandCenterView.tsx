@@ -5,11 +5,13 @@ import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../stor
 import { fmtCompactRate } from "../../lib/format";
 import {
   fetchEgressAudit,
+  fetchFleetEnergy,
   fetchLiveInsights,
   fetchV2Actions,
   runControlPlaneAction,
   type ActionAuditRecord,
   type EgressAuditResult,
+  type FleetEnergyResponse,
   type LiveInsightsResponse,
   type SmartInsightAction,
   type SpokePresence,
@@ -21,6 +23,7 @@ let cachedSpokes: SpokePresence[] = [];
 let cachedRecent: ActionAuditRecord[] = [];
 let cachedEgress: EgressAuditResult | null = null;
 let cachedInsights: LiveInsightsResponse | null = null;
+let cachedEnergy: FleetEnergyResponse | null = null;
 
 const selectCommandSlice = (s: TelemetryState) => ({
   router: s.snap.router,
@@ -277,21 +280,38 @@ function SmartInsightsColumn({
 }
 
 function CommandQuickActions({
+  energy,
   onOpenTerminal,
   onOpenDesktop,
   onOpenUpdates,
+  onOpenEnergy,
   onOpenPortal,
   onOpenComputeScheduler,
 }: {
+  energy?: FleetEnergyResponse | null;
   onOpenTerminal?: () => void;
   onOpenDesktop?: () => void;
   onOpenUpdates?: () => void;
+  onOpenEnergy?: () => void;
   onOpenPortal?: () => void;
   onOpenComputeScheduler?: () => void;
 }) {
-  if (!onOpenTerminal && !onOpenDesktop && !onOpenUpdates && !onOpenPortal && !onOpenComputeScheduler) return null;
+  if (!onOpenTerminal && !onOpenDesktop && !onOpenUpdates && !onOpenEnergy && !onOpenPortal && !onOpenComputeScheduler) return null;
+  const energyLive = Boolean(energy?.configured && energy.online && energy.summary);
+  const energyLabel = energyLive
+    ? `${tr("机房功耗")} ${Math.round(energy!.summary.totalPowerW)}W · ${energy!.currency || "¥"}${energy!.summary.estDailyCost.toFixed(1)}/${tr("天")}`
+    : tr("机房功耗");
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {onOpenEnergy && (
+        <button
+          type="button"
+          onClick={onOpenEnergy}
+          className="u5-tactile u5-mono u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)] hover:bg-[var(--u5-hover)]"
+        >
+          {energyLabel}
+        </button>
+      )}
       {onOpenUpdates && (
         <button
           type="button"
@@ -349,6 +369,7 @@ export function CommandCenterView({
   onOpenTerminal,
   onOpenDesktop,
   onOpenUpdates,
+  onOpenEnergy,
   onOpenComputeScheduler,
   onOpenStorage,
   onOpenCompute,
@@ -362,6 +383,7 @@ export function CommandCenterView({
   onOpenTerminal?: () => void;
   onOpenDesktop?: () => void;
   onOpenUpdates?: () => void;
+  onOpenEnergy?: () => void;
   onOpenComputeScheduler?: () => void;
   onOpenStorage: () => void;
   onOpenCompute: () => void;
@@ -373,6 +395,7 @@ export function CommandCenterView({
   const [recent, setRecent] = useState<ActionAuditRecord[]>(() => cachedRecent);
   const [egress, setEgress] = useState<EgressAuditResult | null>(() => cachedEgress);
   const [insights, setInsights] = useState<LiveInsightsResponse | null>(() => cachedInsights);
+  const [energy, setEnergy] = useState<FleetEnergyResponse | null>(() => cachedEnergy);
   const [busyInsight, setBusyInsight] = useState<string | null>(null);
   const [insightResult, setInsightResult] = useState<{ title: string; data: unknown } | null>(null);
 
@@ -409,6 +432,16 @@ export function CommandCenterView({
       })
       .catch((err) => {
         if (!ctrl.signal.aborted) console.warn("Failed to load live insights", err);
+      });
+    fetchFleetEnergy(false, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) {
+          cachedEnergy = res;
+          setEnergy(res);
+        }
+      })
+      .catch((err) => {
+        if (!ctrl.signal.aborted) console.warn("Failed to load energy summary", err);
       });
     return () => ctrl.abort();
   }, []);
@@ -500,9 +533,11 @@ export function CommandCenterView({
                 {mihomo.online ? `sing-box ${mihomo.mode} (${mihomo.activeConnections ?? 0})` : router.model}
               </button>
               <CommandQuickActions
+                energy={energy}
                 onOpenTerminal={onOpenTerminal}
                 onOpenDesktop={onOpenDesktop}
                 onOpenUpdates={onOpenUpdates}
+                onOpenEnergy={onOpenEnergy}
                 onOpenPortal={onOpenPortal}
                 onOpenComputeScheduler={onOpenComputeScheduler}
               />
@@ -568,7 +603,7 @@ export function CommandCenterView({
               {onlineSpokes.length > 0 ? onlineSpokes.map((s) => s.id).join(" + ") : tr("离线")}
             </span>
             <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 58` : tr("等待双向 Spoke 接入")}
+              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 59` : tr("等待双向 Spoke 接入")}
             </span>
           </button>
         </section>

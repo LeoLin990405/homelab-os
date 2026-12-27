@@ -90,7 +90,12 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 	case "os":
 		return app.cmdOS(ctx, args)
 	case "power":
+		if isEnergyAliasArgs(args) {
+			return app.cmdEnergy(ctx, args)
+		}
 		return app.cmdPower(ctx, args)
+	case "energy":
+		return app.cmdEnergy(ctx, args)
 	case "egress":
 		return app.cmdEgress(ctx, args)
 	case "k3s":
@@ -347,6 +352,7 @@ Commands:
   topology [--router <id>] [--online]              Full-home multi-router topology tree (alias: topo)
   updates [--refresh]                              Fleet package update inventory across all OS families
   upgrade <host|--all-ready> [--confirm]           Trigger safe package upgrade jobs via Hub update center
+  energy [--refresh]                               Real-time rack power, energy cost, and smart plugs (alias: power)
 
 Config:
   Reads HOMELAB_HUB_URL (or HOMELAB_MCP_URL) and HOMELAB_API_TOKEN from

@@ -779,3 +779,85 @@ export function triggerFleetUpgrade(req: UpgradeTriggerRequest): Promise<Upgrade
     timeoutMs: 15000,
   });
 }
+
+export interface EnergyPlugItem {
+  id: string;
+  alias: string;
+  ieeeAddr?: string;
+  model?: string;
+  vendor?: string;
+  state: string;
+  powerW: number;
+  voltageV: number;
+  currentA: number;
+  energyKwh: number;
+  todayKwh: number;
+  estDailyKwh: number;
+  estDailyCost: number;
+  tempC?: number;
+  lqi?: number;
+  outageCount?: number;
+  sharePct: number;
+}
+
+export interface EnergyHistoryPoint {
+  at: number;
+  totalPowerW: number;
+  totalEnergyKwh: number;
+}
+
+export interface EnergySummary {
+  totalPowerW: number;
+  avgVoltageV: number;
+  totalCurrentA: number;
+  totalEnergyKwh: number;
+  todayKwh: number;
+  last24hKwh: number;
+  estDailyKwh: number;
+  estMonthlyKwh: number;
+  estDailyCost: number;
+  estMonthlyCost: number;
+  peakPower24hW: number;
+  plugCount: number;
+  onlinePlugs: number;
+}
+
+export interface FleetEnergyResponse {
+  configured: boolean;
+  online: boolean;
+  bridgeState: string;
+  updatedAt: number;
+  tariffRmbPerKwh: number;
+  currency: string;
+  error?: string;
+  summary: EnergySummary;
+  plugs: EnergyPlugItem[];
+  history: EnergyHistoryPoint[];
+}
+
+export interface EnergyConfigRequest {
+  tariffRmbPerKwh?: number;
+  plugAliases?: Record<string, string>;
+}
+
+export interface EnergyConfigResponse {
+  ok: boolean;
+  tariffRmbPerKwh: number;
+  plugAliases?: Record<string, string>;
+}
+
+export function fetchFleetEnergy(refresh = false, signal?: AbortSignal): Promise<FleetEnergyResponse> {
+  return httpGet<FleetEnergyResponse>(refresh ? "/api/v2/energy?refresh=1" : "/api/v2/energy", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 12000,
+  });
+}
+
+export function updateEnergyConfig(req: EnergyConfigRequest): Promise<EnergyConfigResponse> {
+  return httpPost<EnergyConfigResponse>("/api/v2/energy/config", { ...req }, {
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}

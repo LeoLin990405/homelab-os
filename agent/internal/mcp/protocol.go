@@ -433,6 +433,7 @@ type Backend interface {
 	TopologyHome(ctx context.Context) (any, error)
 	UpdatesStatus(ctx context.Context, refresh bool) (any, error)
 	MachineUpgrade(ctx context.Context, req MachineUpgradeRequest, actor registry.Actor) (any, error)
+	EnergyStatus(ctx context.Context, refresh bool) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 

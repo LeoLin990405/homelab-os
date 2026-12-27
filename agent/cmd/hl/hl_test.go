@@ -354,6 +354,48 @@ func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
 					{"host": "arch-box", "reason": "needs_sudo"},
 				},
 			})
+		case "/api/v2/energy":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"configured":      true,
+				"online":          true,
+				"bridgeState":     "online",
+				"updatedAt":       1735000000000,
+				"tariffRmbPerKwh": 0.68,
+				"currency":        "¥",
+				"error":           "",
+				"summary": map[string]any{
+					"totalPowerW":    666.85,
+					"avgVoltageV":    233.4,
+					"totalCurrentA":  2.55,
+					"totalEnergyKwh": 887.02,
+					"todayKwh":       4.12,
+					"last24hKwh":     15.8,
+					"estDailyKwh":    16.0,
+					"estMonthlyKwh":  480.1,
+					"estDailyCost":   10.88,
+					"estMonthlyCost": 326.49,
+					"peakPower24hW":  712.4,
+					"plugCount":      2,
+					"onlinePlugs":    2,
+				},
+				"plugs": []map[string]any{
+					{
+						"id": "smart_plug_04", "alias": "Rack PDU #04", "ieeeAddr": "0x0200000000000004",
+						"model": "ZNCZ15LM", "vendor": "Aqara", "state": "ON",
+						"powerW": 246.51, "voltageV": 244.0, "currentA": 1.01, "energyKwh": 645.15,
+						"todayKwh": 1.85, "estDailyKwh": 5.92, "estDailyCost": 4.02,
+						"tempC": 22.0, "lqi": 214, "outageCount": 2, "sharePct": 37.0,
+					},
+					{
+						"id": "smart_plug_05", "alias": "Storage Rail #05", "state": "ON",
+						"powerW": 120.0, "voltageV": 230.0, "currentA": 0.52, "energyKwh": 241.87,
+						"sharePct": 18.0,
+					},
+				},
+				"history": []map[string]any{
+					{"at": 1735000000000, "totalPowerW": 666.85, "totalEnergyKwh": 887.02},
+				},
+			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
@@ -1027,5 +1069,81 @@ func TestUpdatesAndUpgradeCommands(t *testing.T) {
 	}
 	if code, _, _ := runWithMock(t, srv.URL, "upgrade", "k3s-01", "--all-ready"); code == 0 {
 		t.Fatal("expected error when combining host and --all-ready")
+	}
+}
+
+func TestEnergyCommand(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	// 1. hl energy --refresh
+	code, out, errOut := runWithMock(t, srv.URL, "energy", "--refresh")
+	if code != 0 {
+		t.Fatalf("hl energy --refresh failed (code=%d): %s", code, errOut)
+	}
+	for _, want := range []string{
+		"Total Power:",
+		"666.9 W",
+		"Today / Est Daily:",
+		"4.12 / 16.00 kWh",
+		"Est Monthly:",
+		"480.1 kWh (¥326.49/mo)",
+		"24h Peak / Last 24h:",
+		"712.4 W",
+		"Cumulative: 887.02 kWh",
+		"Bridge State:",
+		"PLUG", "ALIAS", "STATE", "POWER", "SHARE", "ENERGY", "VOLTAGE", "CURRENT", "TEMP", "LQI",
+		"smart_plug_04", "Rack PDU #04", "246.5W", "37.0%", "645.15kWh", "244.0V", "1.01A", "22C", "214",
+		"smart_plug_05", "Storage Rail #05", "120.0W",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("hl energy output missing %q in:\n%s", want, out)
+		}
+	}
+	mu.Lock()
+	eReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if eReq.Path != "/api/v2/energy" || eReq.Query != "refresh=1" {
+		t.Fatalf("unexpected energy request: %+v", eReq)
+	}
+
+	// 2. hl energy --json
+	code, out, errOut = runWithMock(t, srv.URL, "energy", "--json")
+	if code != 0 || !json.Valid([]byte(out)) {
+		t.Fatalf("hl energy --json failed: code=%d err=%s", code, errOut)
+	}
+
+	// 3. hl power (alias for hl energy) & hl power --refresh
+	code, out, errOut = runWithMock(t, srv.URL, "power")
+	if code != 0 || !strings.Contains(out, "smart_plug_04") || !strings.Contains(out, "666.9 W") {
+		t.Fatalf("hl power alias failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	code, _, errOut = runWithMock(t, srv.URL, "power", "--refresh")
+	if code != 0 {
+		t.Fatalf("hl power --refresh alias failed: %s", errOut)
+	}
+	mu.Lock()
+	pReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if pReq.Path != "/api/v2/energy" || pReq.Query != "refresh=1" {
+		t.Fatalf("unexpected hl power --refresh request: %+v", pReq)
+	}
+
+	// 4. Existing hl power <host> reboot still refuses without --confirm (not hijacked by energy alias).
+	if code, _, errOut := runWithMock(t, srv.URL, "power", "k3s-01", "reboot"); code == 0 || !strings.Contains(errOut, "--confirm") {
+		t.Fatalf("expected --confirm refusal for hl power k3s-01 reboot, got code=%d err=%s", code, errOut)
+	}
+
+	// 5. Reject unexpected positional args for hl energy.
+	if code, _, _ := runWithMock(t, srv.URL, "energy", "extra"); code == 0 {
+		t.Fatal("expected error for positional argument on hl energy")
+	}
+
+	// 6. Unconfigured Hub renders graceful message.
+	var buf bytes.Buffer
+	if err := renderFleetEnergy(&buf, FleetEnergyResponse{Configured: false}); err != nil {
+		t.Fatalf("renderFleetEnergy unconfigured failed: %v", err)
+	}
+	if !strings.Contains(buf.String(), "not configured") {
+		t.Fatalf("unexpected unconfigured output: %s", buf.String())
 	}
 }
