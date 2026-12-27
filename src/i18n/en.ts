@@ -2912,4 +2912,8 @@ export const EN: Record<string, string> = {
   "系统服务": "System Services",
   "其他系统": "Other Systems",
   "路由与网络": "Routing & Network",
+  "风扇: 强冷 72% (30m)": "Fan: Boost 72% (30m)",
+  "风扇: 满速 95% (15m)": "Fan: Max 95% (15m)",
+  "风扇: 还原自动": "Fan: Auto",
+  "实时拉高或还原 macOS AppleSMC 硬件风扇转速（带最小转速钳位与 TTL 看门狗）": "Boost or restore macOS AppleSMC hardware fans with min-RPM clamp and mandatory TTL watchdog",
 };

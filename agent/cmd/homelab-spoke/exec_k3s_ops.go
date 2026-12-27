@@ -617,8 +617,86 @@ func (c spokeConfig) execThermalAction(ctx context.Context, action string, args 
 		}
 		raw, err := runCmd(ctx, bin, cmdArgs...)
 		return jsonOrRaw(raw), err
+	case "thermal.fan_control":
+		return c.execFanControl(ctx, host, args)
 	}
 	return nil, errors.New("unknown thermal action")
+}
+
+func (c spokeConfig) execFanControl(ctx context.Context, host string, args map[string]any) (any, error) {
+	if host != "" && spokePolicy.isBlocked(host) {
+		return nil, fmt.Errorf("host %q is blocked by Homelab isolation policy", host)
+	}
+	mode := strings.ToLower(strings.TrimSpace(strField(args, "mode")))
+	if mode == "" {
+		mode = "status"
+	}
+	ttl := int(numField(args, "ttlMin"))
+	if ttl < 5 || ttl > 120 {
+		ttl = 30
+	}
+
+	fanctlArgs := []string{"status"}
+	if ag, hasAG := args["autoGuard"].(bool); hasAG {
+		if ag {
+			fanctlArgs = []string{"auto-guard", "on"}
+		} else {
+			fanctlArgs = []string{"auto-guard", "off"}
+		}
+	} else if mode == "auto" || mode == "boost" || mode == "max" {
+		fanctlArgs = []string{"set", mode, strconv.Itoa(ttl)}
+	}
+
+	const fanctlBin = "/usr/local/libexec/homelab-fanctl"
+	const smcBin = "/usr/local/libexec/macos-smc-fanctl"
+	isLocal := host == "" || strings.EqualFold(host, c.SpokeID)
+
+	if isLocal {
+		if _, err := os.Stat(fanctlBin); err == nil {
+			raw, runErr := runCmd(ctx, fanctlBin, fanctlArgs...)
+			if runErr == nil {
+				return jsonOrRaw(raw), nil
+			}
+			// Socket offline -> fall through to read-only hint below
+		}
+		// Graceful read-only fallback when LaunchDaemon is not yet installed
+		var smcData any
+		if _, err := os.Stat(smcBin); err == nil {
+			if raw, err := runCmd(ctx, smcBin, "status"); err == nil {
+				smcData = jsonOrRaw(raw)
+			}
+		}
+		if mode == "status" && smcData != nil {
+			return map[string]any{
+				"ok":          true,
+				"daemon":      false,
+				"smc":         smcData,
+				"installHint": "sudo bash deploy/macos-fanctl/install-macos-fanctl.sh",
+			}, nil
+		}
+		return map[string]any{
+			"ok":          false,
+			"daemon":      false,
+			"smc":         smcData,
+			"error":       "homelab-fanctl LaunchDaemon 尚未在本机安装，请先在终端执行一次 sudo 安装脚本授权硬件写入",
+			"installHint": "sudo bash deploy/macos-fanctl/install-macos-fanctl.sh",
+		}, nil
+	}
+
+	// Remote macOS host over authorized SSH alias
+	target, _ := spokePolicy.hostTarget(host)
+	remoteCmd := fanctlBin + " " + strings.Join(fanctlArgs, " ")
+	raw, err := runCmd(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target, remoteCmd)
+	if err != nil {
+		return map[string]any{
+			"ok":          false,
+			"daemon":      false,
+			"host":        host,
+			"error":       strings.TrimSpace(string(raw)),
+			"installHint": "sudo bash deploy/macos-fanctl/install-macos-fanctl.sh",
+		}, nil
+	}
+	return jsonOrRaw(raw), nil
 }
 
 func (c spokeConfig) execOpsAction(ctx context.Context, action string, args map[string]any) (any, error) {

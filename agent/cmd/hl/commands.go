@@ -571,8 +571,37 @@ func (a *appContext) cmdThermal(ctx context.Context, args []string) error {
 			}
 		}
 		return a.runAction(ctx, "thermal.set_policy", actArgs, nil)
+	case "fan":
+		flags, pos, err := parseSubFlags(rest, map[string]bool{
+			"host": true, "ttl": true, "auto-guard": true,
+		}, nil)
+		if err != nil {
+			return err
+		}
+		host := pickPosOrFlag(flags["host"], pos, "")
+		if host == "" {
+			return errors.New("usage: hl thermal fan <host> [status|auto|boost|max] [--ttl 5-120] [--auto-guard on|off]")
+		}
+		mode := "status"
+		if len(pos) >= 2 {
+			mode = strings.ToLower(strings.TrimSpace(pos[1]))
+		} else if flags["host"] != "" && len(pos) >= 1 {
+			mode = strings.ToLower(strings.TrimSpace(pos[0]))
+		}
+		actArgs := map[string]any{"host": host, "mode": mode}
+		if v := flags["ttl"]; v != "" {
+			n, err := parsePositiveInt(v, "--ttl")
+			if err != nil {
+				return err
+			}
+			actArgs["ttlMin"] = n
+		}
+		if v := strings.ToLower(strings.TrimSpace(flags["auto-guard"])); v != "" {
+			actArgs["autoGuard"] = (v == "on" || v == "true" || v == "1")
+		}
+		return a.runAction(ctx, "thermal.fan_control", actArgs, nil)
 	default:
-		return fmt.Errorf("unknown thermal subcommand %q (allowed: status, diagnose, policy)", sub)
+		return fmt.Errorf("unknown thermal subcommand %q (allowed: status, diagnose, policy, fan)", sub)
 	}
 }
 

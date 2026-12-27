@@ -276,6 +276,34 @@ function MachineActionControls({
         )}
         {thermal && (
           <>
+            {((node.tags ?? []).includes("macos") || typeof thermal.fanRpm === "number") && (
+              <>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => onExec("thermal.fan_control", { host: thermal.host, mode: "boost", ttlMin: 30 })}
+                  className="u5-tactile u5-badge bg-[var(--u5-blue-soft)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+                >
+                  {tr("风扇: 强冷 72% (30m)")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => onExec("thermal.fan_control", { host: thermal.host, mode: "max", ttlMin: 15 })}
+                  className="u5-tactile u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+                >
+                  {tr("风扇: 满速 95% (15m)")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => onExec("thermal.fan_control", { host: thermal.host, mode: "auto" })}
+                  className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
+                >
+                  {tr("风扇: 还原自动")}
+                </button>
+              </>
+            )}
             <button
               type="button"
               disabled={busyAction !== null}

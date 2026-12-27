@@ -602,7 +602,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		}
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 45 {
-		t.Fatalf("expected 45 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 46 {
+		t.Fatalf("expected 46 total MCP tools for full token, got %d", got)
 	}
 }

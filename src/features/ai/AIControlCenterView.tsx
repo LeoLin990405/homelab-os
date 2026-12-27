@@ -43,6 +43,7 @@ const ACTION_DESC_ZH: Record<string, () => string> = {
   "ops.tri_layer_status": () => tr("并发执行 Tailscale SSH + CrossDesk + Ego-lite 三层体检"),
   "thermal.diagnose": () => tr("执行只读硬件温控与风扇根因诊断"),
   "thermal.set_policy": () => tr("下发带 TTL 与 Tier 0 兜底的温控/电池策略"),
+  "thermal.fan_control": () => tr("实时拉高或还原 macOS AppleSMC 硬件风扇转速（带最小转速钳位与 TTL 看门狗）"),
   "thermal.status": () => tr("读取硬件直连温度、风扇转速与电池遥测"),
 };
 

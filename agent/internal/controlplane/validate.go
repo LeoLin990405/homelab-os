@@ -448,6 +448,27 @@ func thermalOpsSpecs() []ActionSpec {
 			},
 		},
 		{
+			Name: "thermal.fan_control", Tier: "L1", Scope: auth.ScopeOps, Capability: "thermal",
+			Description: "Control macOS AppleSMC hardware fans (status / auto / boost 72% / max 95%, clamped >= minRpm with TTL watchdog)", TimeoutSec: 15,
+			validate: func(args map[string]any) error {
+				h := strArg(args, "host")
+				if h == "" {
+					return errors.New("host is required")
+				}
+				if err := checkHostAllowed(h); err != nil {
+					return err
+				}
+				m := strArg(args, "mode")
+				if m != "" && !slices.Contains([]string{"status", "auto", "boost", "max"}, m) {
+					return errors.New("mode must be status, auto, boost, or max")
+				}
+				if ttl, ok := intArg(args, "ttlMin"); ok && (ttl < 5 || ttl > 120) {
+					return errors.New("ttlMin must be 5-120")
+				}
+				return nil
+			},
+		},
+		{
 			Name: "ops.tri_layer_status", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
 			Description: "Parallel 3-layer check (Tailscale SSH + CrossDesk 52888 + Ego-lite + lock state)", TimeoutSec: 25,
 			validate: func(args map[string]any) error {

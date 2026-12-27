@@ -180,6 +180,15 @@ var spokeTools = []spokeToolEntry{
 		},
 	},
 	{
+		scope: auth.ScopeOps, action: "thermal.fan_control", tier: "L1",
+		def: toolDef{
+			Name:        "thermal_fan_control",
+			Description: "Read or boost macOS AppleSMC hardware fans (auto, boost 72%, max 95%, or toggle autoGuard) with mandatory TTL watchdog and min-RPM safety clamp.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 32}, "mode": map[string]any{"type": "string", "enum": []string{"status", "auto", "boost", "max"}}, "ttlMin": map[string]any{"type": "integer", "minimum": 5, "maximum": 120}, "autoGuard": map[string]any{"type": "boolean"}}, "required": []string{"host"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
 		scope: auth.ScopeRead, action: "ops.tri_layer_status", tier: "L0",
 		def: toolDef{
 			Name:        "ops_tri_layer_status",

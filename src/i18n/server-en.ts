@@ -958,4 +958,6 @@ export const SERVER_EN: Record<string, string> = {
   "住宅专线 :7899 未运行": "Residential lane :7899 is not running",
   "主网关 LuCI": "Primary Gateway LuCI",
   "目标系统暂不可达：": "Target system unreachable: ",
+  "一键强冷 (30m)": "Boost Fan (30m)",
+  "homelab-fanctl LaunchDaemon 尚未在本机安装，请先在终端执行一次 sudo 安装脚本授权硬件写入": "homelab-fanctl LaunchDaemon is not installed yet; run the sudo install script once to authorize hardware writes",
 };

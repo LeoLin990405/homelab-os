@@ -103,8 +103,8 @@ func evaluateNodeThermalInsight(
 			Summary:  strings.Join(detailParts, " · "),
 			Cause:    formatTopProcessCause(hd),
 			Action: &SmartInsightAction{
-				Label: "实时温控诊断", Action: "thermal.diagnose",
-				Args: map[string]any{"host": n.ID},
+				Label: "一键强冷 (30m)", Action: "thermal.fan_control",
+				Args: map[string]any{"host": n.ID, "mode": "boost", "ttlMin": 30},
 			},
 		}, pen
 	}
