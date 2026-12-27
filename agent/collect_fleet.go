@@ -24,6 +24,7 @@ import (
 const (
 	fleetProbeTimeout            = 5 * time.Second
 	fleetRemoteProbeTimeout      = 10 * time.Second
+	fleetRemoteGraceWindow       = 90 * time.Second
 	fleetOnDemandTimeout         = 1500 * time.Millisecond
 	fleetOnDemandOfflineInterval = 5 * time.Minute
 	fleetProbeInterval           = 30 * time.Second
@@ -32,6 +33,49 @@ const (
 	fleetHTTPClientLimit         = 64
 	fleetMetricsMaxBytes         = 512 << 10
 )
+
+var (
+	fleetRemoteGraceMu   sync.Mutex
+	fleetRemoteGraceUsed = map[string]bool{}
+)
+
+func isRemoteFleetNode(cfg config.FleetNodeConfig) bool {
+	if isRemoteProbeURL(cfg.MetricsURL) || isRemoteProbeURL(cfg.URL) {
+		return true
+	}
+	h := strings.TrimSpace(cfg.Host)
+	if h == "" {
+		return false
+	}
+	if hostOnly, _, err := net.SplitHostPort(h); err == nil {
+		h = hostOnly
+	}
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return true
+	}
+	return !ip.IsLoopback() && !ip.IsPrivate()
+}
+
+func applyRemoteFlapGrace(cfg config.FleetNodeConfig, prev FleetNodeTelemetry, hasPrev bool, got FleetNodeTelemetry, nowMs int64) FleetNodeTelemetry {
+	id := strings.TrimSpace(cfg.ID)
+	if id == "" || !isRemoteFleetNode(cfg) {
+		return got
+	}
+	fleetRemoteGraceMu.Lock()
+	defer fleetRemoteGraceMu.Unlock()
+	if got.Online {
+		delete(fleetRemoteGraceUsed, id)
+		return got
+	}
+	if hasPrev && prev.Online && prev.CheckedAt > 0 && nowMs-prev.CheckedAt <= fleetRemoteGraceWindow.Milliseconds() && !fleetRemoteGraceUsed[id] {
+		fleetRemoteGraceUsed[id] = true
+		retained := prev
+		retained.CheckedAt = nowMs
+		return retained
+	}
+	return got
+}
 
 func isRemoteProbeURL(rawURL string) bool {
 	u, err := url.Parse(rawURL)
@@ -351,35 +395,63 @@ func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, volumes []str
 		mountOrder = append([]string{"/"}, mountOrder...)
 	}
 
-	start := time.Now()
-	var connStart time.Time
-	var connectMs float64
+	remote := isRemoteProbeURL(metricsURL)
 	timeout := fleetProbeTimeout
-	if isRemoteProbeURL(metricsURL) {
+	attempts := 1
+	if remote {
 		timeout = fleetRemoteProbeTimeout
+		attempts = 2
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	trace := &httptrace.ClientTrace{
-		ConnectStart: func(_, _ string) { connStart = time.Now() },
-		ConnectDone: func(_, _ string, err error) {
-			if err == nil && !connStart.IsZero() {
-				connectMs = math.Round(float64(time.Since(connStart).Microseconds())/100.0) / 10.0
+	var resp *http.Response
+	var connectMs float64
+	var start time.Time
+	for attempt := 0; attempt < attempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(300 * time.Millisecond):
 			}
-		},
+		}
+		start = time.Now()
+		var connStart time.Time
+		connectMs = 0
+		reqCtx, cancel := context.WithTimeout(ctx, timeout)
+		trace := &httptrace.ClientTrace{
+			ConnectStart: func(_, _ string) { connStart = time.Now() },
+			ConnectDone: func(_, _ string, err error) {
+				if err == nil && !connStart.IsZero() {
+					connectMs = math.Round(float64(time.Since(connStart).Microseconds())/100.0) / 10.0
+				}
+			},
+		}
+		req, err := http.NewRequestWithContext(httptrace.WithClientTrace(reqCtx, trace), http.MethodGet, metricsURL, nil)
+		if err != nil {
+			cancel()
+			return false
+		}
+		if remote {
+			// Avoid reusing stale pooled TCP sockets across Tailscale DERP re-handshakes.
+			req.Close = true
+		}
+		r, err := fleetHTTPClient.Do(req)
+		if err != nil {
+			cancel()
+			continue
+		}
+		if r.StatusCode != http.StatusOK {
+			_ = r.Body.Close()
+			cancel()
+			continue
+		}
+		resp = r
+		defer cancel()
+		break
 	}
-	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(reqCtx, trace), http.MethodGet, metricsURL, nil)
-	if err != nil {
-		return false
-	}
-	resp, err := fleetHTTPClient.Do(req)
-	if err != nil {
+	if resp == nil {
 		return false
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
 	if !out.Online {
 		ms := connectMs
 		if ms <= 0 {
@@ -548,7 +620,9 @@ func probeFleetNodesWithPrev(ctx context.Context, nodes []config.FleetNodeConfig
 				return
 			}
 			defer func() { <-sem }()
-			out[idx] = probeSingleFleetNode(ctx, cfg)
+			got := probeSingleFleetNode(ctx, cfg)
+			p, hasPrev := prevByID[strings.TrimSpace(cfg.ID)]
+			out[idx] = applyRemoteFlapGrace(cfg, p, hasPrev, got, nowMs)
 		}(i, n)
 	}
 	wg.Wait()

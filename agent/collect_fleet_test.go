@@ -108,3 +108,31 @@ func TestProbeFleetNodesHTTPAndTCP(t *testing.T) {
 		t.Fatalf("expected closed port node offline: %+v", got[3])
 	}
 }
+
+func TestRemoteFlapGraceHysteresis(t *testing.T) {
+	cfg := config.FleetNodeConfig{
+		ID:         "remote-vps-test",
+		Host:       "198.51.100.10",
+		MetricsURL: "http://198.51.100.10:9100/metrics",
+	}
+	now := time.Now().UnixMilli()
+	prevOnline := FleetNodeTelemetry{ID: cfg.ID, Online: true, CheckedAt: now - 30_000}
+	miss := FleetNodeTelemetry{ID: cfg.ID, Online: false, CheckedAt: now}
+
+	first := applyRemoteFlapGrace(cfg, prevOnline, true, miss, now)
+	if !first.Online {
+		t.Fatalf("expected 1st transient miss to retain online state: %+v", first)
+	}
+	second := applyRemoteFlapGrace(cfg, first, true, miss, now+30_000)
+	if second.Online {
+		t.Fatalf("expected 2nd consecutive miss to report offline: %+v", second)
+	}
+	recovered := applyRemoteFlapGrace(cfg, second, true, FleetNodeTelemetry{ID: cfg.ID, Online: true, CheckedAt: now + 60_000}, now+60_000)
+	if !recovered.Online {
+		t.Fatalf("expected recovered node online: %+v", recovered)
+	}
+	afterRecover := applyRemoteFlapGrace(cfg, recovered, true, miss, now+90_000)
+	if !afterRecover.Online {
+		t.Fatalf("expected single miss after recovery to retain online state: %+v", afterRecover)
+	}
+}
