@@ -21,12 +21,14 @@ export function MachinesView({
   autoTriageMachine,
   onClearAutoTriage,
   onSelectMachine,
+  onOpenPortal,
 }: {
   compact: boolean;
   machineId?: string | null;
   autoTriageMachine?: string | null;
   onClearAutoTriage?: () => void;
   onSelectMachine: (id: string | null) => void;
+  onOpenPortal?: (appId: string) => void;
 }) {
   const { fleetNodes, spoke } = useTelemetrySlice(selectMachinesSlice, shallowEqual);
   const [groupFilter, setGroupFilter] = useState("all");
@@ -121,6 +123,7 @@ export function MachinesView({
         longhorn={attachedLonghorn}
         autoTriage={Boolean(autoTriageMachine && autoTriageMachine.toLowerCase() === lowId)}
         onConsumedAutoTriage={onClearAutoTriage}
+        onOpenPortal={onOpenPortal ? () => onOpenPortal(activeNode.id) : undefined}
         onBack={() => onSelectMachine(null)}
       />
     );

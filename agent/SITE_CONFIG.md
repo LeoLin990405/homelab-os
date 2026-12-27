@@ -170,6 +170,17 @@ When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed)
     "model": "qwen2.5:14b",
     "timeoutSec": 25
   },
+  "portalApps": [
+    {
+      "id": "adguard",
+      "name": "AdGuardHome DNS",
+      "role": "Local DNS Filter",
+      "group": "Routing & Network",
+      "url": "http://192.0.2.1:3000/",
+      "embedMode": "proxy",
+      "icon": "router"
+    }
+  ],
   "fleetNodes": [
     {
       "id": "k3s-01",

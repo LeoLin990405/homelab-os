@@ -21,6 +21,7 @@ export interface AppRoute {
   tab: string;
   clientId: string | null;
   machineId?: string | null;
+  portalApp?: string | null;
   /** The device a policy or timeline page is about. */
   policyMac: string;
 }
@@ -29,6 +30,7 @@ const VALID_MODULES: readonly V5Module[] = [
   "overview",
   "local",
   "egress",
+  "portal",
   "machines",
   "topology",
   "clients",
@@ -48,6 +50,7 @@ const DEFAULT_TABS: Record<V5Module, string> = {
   overview: "command",
   local: "main",
   egress: "main",
+  portal: "main",
   machines: "main",
   topology: "flow",
   clients: "list",
@@ -67,6 +70,7 @@ const VALID_TABS: Record<V5Module, readonly string[]> = {
   overview: ["command", "dashboard", "fleet"],
   local: ["main"],
   egress: ["main"],
+  portal: ["main"],
   machines: ["main"],
   topology: ["flow", "floorplan"] satisfies readonly TopologySubTab[],
   clients: ["list", "bluetooth"] satisfies readonly ClientsSubTab[],
@@ -95,6 +99,7 @@ export function parseRouteFromUrl(pathname: string, search: string, hash: string
   const params = new URLSearchParams(search);
   const clientId = params.get("client") || null;
   const machineId = params.get("machine") || null;
+  const portalApp = params.get("app") || null;
   const policyMac = (params.get("mac") || "").toUpperCase();
   const rawTab = params.get("tab") || params.get("mode");
 
@@ -115,6 +120,7 @@ export function parseRouteFromUrl(pathname: string, search: string, hash: string
       tab: normalizeTab(mod, rawTab),
       clientId: null,
       ...(mod === "machines" && machineId ? { machineId } : {}),
+      ...(mod === "portal" && portalApp ? { portalApp } : {}),
       policyMac,
     };
   }
@@ -146,6 +152,9 @@ export function buildRouteUrl(route: AppRoute): string {
   }
   if (route.module === "machines" && route.machineId) {
     params.set("machine", route.machineId);
+  }
+  if (route.module === "portal" && route.portalApp) {
+    params.set("app", route.portalApp);
   }
   if ((route.module === "policy" || route.module === "timeline") && route.policyMac) {
     params.set("mac", route.policyMac);
@@ -207,6 +216,7 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
     a.tab === b.tab &&
     a.clientId === b.clientId &&
     (a.machineId ?? null) === (b.machineId ?? null) &&
+    (a.portalApp ?? null) === (b.portalApp ?? null) &&
     a.policyMac === b.policyMac
   );
 }
@@ -244,6 +254,7 @@ export function useRouter() {
           tab: normalizeTab(stateRoute.module, stateRoute.tab),
           clientId: stateRoute.clientId || null,
           machineId: stateRoute.module === "machines" ? stateRoute.machineId || null : null,
+          portalApp: stateRoute.module === "portal" ? stateRoute.portalApp || null : null,
           policyMac: stateRoute.policyMac || "",
         };
         routeRef.current = normalized;
@@ -303,6 +314,7 @@ export function useRouter() {
         tab,
         clientId: next.clientId !== undefined ? next.clientId : mod === "clients" && next.module === undefined ? prev.clientId : null,
         machineId: next.machineId !== undefined ? next.machineId : mod === "machines" && next.module === undefined ? (prev.machineId ?? null) : null,
+        portalApp: next.portalApp !== undefined ? next.portalApp : mod === "portal" && next.module === undefined ? (prev.portalApp ?? null) : null,
         policyMac: next.policyMac !== undefined ? next.policyMac.toUpperCase() : mod === "policy" ? prev.policyMac : "",
       };
       if (routesEqual(prev, target)) return;
@@ -356,6 +368,13 @@ export function useRouter() {
     [navigate],
   );
 
+  const openPortal = useCallback(
+    (portalApp: string | null = null) => {
+      navigate({ module: "portal", tab: "main", clientId: null, machineId: null, portalApp });
+    },
+    [navigate],
+  );
+
   const closeClient = useCallback(() => {
     if (depthRef.current > 0 && typeof window !== "undefined") {
       depthRef.current -= 1;
@@ -396,6 +415,7 @@ export function useRouter() {
     selectTab,
     openClient,
     openMachine,
+    openPortal,
     closeClient,
     closeSettingsSection,
     openDevicePolicy,

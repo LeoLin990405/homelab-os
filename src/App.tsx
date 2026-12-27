@@ -42,6 +42,7 @@ import type { ThemePreference } from "./utils/theme";
 const loadOverview = () => import("./components/v5/OverviewV5");
 const loadLocalHost = () => import("./features/machines/LocalHostView");
 const loadEgress = () => import("./features/egress/EgressLabView");
+const loadPortal = () => import("./features/portal/SystemPortalView");
 const loadMachines = () => import("./features/machines/MachinesView");
 const loadTopology = () => import("./components/v5/TopologyV5");
 const loadClients = () => import("./components/v5/ClientsV5");
@@ -60,6 +61,7 @@ const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
   overview: loadOverview,
   local: loadLocalHost,
   egress: loadEgress,
+  portal: loadPortal,
   machines: loadMachines,
   topology: loadTopology,
   clients: loadClients,
@@ -78,6 +80,7 @@ const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
 const OverviewV5 = lazy(() => loadOverview().then((m) => ({ default: m.OverviewV5 })));
 const LocalHostView = lazy(() => loadLocalHost().then((m) => ({ default: m.LocalHostView })));
 const EgressLabView = lazy(() => loadEgress().then((m) => ({ default: m.EgressLabView })));
+const SystemPortalView = lazy(() => loadPortal().then((m) => ({ default: m.SystemPortalView })));
 const MachinesView = lazy(() => loadMachines().then((m) => ({ default: m.MachinesView })));
 const TopologyV5 = lazy(() => loadTopology().then((m) => ({ default: m.TopologyV5 })));
 const ClientsV5 = lazy(() => loadClients().then((m) => ({ default: m.ClientsV5 })));
@@ -100,6 +103,7 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   ],
   local: [{ id: "main", label: tr("本机状态") }],
   egress: [{ id: "main", label: tr("出口与 VPS") }],
+  portal: [{ id: "main", label: tr("系统工作台") }],
   machines: [{ id: "main", label: tr("机器矩阵") }],
   topology: [
     { id: "flow", label: tr("拓扑图") },
@@ -151,6 +155,7 @@ interface ActiveModuleViewProps {
   onSelectTab: (tab: string) => void;
   onOpenClient: (id: string) => void;
   onOpenMachine: (id: string | null) => void;
+  onOpenPortal: (appId?: string | null) => void;
   onOpenMachineTriage: (id: string) => void;
   autoTriageMachine: string | null;
   onClearAutoTriage: () => void;
@@ -177,6 +182,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
   onSelectTab,
   onOpenClient,
   onOpenMachine,
+  onOpenPortal,
   onOpenMachineTriage,
   autoTriageMachine,
   onClearAutoTriage,
@@ -228,6 +234,13 @@ const ActiveModuleView = memo(function ActiveModuleView({
           onOpenMachines={() => onSelectModule("machines")}
         />
       );
+    case "portal":
+      return (
+        <SystemPortalView
+          initialAppId={route.portalApp ?? null}
+          onSelectAppId={(appId) => onOpenPortal(appId)}
+        />
+      );
     case "machines":
       return (
         <MachinesView
@@ -236,6 +249,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
           autoTriageMachine={autoTriageMachine}
           onClearAutoTriage={onClearAutoTriage}
           onSelectMachine={onOpenMachine}
+          onOpenPortal={onOpenPortal}
         />
       );
     case "ai":
@@ -368,7 +382,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
 export function App() {
   const compact = useCompactLayout();
   const { authState, unlock, retry } = useAuth(true);
-  const { route, routeKey, navigate, selectModule, selectTab, openClient, openMachine, closeClient, closeSettingsSection, openDevicePolicy, openTimeline } = useRouter();
+  const { route, routeKey, navigate, selectModule, selectTab, openClient, openMachine, openPortal, closeClient, closeSettingsSection, openDevicePolicy, openTimeline } = useRouter();
   const { liveReady, liveOffline, live, pausedForSpeed, freshness } = useTelemetryControl();
   const [flowInitialQuery, setFlowInitialQuery] = useState("");
   const [autoTriageMachine, setAutoTriageMachine] = useState<string | null>(null);
@@ -549,6 +563,7 @@ export function App() {
                     onSelectTab={selectTab}
                     onOpenClient={openClient}
                     onOpenMachine={openMachine}
+                    onOpenPortal={openPortal}
                     onOpenMachineTriage={handleOpenMachineTriage}
                     autoTriageMachine={autoTriageMachine}
                     onClearAutoTriage={handleClearAutoTriage}

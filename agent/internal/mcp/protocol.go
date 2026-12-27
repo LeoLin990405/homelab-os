@@ -315,13 +315,64 @@ type EgressLaneResult struct {
 
 type EgressTargetResult struct {
 	Name       string  `json:"name"`
+	Category   string  `json:"category,omitempty"`
 	Lane       string  `json:"lane"`
 	URL        string  `json:"url"`
 	Reachable  bool    `json:"reachable"`
 	HTTPStatus int     `json:"httpStatus,omitempty"`
 	LatencyMs  float64 `json:"latencyMs,omitempty"`
 	RiskFlag   string  `json:"riskFlag,omitempty"`
+	ExitHint   string  `json:"exitHint,omitempty"`
 	Error      string  `json:"error,omitempty"`
+}
+
+type ClaudeTrustFactor struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Status string `json:"status"` // "pass" | "warn" | "fail"
+	Detail string `json:"detail"`
+	Delta  int    `json:"delta"`
+}
+
+type ClaudeTrustReport struct {
+	Score   int                 `json:"score"`
+	Grade   string              `json:"grade"`
+	Verdict string              `json:"verdict"`
+	LaneID  string              `json:"laneId,omitempty"`
+	ExitIP  string              `json:"exitIp,omitempty"`
+	Factors []ClaudeTrustFactor `json:"factors"`
+}
+
+type DNSResolverCheck struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Scope   string `json:"scope"` // "local" | "direct" | "proxy"
+	Status  string `json:"status"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+type DNSLeakReport struct {
+	Leaking       bool               `json:"leaking"`
+	Summary       string             `json:"summary"`
+	DirectCountry string             `json:"directCountry,omitempty"`
+	ProxyCountry  string             `json:"proxyCountry,omitempty"`
+	Resolvers     []DNSResolverCheck `json:"resolvers"`
+}
+
+type EgressPingLane struct {
+	ID         string  `json:"id"`
+	Label      string  `json:"label"`
+	Reachable  bool    `json:"reachable"`
+	TCPMs      float64 `json:"tcpMs,omitempty"`
+	HTTPMs     float64 `json:"httpMs,omitempty"`
+	HTTPStatus int     `json:"httpStatus,omitempty"`
+	Error      string  `json:"error,omitempty"`
+}
+
+type EgressPingResult struct {
+	Target    string           `json:"target"`
+	CheckedAt int64            `json:"checkedAt"`
+	Lanes     []EgressPingLane `json:"lanes"`
 }
 
 type EgressGuardrails struct {
@@ -334,10 +385,12 @@ type EgressGuardrails struct {
 }
 
 type EgressAuditResult struct {
-	CheckedAt  int64                `json:"checkedAt"`
-	Lanes      []EgressLaneResult   `json:"lanes"`
-	Targets    []EgressTargetResult `json:"targets"`
-	Guardrails EgressGuardrails     `json:"guardrails"`
+	CheckedAt   int64                `json:"checkedAt"`
+	Lanes       []EgressLaneResult   `json:"lanes"`
+	Targets     []EgressTargetResult `json:"targets"`
+	Guardrails  EgressGuardrails     `json:"guardrails"`
+	ClaudeTrust *ClaudeTrustReport   `json:"claudeTrust,omitempty"`
+	DNSLeak     *DNSLeakReport       `json:"dnsLeak,omitempty"`
 }
 
 type Backend interface {

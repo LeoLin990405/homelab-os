@@ -39,6 +39,7 @@ const selectConsoleSlice = (s: TelemetryState) => ({
 
 export type ConsoleDestination =
   | "local"
+  | "portal"
   | "egress"
   | "machines"
   | "ai"
@@ -193,6 +194,12 @@ export function MobileConsoleV6({ snap, unreadAlarms, onNavigate }: MobileConsol
       title: tr("本机状态"),
       tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
       icon: <Cpu size={17} strokeWidth={1.85} variant="line-duo" />,
+    },
+    {
+      dest: "portal",
+      title: tr("系统工作台"),
+      tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
+      icon: <Globe size={17} strokeWidth={1.85} variant="line-duo" />,
     },
     {
       dest: "egress",

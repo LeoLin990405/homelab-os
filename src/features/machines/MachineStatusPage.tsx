@@ -329,6 +329,7 @@ export function MachineStatusPage({
   localMode = false,
   autoTriage = false,
   onConsumedAutoTriage,
+  onOpenPortal,
   onBack,
   headerExtra,
 }: {
@@ -341,6 +342,7 @@ export function MachineStatusPage({
   localMode?: boolean;
   autoTriage?: boolean;
   onConsumedAutoTriage?: () => void;
+  onOpenPortal?: () => void;
   onBack?: () => void;
   headerExtra?: React.ReactNode;
 }) {
@@ -468,6 +470,15 @@ export function MachineStatusPage({
 
           <div className="flex flex-wrap items-center gap-2">
             {headerExtra}
+            {node.webUrl && /^https?:\/\//i.test(node.webUrl) && onOpenPortal && (
+              <button
+                type="button"
+                onClick={onOpenPortal}
+                className="u5-btn u5-btn-primary h-[30px] text-[length:var(--u5-fs-xs)]"
+              >
+                {tr("站内工作台打开")}
+              </button>
+            )}
             {node.webUrl && /^https?:\/\//i.test(node.webUrl) && (
               <a
                 href={node.webUrl}

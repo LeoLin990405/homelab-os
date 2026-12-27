@@ -86,7 +86,8 @@ const page = (
 const PAGES: SearchItem[] = [
   page("dashboard", tr("网络概览"), { module: "overview" }, tr("network dashboard 概览 首页")),
   page("local", tr("本机状态"), { module: "local" }, tr("local m5 macbook 本机 进程 端口 服务 电池 温控")),
-  page("egress", tr("出口与 VPS"), { module: "egress" }, tr("egress coffee ip webrtc vps 住宅 专线 分流 纯净度")),
+  page("portal", tr("系统工作台"), { module: "portal" }, tr("portal web 网页 飞牛 fnos luci gatus 工作台 内嵌 切换")),
+  page("egress", tr("出口与 VPS"), { module: "egress" }, tr("egress coffee ip webrtc dns ping claude vps 住宅 专线 分流 纯净度")),
   page("machines", tr("机器矩阵"), { module: "machines" }, tr("machines fleet 节点 机队 mac linux nas vps wol 唤醒")),
   page("ai", tr("AI 控制面"), { module: "ai" }, tr("ai mcp spoke actionbus 审计 白名单")),
   page("topology", tr("拓扑与户型"), { module: "topology", tab: "flow" }, tr("topology 拓扑 户型图 热力图")),

@@ -68,9 +68,9 @@ func ExtractBearerToken(r *http.Request) (token string, hasAuthHeader bool) {
 	return strings.TrimSpace(rest), true
 }
 
-// IsManagedPath reports whether p is a protected API or MCP endpoint.
+// IsManagedPath reports whether p is a protected API, embedded portal proxy, or MCP endpoint.
 func IsManagedPath(p string) bool {
-	return strings.HasPrefix(p, "/api/") || p == "/mcp"
+	return strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/embed/") || p == "/mcp"
 }
 
 // TokenRouteAllowed enforces a strict deny-by-default allowlist for machine Bearer tokens.
@@ -92,7 +92,7 @@ func TokenRouteAllowed(method, p string, tok *TokenInfo) bool {
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
 	case method == http.MethodGet && p == "/api/v1/spokes/summary":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
-	case method == http.MethodGet && (p == "/api/v2/overview" || p == "/api/v2/machines" || p == "/api/v2/actions" || p == "/api/v2/egress/audit" || p == "/api/v2/fleet/history" || p == "/api/v2/insights/live"):
+	case method == http.MethodGet && (p == "/api/v2/overview" || p == "/api/v2/machines" || p == "/api/v2/actions" || p == "/api/v2/egress/audit" || p == "/api/v2/egress/ping" || p == "/api/v2/portal/apps" || p == "/api/v2/fleet/history" || p == "/api/v2/insights/live"):
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
 	case method == http.MethodPost && p == "/api/v2/actions/run":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)

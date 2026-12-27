@@ -21,9 +21,10 @@ import (
 const (
 	egressCacheTTL        = 60 * time.Second
 	egressPartialCacheTTL = 10 * time.Second
-	egressProbeTimout     = 8 * time.Second
-	egressDialTimeout     = 5 * time.Second
+	egressProbeTimout     = 7 * time.Second
+	egressDialTimeout     = 4500 * time.Millisecond
 	egressColoTimeout     = 3500 * time.Millisecond
+	egressMaxConcurrency  = 8
 )
 
 func classifyIPType(lane, org, isp, domain string) (string, int, string) {
@@ -131,6 +132,9 @@ func probeLaneIPWho(ctx context.Context, id, label, proxyURL, localIP string) mc
 					out.LatencyMs = round1(float64(time.Since(start).Milliseconds()))
 					if len(doc.Data.Location) >= 1 {
 						out.Country = doc.Data.Location[0]
+						if out.Country == "中国" {
+							out.CountryCode = "CN"
+						}
 					}
 					if len(doc.Data.Location) >= 3 {
 						out.City = strings.TrimSpace(doc.Data.Location[1] + " " + doc.Data.Location[2])
@@ -290,8 +294,8 @@ func probeIPInfoFallback(ctx context.Context, client *http.Client, id string, st
 	return true
 }
 
-func probeSplitTarget(ctx context.Context, name, lane, targetURL, proxyURL, localIP string) mcp.EgressTargetResult {
-	out := mcp.EgressTargetResult{Name: name, Lane: lane, URL: targetURL}
+func probeSplitTarget(ctx context.Context, name, category, lane, targetURL, proxyURL, localIP string) mcp.EgressTargetResult {
+	out := mcp.EgressTargetResult{Name: name, Category: category, Lane: lane, URL: targetURL}
 	client := makeEgressClient(proxyURL, localIP)
 	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
@@ -306,10 +310,22 @@ func probeSplitTarget(ctx context.Context, name, lane, targetURL, proxyURL, loca
 		return out
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
+	bodySnippet, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 	out.HTTPStatus = resp.StatusCode
 	out.LatencyMs = round1(float64(time.Since(start).Milliseconds()))
 	out.Reachable = resp.StatusCode > 0 && resp.StatusCode < 500
+	if cfRay := strings.TrimSpace(resp.Header.Get("cf-ray")); cfRay != "" {
+		if idx := strings.LastIndexByte(cfRay, '-'); idx >= 0 && idx+1 < len(cfRay) {
+			out.ExitHint = "CF-" + cfRay[idx+1:]
+		}
+	} else if strings.Contains(targetURL, "/cdn-cgi/trace") {
+		for _, line := range strings.Split(string(bodySnippet), "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "colo="); ok {
+				out.ExitHint = "CF-" + v
+				break
+			}
+		}
+	}
 	if resp.StatusCode == 403 {
 		if strings.EqualFold(strings.TrimSpace(resp.Header.Get("cf-mitigated")), "challenge") {
 			out.RiskFlag = "cf_challenge"
@@ -395,11 +411,51 @@ func (a *Agent) runEgressAudit(ctx context.Context, force bool) mcp.EgressAuditR
 		resiProxy = "http://" + net.JoinHostPort(lanIP, "7899")
 	}
 
+	guards := inspectHomeBroadbandGuards(lanIP)
+	aiProxy := resiProxy
+	if !guards.ResiProxyListening {
+		aiProxy = ""
+	}
+
+	type targetSpec struct {
+		name, category, lane, url, proxy, localIP string
+	}
+	targetSpecs := []targetSpec{
+		{"Claude Web", "ai", "residential", "https://claude.ai/login", aiProxy, ""},
+		{"Anthropic API", "ai", "residential", "https://api.anthropic.com/v1/messages", aiProxy, ""},
+		{"ChatGPT Web", "ai", "residential", "https://chatgpt.com/", aiProxy, ""},
+		{"OpenAI API", "ai", "residential", "https://api.openai.com/v1/models", aiProxy, ""},
+		{"Google Gemini", "ai", "residential", "https://generativelanguage.googleapis.com/", aiProxy, ""},
+		{"Perplexity", "ai", "residential", "https://www.perplexity.ai/", aiProxy, ""},
+		{"GitHub Copilot", "ai", "proxy", "https://api.githubcopilot.com/_ping", "", ""},
+		{"HuggingFace", "ai", "proxy", "https://huggingface.co/", "", ""},
+		{"GitHub", "dev", "proxy", "https://github.com/robots.txt", "", ""},
+		{"Cloudflare Edge", "dev", "proxy", "https://www.cloudflare.com/cdn-cgi/trace", "", ""},
+		{"npm Registry", "dev", "proxy", "https://registry.npmjs.org/-/ping", "", ""},
+		{"PyPI", "dev", "proxy", "https://pypi.org/simple/", "", ""},
+		{"Docker Hub", "dev", "proxy", "https://hub.docker.com/", "", ""},
+		{"Vercel", "dev", "proxy", "https://vercel.com/", "", ""},
+		{"GitHub Container (GHCR)", "dev", "proxy", "https://ghcr.io/v2/", "", ""},
+		{"YouTube", "media", "proxy", "https://www.youtube.com/generate_204", "", ""},
+		{"Netflix", "media", "proxy", "https://www.netflix.com/", "", ""},
+		{"Spotify", "media", "proxy", "https://open.spotify.com/", "", ""},
+		{"Discord", "media", "proxy", "https://discord.com/api/v10/gateway", "", ""},
+		{"Telegram Web", "media", "proxy", "https://web.telegram.org/", "", ""},
+		{"X (Twitter)", "media", "proxy", "https://x.com/", "", ""},
+		{"Reddit", "media", "proxy", "https://www.reddit.com/robots.txt", "", ""},
+		{"国内出口 (IPIP)", "cn", "direct", "https://myip.ipip.net/json", "", wanIP},
+		{"哔哩哔哩", "cn", "direct", "https://www.bilibili.com/", "", wanIP},
+		{"微信公众平台", "cn", "direct", "https://mp.weixin.qq.com/", "", wanIP},
+		{"淘宝", "cn", "direct", "https://www.taobao.com/", "", wanIP},
+		{"阿里 DoH", "cn", "direct", "https://dns.alidns.com/resolve?name=taobao.com&type=A", "", wanIP},
+		{"百度", "cn", "direct", "https://www.baidu.com/", "", wanIP},
+	}
+
 	res := mcp.EgressAuditResult{
 		CheckedAt:  time.Now().UnixMilli(),
-		Guardrails: inspectHomeBroadbandGuards(lanIP),
+		Guardrails: guards,
 		Lanes:      make([]mcp.EgressLaneResult, 3),
-		Targets:    make([]mcp.EgressTargetResult, 8),
+		Targets:    make([]mcp.EgressTargetResult, len(targetSpecs)),
 	}
 
 	var wg sync.WaitGroup
@@ -424,32 +480,21 @@ func (a *Agent) runEgressAudit(ctx context.Context, force bool) mcp.EgressAuditR
 		}(ls.idx, ls.id, ls.label, ls.p, ls.lip)
 	}
 
-	aiProxy := resiProxy
-	if !res.Guardrails.ResiProxyListening {
-		aiProxy = ""
-	}
-	targetSpecs := []struct {
-		idx                  int
-		name, lane, u, p, li string
-	}{
-		{0, "Claude Web", "residential", "https://claude.ai/login", aiProxy, ""},
-		{1, "Anthropic API", "residential", "https://api.anthropic.com/v1/messages", aiProxy, ""},
-		{2, "ChatGPT Web", "residential", "https://chatgpt.com/", aiProxy, ""},
-		{3, "OpenAI API", "residential", "https://api.openai.com/v1/models", aiProxy, ""},
-		{4, "Google Gemini", "residential", "https://generativelanguage.googleapis.com/", aiProxy, ""},
-		{5, "GitHub", "proxy", "https://github.com/robots.txt", "", ""},
-		{6, "Cloudflare Edge", "proxy", "https://www.cloudflare.com/cdn-cgi/trace", "", ""},
-		{7, "国内家宽直连", "direct", "https://myip.ipip.net/json", "", wanIP},
-	}
-	for _, ts := range targetSpecs {
+	sem := make(chan struct{}, egressMaxConcurrency)
+	for i, ts := range targetSpecs {
 		wg.Add(1)
-		go func(idx int, name, lane, u, p, li string) {
+		go func(idx int, spec targetSpec) {
 			defer recoverTask("egress.target")
 			defer wg.Done()
-			res.Targets[idx] = probeSplitTarget(ctx, name, lane, u, p, li)
-		}(ts.idx, ts.name, ts.lane, ts.u, ts.p, ts.li)
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			res.Targets[idx] = probeSplitTarget(ctx, spec.name, spec.category, spec.lane, spec.url, spec.proxy, spec.localIP)
+		}(i, ts)
 	}
 	wg.Wait()
+
+	res.DNSLeak = buildDNSLeakReport(res.Lanes, res.Guardrails)
+	res.ClaudeTrust = buildClaudeTrustReport(res.Lanes, res.Targets, res.Guardrails, res.DNSLeak)
 
 	a.cache.mu.Lock()
 	cpRes := res

@@ -95,6 +95,17 @@ type ControlPlaneConfig struct {
 	ThermalDefault  string   `json:"thermalDefault,omitempty"`
 }
 
+// PortalAppConfig defines an extra allowlisted internal Web UI mounted in the in-app System Portal.
+type PortalAppConfig struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Role      string `json:"role,omitempty"`
+	Group     string `json:"group,omitempty"`
+	URL       string `json:"url"`
+	EmbedMode string `json:"embedMode,omitempty"` // "proxy" (default) | "direct"
+	Icon      string `json:"icon,omitempty"`      // "router" | "nas" | "monitor" | "k3s" | "app"
+}
+
 // AIConfig holds optional OpenAI-compatible or Ollama LLM configuration for /api/v2/ai/triage.
 type AIConfig struct {
 	Provider   string `json:"provider,omitempty"`   // "openai" | "ollama" | "custom"
@@ -130,6 +141,7 @@ type SiteConfig struct {
 	SpeedNodeLabel       string                 `json:"speedNodeLabel,omitempty"`
 	HostServices         []HostServiceDef       `json:"hostServices,omitempty"`
 	FleetNodes           []FleetNodeConfig      `json:"fleetNodes,omitempty"`
+	PortalApps           []PortalAppConfig      `json:"portalApps,omitempty"`
 	ControlPlane         *ControlPlaneConfig    `json:"controlPlane,omitempty"`
 	AI                   *AIConfig              `json:"ai,omitempty"`
 	KernelDirectTracking bool                   `json:"kernelDirectTracking,omitempty"`

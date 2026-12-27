@@ -29,6 +29,7 @@ export type V5Module =
   | "overview"
   | "local"
   | "egress"
+  | "portal"
   | "machines"
   | "topology"
   | "clients"
@@ -72,6 +73,7 @@ interface UniFiShellProps {
 const RAIL_PRIMARY: Array<{ id: V5Module; label: string; icon: React.ComponentType<UIIconProps> }> = [
   { id: "overview", label: tr("整机总控"), icon: IconHome },
   { id: "local", label: tr("本机状态"), icon: IconLaptop },
+  { id: "portal", label: tr("系统工作台"), icon: IconGrid },
   { id: "egress", label: tr("出口与 VPS"), icon: IconGlobe },
   { id: "machines", label: tr("机器矩阵"), icon: IconGrid },
   { id: "drive", label: tr("NAS 与存储"), icon: IconHardDrive },

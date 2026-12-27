@@ -99,13 +99,84 @@ export interface EgressLaneResult {
 
 export interface EgressTargetResult {
   name: string;
+  category?: string;
   lane: string;
   url: string;
   reachable: boolean;
   httpStatus?: number;
   latencyMs?: number;
   riskFlag?: string;
+  exitHint?: string;
   error?: string;
+}
+
+export interface ClaudeTrustFactor {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail" | string;
+  detail: string;
+  delta: number;
+}
+
+export interface ClaudeTrustReport {
+  score: number;
+  grade: string;
+  verdict: string;
+  laneId?: string;
+  exitIp?: string;
+  factors: ClaudeTrustFactor[];
+}
+
+export interface DNSResolverCheck {
+  name: string;
+  address: string;
+  scope: string;
+  status: string;
+  detail?: string;
+}
+
+export interface DNSLeakReport {
+  leaking: boolean;
+  summary: string;
+  directCountry?: string;
+  proxyCountry?: string;
+  resolvers: DNSResolverCheck[];
+}
+
+export interface EgressPingLane {
+  id: string;
+  label: string;
+  reachable: boolean;
+  tcpMs?: number;
+  httpMs?: number;
+  httpStatus?: number;
+  error?: string;
+}
+
+export interface EgressPingResult {
+  target: string;
+  checkedAt: number;
+  lanes: EgressPingLane[];
+}
+
+export interface PortalAppItem {
+  id: string;
+  name: string;
+  role?: string;
+  group: string;
+  icon: "router" | "nas" | "monitor" | "k3s" | "app" | string;
+  online: boolean;
+  powerMode?: string;
+  host?: string;
+  proxyPath: string;
+  directUrl: string;
+  recommendedMode: "proxy" | "direct";
+  tags?: string[];
+}
+
+export interface PortalAppsResponse {
+  apps: PortalAppItem[];
+  total: number;
 }
 
 export interface EgressGuardrails {
@@ -122,6 +193,8 @@ export interface EgressAuditResult {
   lanes: EgressLaneResult[];
   targets: EgressTargetResult[];
   guardrails: EgressGuardrails;
+  claudeTrust?: ClaudeTrustReport;
+  dnsLeak?: DNSLeakReport;
 }
 
 export function fetchEgressAudit(refresh = false, signal?: AbortSignal): Promise<EgressAuditResult> {
@@ -129,7 +202,25 @@ export function fetchEgressAudit(refresh = false, signal?: AbortSignal): Promise
     signal,
     cache: "no-store",
     credentials: "same-origin",
+    timeoutMs: 25000,
+  });
+}
+
+export function fetchEgressPing(target: string, signal?: AbortSignal): Promise<EgressPingResult> {
+  return httpGet<EgressPingResult>(`/api/v2/egress/ping?target=${encodeURIComponent(target)}`, {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
     timeoutMs: 18000,
+  });
+}
+
+export function fetchPortalApps(signal?: AbortSignal): Promise<PortalAppsResponse> {
+  return httpGet<PortalAppsResponse>("/api/v2/portal/apps", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 8000,
   });
 }
 

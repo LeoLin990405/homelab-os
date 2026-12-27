@@ -198,8 +198,8 @@ func securityMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		isManaged := auth.IsManagedPath(r.URL.Path)
-		// 1b. Fail closed when site.json is corrupt: refuse all /api/v1/ and /mcp management requests except GET/HEAD /api/v1/health.
-		if siteConfigCorrupt(site) && (strings.HasPrefix(r.URL.Path, "/api/v1/") || r.URL.Path == "/mcp") {
+		// 1b. Fail closed when site.json is corrupt: refuse all /api/v1/, /embed/, and /mcp management requests except GET/HEAD /api/v1/health.
+		if siteConfigCorrupt(site) && (strings.HasPrefix(r.URL.Path, "/api/v1/") || strings.HasPrefix(r.URL.Path, "/embed/") || r.URL.Path == "/mcp") {
 			if r.URL.Path == "/api/v1/health" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 				next.ServeHTTP(w, r)
 				return
@@ -292,8 +292,9 @@ func (g gzipResponseWriter) Write(b []byte) (int, error) { return g.Writer.Write
 
 func gzipMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Never double-gzip pre-compressed telemetry, binary speedtest streams, SSE live streams, backup downloads, or raw file streams
+		// Never double-gzip pre-compressed telemetry, embedded portal reverse-proxy streams, binary speedtest streams, SSE live streams, backup downloads, or raw file streams
 		if r.URL.Path == "/api/v1/telemetry" ||
+			strings.HasPrefix(r.URL.Path, "/embed/") ||
 			strings.HasPrefix(r.URL.Path, "/api/v1/lan-speed/") ||
 			strings.HasSuffix(r.URL.Path, "/stream") ||
 			r.URL.Path == "/api/v1/system/backup" ||
