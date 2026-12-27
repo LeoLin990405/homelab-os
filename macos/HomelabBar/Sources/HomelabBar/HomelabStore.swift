@@ -13,6 +13,7 @@ enum BarHealthLevel: Sendable {
 final class HomelabStore: ObservableObject {
     @Published var overview: V2OverviewResponse?
     @Published var egress: EgressAuditResponse?
+    @Published var compute: ComputeCapacityResponse?
     @Published var lastUpdated: Date?
     @Published var errorMessage: String?
     @Published var actionToast: String?
@@ -23,6 +24,7 @@ final class HomelabStore: ObservableObject {
     private(set) var config: HomelabConfig?
     private var pollTask: Task<Void, Never>?
     private var lastEgressAt: Date = .distantPast
+    private var lastComputeAt: Date = .distantPast
     private var notifiedAlertKeys: Set<String> = []
     private var session: URLSession
 
@@ -81,7 +83,44 @@ final class HomelabStore: ObservableObject {
     }
 
     var standbyNodes: [FleetNodeSummary] {
-        (overview?.fleet?.nodes ?? []).filter { !$0.online && ($0.powerMode ?? "").lowercased() == "on-demand" }
+        (overview?.fleet?.nodes ?? []).filter {
+            !$0.online && ($0.powerMode ?? "").lowercased() == "on-demand" && Self.isWakeableNode($0)
+        }
+    }
+
+    var coreRouters: [FleetNodeSummary] {
+        let preferredOrder = ["modem-fttr", "r4s", "r6s", "datang"]
+        let nodes = (overview?.fleet?.nodes ?? []).filter { node in
+            let tags = Set((node.tags ?? []).map { $0.lowercased() })
+            if tags.contains("ap") || tags.contains("switch") { return false }
+            return tags.contains("router") || tags.contains("modem")
+        }
+        return nodes.sorted { a, b in
+            let ia = preferredOrder.firstIndex(of: a.id) ?? 99
+            let ib = preferredOrder.firstIndex(of: b.id) ?? 99
+            return ia == ib ? a.name < b.name : ia < ib
+        }
+    }
+
+    var runningJobs: [ManagedJobBrief] {
+        (compute?.managedJobs ?? []).filter { $0.status == "running" }
+    }
+
+    var topIdleComputeNodes: [ComputeNodeBrief] {
+        Array((compute?.recommended ?? []).prefix(3))
+    }
+
+    static func isWakeableNode(_ node: FleetNodeSummary) -> Bool {
+        let group = (node.group ?? "").lowercased()
+        if group.contains("手机") || group.contains("phone") { return false }
+        let tags = Set((node.tags ?? []).map { $0.lowercased() })
+        let nonWakeTags: Set<String> = ["phone", "mobile", "ios", "android", "iot", "ap", "modem", "router", "switch", "auto-discovered"]
+        if !tags.isDisjoint(with: nonWakeTags) { return false }
+        let lowName = node.name.lowercased()
+        if lowName.contains("iphone") || lowName.contains("ipad") || lowName.contains("macbook") || lowName.contains("mbp") {
+            return false
+        }
+        return !(node.mac ?? "").isEmpty
     }
 
     var offlineAlwaysOnNodes: [FleetNodeSummary] {
@@ -139,9 +178,26 @@ final class HomelabStore: ObservableObject {
             self.errorMessage = "网关请求失败: \(error.localizedDescription)"
         }
 
+        let needCompute = forceEgress || compute == nil || Date().timeIntervalSince(lastComputeAt) >= 30
+        if needCompute {
+            await refreshCompute()
+        }
+
         let needEgress = forceEgress || egress == nil || Date().timeIntervalSince(lastEgressAt) >= 120
         if needEgress {
             await refreshEgress(force: forceEgress)
+        }
+    }
+
+    func refreshCompute() async {
+        guard let cfg = config else { return }
+        let url = cfg.baseURL.appendingPathComponent("api/v2/compute/capacity")
+        do {
+            let cap: ComputeCapacityResponse = try await getJSON(url: url, token: cfg.token)
+            self.compute = cap
+            self.lastComputeAt = Date()
+        } catch {
+            // Non-fatal: older hub or transient timeout leaves previous snapshot intact.
         }
     }
 
@@ -196,6 +252,24 @@ final class HomelabStore: ObservableObject {
             action: "thermal.set_policy",
             args: ["host": host, "thermal": mode, "ttl": 120],
             successMessage: "\(host) 温控策略 → \(label) (120m)"
+        )
+    }
+
+    func boostLocalFan(percent: Int) async {
+        let host = config?.localThermalHost ?? "m5"
+        await runAction(
+            action: "fanctl.set",
+            args: ["host": host, "percent": percent, "ttl": 1800],
+            successMessage: "\(host) 风扇提速 → \(percent)% (30m)"
+        )
+    }
+
+    func restoreLocalFanAuto() async {
+        let host = config?.localThermalHost ?? "m5"
+        await runAction(
+            action: "fanctl.auto",
+            args: ["host": host],
+            successMessage: "\(host) 风扇已恢复自动温控"
         )
     }
 

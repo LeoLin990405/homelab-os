@@ -49,6 +49,16 @@ struct MenuPopoverView: View {
                 proxyGroupsSection
             }
 
+            if !store.coreRouters.isEmpty {
+                Divider()
+                routersSection
+            }
+
+            if !store.topIdleComputeNodes.isEmpty || !store.runningJobs.isEmpty {
+                Divider()
+                computeSection
+            }
+
             Divider()
             infraSection
 
@@ -344,6 +354,104 @@ struct MenuPopoverView: View {
         }
     }
 
+    private var routersSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("全屋路由链路", systemImage: "point.3.connected.trianglepath.dotted")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("全景拓扑") {
+                    store.openWeb(path: "/topology")
+                }
+                .font(.caption2)
+                .buttonStyle(.borderless)
+            }
+
+            HStack(spacing: 6) {
+                ForEach(store.coreRouters) { rt in
+                    Button {
+                        store.openWeb(path: "/machines?machine=\(rt.id)")
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(rt.online ? Color.green : Color.red)
+                                .frame(width: 6, height: 6)
+                            Text(shortRouterLabel(rt))
+                                .font(.caption2.weight(.medium))
+                                .lineLimit(1)
+                            if let lat = rt.latencyMs, rt.online {
+                                Text("\(Int(lat.rounded()))ms")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var computeSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("算力空闲推荐", systemImage: "cpu")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                if let idle = store.compute?.summary?.idle, let on = store.compute?.summary?.online {
+                    Text("\(idle)/\(on) 空闲")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.green)
+                }
+                Spacer()
+                if !store.runningJobs.isEmpty {
+                    Text("运行中 \(store.runningJobs.count) 作业")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.blue)
+                }
+                Button("调度") {
+                    store.openWeb(path: "/docker?tab=compute")
+                }
+                .font(.caption2)
+                .buttonStyle(.borderless)
+            }
+
+            HStack(spacing: 6) {
+                ForEach(store.topIdleComputeNodes) { node in
+                    Button {
+                        store.openWeb(path: "/docker?tab=compute")
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 4) {
+                                Text(shortComputeLabel(node))
+                                    .font(.caption2.weight(.semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 2)
+                                Text("\(node.idleScore)")
+                                    .font(.caption2.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(.green)
+                            }
+                            if let free = node.memAvailGb, free > 0 {
+                                Text(String(format: "可用 %.1fG", free))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     private var thermalSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let th = store.localThermal {
@@ -351,29 +459,62 @@ struct MenuPopoverView: View {
                     Label("本机温控 (\(th.host))", systemImage: "thermometer.medium")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                    if th.hardGuard == "triggered" {
+                        Text("保护")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
+                            .foregroundStyle(.orange)
+                    }
                     Spacer()
                     HStack(spacing: 6) {
-                        if let cpu = th.cpuMaxC {
-                            Text("CPU \(Int(cpu))°C")
+                        if let avg = th.cpuAvgC {
+                            Text("均 \(Int(avg.rounded()))°C")
+                        } else if let cpu = th.cpuMaxC {
+                            Text("CPU \(Int(cpu.rounded()))°C")
                         }
                         if let rpm = th.fanRpm {
                             Text("\(rpm) RPM")
+                                .foregroundStyle(rpm >= 3000 ? .blue : .secondary)
                         }
                     }
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 }
 
-                HStack(spacing: 6) {
-                    thermalButton("均衡", mode: "server_balanced")
-                    thermalButton("重算", mode: "heavy_compute")
-                    thermalButton("静音", mode: "meeting_quiet")
+                HStack(spacing: 5) {
+                    thermalButton("均衡", mode: "server_balanced", active: th.policy == "server_balanced")
+                    thermalButton("重算", mode: "heavy_compute", active: th.policy == "heavy_compute")
+                    thermalButton("静音", mode: "meeting_quiet", active: th.policy == "meeting_quiet")
+                    Button {
+                        Task { await store.boostLocalFan(percent: 75) }
+                    } label: {
+                        Text("提速")
+                            .font(.caption)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(store.isRunningAction)
+                    .help("硬件风扇 75% 提速 30 分钟")
+                    Button {
+                        Task { await store.restoreLocalFanAuto() }
+                    } label: {
+                        Text("自动")
+                            .font(.caption)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(store.isRunningAction)
+                    .help("恢复系统自动风扇曲线")
                 }
             }
         }
     }
 
-    private func thermalButton(_ title: String, mode: String) -> some View {
+    private func thermalButton(_ title: String, mode: String, active: Bool) -> some View {
         Button {
             Task { await store.setLocalThermalPolicy(mode, label: title) }
         } label: {
@@ -382,6 +523,7 @@ struct MenuPopoverView: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
+        .tint(active ? .accentColor : nil)
         .controlSize(.small)
         .disabled(store.isRunningAction)
     }
@@ -397,9 +539,17 @@ struct MenuPopoverView: View {
             .buttonStyle(.borderless)
 
             Button {
-                store.openExternal("https://net.coffee/")
+                store.openWeb(path: "/topology")
             } label: {
-                Label("Net.Coffee", systemImage: "cup.and.saucer")
+                Label("拓扑", systemImage: "network")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+
+            Button {
+                store.openWeb(path: "/egress")
+            } label: {
+                Label("出口", systemImage: "globe")
                     .font(.caption)
             }
             .buttonStyle(.borderless)
@@ -418,6 +568,29 @@ struct MenuPopoverView: View {
             .font(.caption)
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
+        }
+    }
+
+    private func shortRouterLabel(_ rt: FleetNodeSummary) -> String {
+        switch rt.id {
+        case "modem-fttr": return "FTTR"
+        case "r4s": return "R4S"
+        case "r6s": return "R6S"
+        case "datang": return "大唐"
+        default: return rt.id.uppercased()
+        }
+    }
+
+    private func shortComputeLabel(_ n: ComputeNodeBrief) -> String {
+        switch n.id {
+        case "nucbox": return "Omarchy"
+        case "n305": return "N305"
+        case "ha500": return "HA500"
+        case "gen8": return "Gen8"
+        case "m4a": return "M4a"
+        case "m5": return "M5"
+        case "vps-kimi": return "Kimi HK"
+        default: return n.id
         }
     }
 

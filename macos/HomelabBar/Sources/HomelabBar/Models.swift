@@ -171,14 +171,54 @@ struct SpokeK3sSnapshot: Codable, Sendable {
 struct SpokeThermalHost: Codable, Sendable, Identifiable {
     let host: String
     let driver: String?
+    let cpuAvgC: Double?
     let cpuMaxC: Double?
     let gpuMaxC: Double?
+    let boardMaxC: Double?
+    let batteryMaxC: Double?
     let storageMaxC: Double?
     let fanRpm: Int?
+    let fan2Rpm: Int?
     let policy: String?
     let hardGuard: String?
 
     var id: String { host }
+}
+
+struct ComputeCapacityResponse: Codable, Sendable {
+    let ok: Bool?
+    let summary: ComputeCapacitySummary?
+    let recommended: [ComputeNodeBrief]?
+    let managedJobs: [ManagedJobBrief]?
+}
+
+struct ComputeCapacitySummary: Codable, Sendable {
+    let total: Int?
+    let online: Int?
+    let idle: Int?
+    let busy: Int?
+    let hot: Int?
+}
+
+struct ComputeNodeBrief: Codable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    let os: String?
+    let status: String
+    let idleScore: Int
+    let memAvailGb: Double?
+    let memTotalGb: Double?
+    let tempC: Double?
+}
+
+struct ManagedJobBrief: Codable, Sendable, Identifiable {
+    let id: String
+    let host: String
+    let hostName: String?
+    let label: String?
+    let cmd: String
+    let status: String
+    let durationMs: Int64?
 }
 
 struct EgressAuditResponse: Codable, Sendable {
