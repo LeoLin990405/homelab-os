@@ -112,21 +112,14 @@ func inferPortalIcon(group, osKind string, tags []string, rawURL string) string 
 }
 
 func inferEmbedMode(rawURL, osKind string, tags []string) string {
-	// Trusted HTTPS Tailscale Serve endpoints and root-anchored SPA NAS desktops (fnOS :5666, ZSpace :5055)
-	// work best in direct dedicated-origin iframe mode (zero ES-module subpath issues).
+	// Only trusted HTTPS origins (e.g. Tailscale Serve https://*.ts.net) can be embedded directly
+	// inside an HTTPS HomelabOS shell without Mixed Content blocking.
 	low := strings.ToLower(rawURL)
 	if strings.HasPrefix(low, "https://") && strings.Contains(low, ".ts.net") {
 		return "direct"
 	}
-	if strings.Contains(low, ":5666") || strings.Contains(low, ":5055") {
-		return "direct"
-	}
-	for _, t := range tags {
-		if strings.EqualFold(t, "fnos") || strings.EqualFold(t, "zspace") {
-			return "direct"
-		}
-	}
 	_ = osKind
+	_ = tags
 	return "proxy"
 }
 

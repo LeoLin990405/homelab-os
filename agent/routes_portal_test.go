@@ -68,7 +68,7 @@ func TestPortalAppsCatalogAndProxySecurity(t *testing.T) {
 		FleetNodes: []config.FleetNodeConfig{
 			{ID: "ap-test", Name: "Test AP", Group: "路由与网络", Host: "192.0.2.10", WebURL: upstream.URL, OS: "openwrt"},
 			{ID: "blocked-box", Name: "Blocked", Group: "其他", Host: "192.0.2.99", WebURL: upstream.URL},
-			{ID: "nas-test", Name: "Test NAS", Group: "NAS 与存储", Host: "192.0.2.20", WebURL: "http://192.0.2.20:5666"},
+			{ID: "nas-test", Name: "Test NAS", Group: "NAS 与存储", Host: "192.0.2.20", WebURL: "https://nas-test.example.ts.net:8443/"},
 		},
 	}
 	a := &Agent{}
