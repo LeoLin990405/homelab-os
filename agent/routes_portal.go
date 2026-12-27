@@ -323,13 +323,15 @@ func rewritePortalSetCookie(raw string, prefix string) string {
 	} else {
 		c += "; Path=" + prefix
 	}
-	// Persist internal router/AdGuard session cookies for 30 days so users stay logged in
-	// across browser restarts (never extend cookie deletion directives).
+	// Persist internal router/AdGuard/console session cookies up to Chromium's 400-day cap
+	// so signing in once keeps the portal workspace logged in across browser restarts.
 	low := strings.ToLower(c)
-	isAuthCookie := strings.HasPrefix(low, "sysauth") || strings.HasPrefix(low, "agh_session=")
+	isAuthCookie := strings.HasPrefix(low, "sysauth") || strings.HasPrefix(low, "agh_session=") || strings.HasPrefix(low, "cookie=")
 	isClearing := strings.Contains(low, "=;") || strings.HasSuffix(low, "=") || strings.Contains(low, "max-age=0")
-	if isAuthCookie && !isClearing && !strings.Contains(low, "max-age=") && !strings.Contains(low, "expires=") {
-		c += "; Max-Age=2592000; SameSite=Lax"
+	if isAuthCookie && !isClearing {
+		if !strings.Contains(low, "max-age=") && !strings.Contains(low, "expires=") {
+			c += "; Max-Age=34560000; SameSite=Lax"
+		}
 	}
 	return c
 }
