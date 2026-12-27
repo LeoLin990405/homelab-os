@@ -40,7 +40,7 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         {tiers.map((t) => {
           const badge = tierBadge(t);
           const pct = Math.max(0, Math.min(100, t.usedPct ?? 0));
