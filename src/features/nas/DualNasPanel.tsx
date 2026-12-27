@@ -4,6 +4,7 @@ import type { FleetNode, SpokeSnapshot } from "../../types/network";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { KnowledgeMemoryPanel } from "./KnowledgeMemoryPanel";
+import { StorageTierRegistryPanel } from "./StorageTierRegistryPanel";
 import { mergeNasNodes } from "./mergeNasNodes";
 
 function fmtSize(gb: number): string {
@@ -115,6 +116,8 @@ export function DualNasPanel({
       )}
 
       <KnowledgeMemoryPanel initial={spoke?.knowledge} />
+
+      <StorageTierRegistryPanel tiers={spoke?.storageTiers} />
 
       <div
         className={`grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-b border-[var(--u5-hairline)] lg:divide-x lg:divide-y-0 ${

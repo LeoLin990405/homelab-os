@@ -424,3 +424,160 @@ func (c spokeConfig) execKnowledgeVectorRun(ctx context.Context, args map[string
 type vectorRunErr struct{ msg string }
 
 func (e *vectorRunErr) Error() string { return e.msg }
+
+func collectStorageTiers(ctx context.Context) []model.SpokeStorageTier {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	regPath := strings.TrimSpace(os.Getenv("HOMELAB_STORAGE_REGISTRY"))
+	if regPath == "" {
+		regPath = filepath.Join(home, ".config", "homelab", "storage-registry.json")
+	}
+	raw, err := os.ReadFile(regPath)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	var doc struct {
+		Nodes []struct {
+			ID           string   `json:"id"`
+			Name         string   `json:"name"`
+			Tier         int      `json:"tier"`
+			Roles        []string `json:"roles"`
+			SSHHost      string   `json:"sshHost"`
+			BasePath     string   `json:"basePath"`
+			DFPath       string   `json:"dfPath"`
+			WaterlinePct int      `json:"waterlinePct"`
+			MinFreeGB    int      `json:"minFreeGb"`
+			Writable     bool     `json:"writable"`
+		} `json:"nodes"`
+	}
+	if json.Unmarshal(raw, &doc) != nil || len(doc.Nodes) == 0 {
+		return nil
+	}
+	out := make([]model.SpokeStorageTier, len(doc.Nodes))
+	var wg sync.WaitGroup
+	for i, n := range doc.Nodes {
+		wl := n.WaterlinePct
+		if wl <= 0 {
+			wl = 80
+		}
+		mf := n.MinFreeGB
+		if mf <= 0 {
+			mf = 200
+		}
+		out[i] = model.SpokeStorageTier{
+			ID:           n.ID,
+			Name:         n.Name,
+			Tier:         n.Tier,
+			Roles:        n.Roles,
+			BasePath:     n.BasePath,
+			WaterlinePct: wl,
+			MinFreeGB:    mf,
+			Writable:     n.Writable,
+			State:        "offline",
+		}
+		dfPath := strings.TrimSpace(n.DFPath)
+		if dfPath == "" {
+			dfPath = n.BasePath
+		}
+		sshHost := strings.TrimSpace(n.SSHHost)
+		if sshHost == "" || dfPath == "" {
+			continue
+		}
+		wg.Add(1)
+		go func(idx int, host, path string) {
+			defer recoverTask("storage_tier." + host)
+			defer wg.Done()
+			qCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			cmdStr := "df -k '" + strings.ReplaceAll(path, "'", "'\\''") + "' | awk 'NR==2 {print $2, $3, $4, $5}'"
+			resRaw, err := runCmd(qCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", host, cmdStr)
+			if err != nil {
+				return
+			}
+			fields := strings.Fields(string(resRaw))
+			if len(fields) < 4 {
+				return
+			}
+			var tk, uk, ak int64
+			var pct int
+			_, _ = json.Marshal(fields)
+			if n1, _ := parseInt64Simple(fields[0]); n1 > 0 {
+				tk = n1
+			}
+			if n2, _ := parseInt64Simple(fields[1]); n2 >= 0 {
+				uk = n2
+			}
+			if n3, _ := parseInt64Simple(fields[2]); n3 >= 0 {
+				ak = n3
+			}
+			if n4, _ := parseInt64Simple(strings.TrimSuffix(fields[3], "%")); n4 >= 0 {
+				pct = int(n4)
+			}
+			if tk <= 0 {
+				return
+			}
+			out[idx].Online = true
+			out[idx].TotalGB = int(tk / (1024 * 1024))
+			out[idx].UsedGB = int(uk / (1024 * 1024))
+			out[idx].AvailGB = int(ak / (1024 * 1024))
+			out[idx].UsedPct = pct
+		}(i, sshHost, dfPath)
+	}
+	wg.Wait()
+
+	// Sort by tier asc, id asc, and assign active_intake to first archive-capable tier below waterline.
+	for i := 0; i < len(out); i++ {
+		for j := i + 1; j < len(out); j++ {
+			if out[j].Tier < out[i].Tier || (out[j].Tier == out[i].Tier && out[j].ID < out[i].ID) {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	pickedIntake := false
+	for i := range out {
+		t := &out[i]
+		if !t.Online {
+			t.State = "offline"
+			continue
+		}
+		if !t.Writable {
+			t.State = "readonly"
+			continue
+		}
+		if t.UsedPct >= t.WaterlinePct || t.AvailGB < t.MinFreeGB {
+			t.State = "overflow"
+			continue
+		}
+		hasArchive := false
+		for _, r := range t.Roles {
+			if r == "archive" {
+				hasArchive = true
+				break
+			}
+		}
+		if hasArchive && !pickedIntake {
+			pickedIntake = true
+			t.State = "active_intake"
+		} else {
+			t.State = "accepting"
+		}
+	}
+	return out
+}
+
+func parseInt64Simple(s string) (int64, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	var v int64
+	for _, ch := range s {
+		if ch < '0' || ch > '9' {
+			return 0, false
+		}
+		v = v*10 + int64(ch-'0')
+	}
+	return v, true
+}

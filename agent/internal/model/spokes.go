@@ -389,6 +389,23 @@ type SpokePolicy struct {
 	HostTargets      map[string]SpokeHostTarget `json:"hostTargets,omitempty"`
 }
 
+type SpokeStorageTier struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name,omitempty"`
+	Tier         int      `json:"tier"`
+	Roles        []string `json:"roles,omitempty"`
+	BasePath     string   `json:"basePath,omitempty"`
+	WaterlinePct int      `json:"waterlinePct"`
+	MinFreeGB    int      `json:"minFreeGb"`
+	Writable     bool     `json:"writable"`
+	Online       bool     `json:"online"`
+	TotalGB      int      `json:"totalGb,omitempty"`
+	UsedGB       int      `json:"usedGb,omitempty"`
+	AvailGB      int      `json:"availGb,omitempty"`
+	UsedPct      int      `json:"usedPct,omitempty"`
+	State        string   `json:"state,omitempty"` // active_intake | accepting | overflow | readonly | offline
+}
+
 type SpokeSnapshot struct {
 	Source        string                         `json:"source"`
 	UpdatedAt     int64                          `json:"updatedAt"`
@@ -402,6 +419,7 @@ type SpokeSnapshot struct {
 	Hosts         []SpokeHostDetail              `json:"hosts,omitempty"`
 	RouterClients map[string][]SpokeRouterClient `json:"routerClients,omitempty"`
 	Knowledge     *SpokeKnowledgeSnapshot        `json:"knowledge,omitempty"`
+	StorageTiers  []SpokeStorageTier             `json:"storageTiers,omitempty"`
 }
 
 func (s *SpokeSnapshot) WithFreshness(now time.Time) *SpokeSnapshot {

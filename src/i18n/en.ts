@@ -2695,7 +2695,8 @@ export const EN: Record<string, string> = {
   "Qdrant 向量点": "Qdrant points",
   "LanceDB 索引表": "LanceDB tables",
   "空表待灌入": "Empty table",
-  "知识库 / 记忆": "Knowledge / Memory",
+  "知识库 / 向量流": "Knowledge / Vectors",
+  "算力在线": "embedders online",
   // Studio UI Redesign
   "搜索节点、服务、命令…": "Search nodes, services, commands…",
   "复制 IP": "Copy IP",
@@ -3181,4 +3182,11 @@ export const EN: Record<string, string> = {
   "知识库 → LanceDB": "Knowledge → LanceDB",
   "待增量": "Pending",
   "本轮无新增": "No new items",
+  "当前首选落盘": "Active Intake",
+  "待命承接溢出": "Overflow Ready",
+  "已达水位 · 溢出": "Waterline Overflow",
+  "只读保护": "Read-Only Guard",
+  "动态分级存储注册表": "Dynamic Storage Tier Registry",
+  "按 Tier 升序与水位线自动路由（无定时盲同步 · 新 NAS 注册即纳管）": "Tier-ordered waterline routing (no blind sync; new NAS joins via registry)",
+  "余": "Free",
 };

@@ -207,9 +207,15 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 	var thermal []model.SpokeThermalHost
 	var ops []model.SpokeOpsHost
 	var knowledge *model.SpokeKnowledgeSnapshot
+	var storageTiers []model.SpokeStorageTier
 	var localHost *model.SpokeHostDetail
 
-	wg.Add(6)
+	wg.Add(7)
+	go func() {
+		defer recoverTask("collect.storage_tiers")
+		defer wg.Done()
+		storageTiers = collectStorageTiers(ctx)
+	}()
 	go func() {
 		defer recoverTask("collect.nas")
 		defer wg.Done()
@@ -282,6 +288,7 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 		Hosts:         hosts,
 		RouterClients: routerClients,
 		Knowledge:     knowledge,
+		StorageTiers:  storageTiers,
 	}
 }
 

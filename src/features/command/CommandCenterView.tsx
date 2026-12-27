@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { FleetNode, SpokeOpsHost } from "../../types/network";
+import type { FleetNode, SpokeKnowledgeSnapshot, SpokeOpsHost } from "../../types/network";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { fmtCompactRate } from "../../lib/format";
 import {
@@ -361,6 +361,27 @@ function CommandQuickActions({
   );
 }
 
+function KnowledgeKpiCell({ knowledge, onClick }: { knowledge?: SpokeKnowledgeSnapshot; onClick: () => void }) {
+  const primary = knowledge?.lancedb?.online
+    ? `${knowledge.lancedb.chunks.toLocaleString("en-US")} Lance`
+    : knowledge?.qmd
+      ? `${knowledge.qmd.activeDocs.toLocaleString("en-US")} QMD`
+      : tr("待同步");
+  const embs = knowledge?.vectorWorkflow?.embedders;
+  const secondary = embs && embs.length > 0
+    ? `${embs.filter((e) => e.online).length}/${embs.length} ${tr("算力在线")} · memfw ${knowledge?.memfw?.memories.toLocaleString("en-US") ?? "-"}`
+    : knowledge?.memfw
+      ? `memfw ${knowledge.memfw.memories.toLocaleString("en-US")} · ${knowledge.memfw.pendingCandidates} ${tr("待审候选")}`
+      : "-";
+  return (
+    <button type="button" onClick={onClick} className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]">
+      <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("知识库 / 向量流")}</span>
+      <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">{primary}</span>
+      <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{secondary}</span>
+    </button>
+  );
+}
+
 export function CommandCenterView({
   onOpenEgress,
   onOpenMachines,
@@ -587,15 +608,7 @@ export function CommandCenterView({
             </span>
           </button>
 
-          <button type="button" onClick={onOpenStorage} className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]">
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("知识库 / 记忆")}</span>
-            <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-              {knowledge?.qmd ? `${knowledge.qmd.activeDocs.toLocaleString("en-US")} QMD` : tr("待同步")}
-            </span>
-            <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {knowledge?.memfw ? `memfw ${knowledge.memfw.memories.toLocaleString("en-US")} · ${knowledge.memfw.pendingCandidates} ${tr("待审候选")}` : "-"}
-            </span>
-          </button>
+          <KnowledgeKpiCell knowledge={knowledge} onClick={onOpenStorage} />
 
           <button type="button" onClick={onOpenAI} className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]">
             <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("AI 控制面")}</span>
@@ -603,7 +616,7 @@ export function CommandCenterView({
               {onlineSpokes.length > 0 ? onlineSpokes.map((s) => s.id).join(" + ") : tr("离线")}
             </span>
             <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 59` : tr("等待双向 Spoke 接入")}
+              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 60` : tr("等待双向 Spoke 接入")}
             </span>
           </button>
         </section>

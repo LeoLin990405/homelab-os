@@ -850,6 +850,23 @@ export interface SpokeHostDetail {
   topProcs?: SpokeHostProc[];
 }
 
+export interface SpokeStorageTier {
+  id: string;
+  name?: string;
+  tier: number;
+  roles?: string[];
+  basePath?: string;
+  waterlinePct: number;
+  minFreeGb: number;
+  writable: boolean;
+  online: boolean;
+  totalGb?: number;
+  usedGb?: number;
+  availGb?: number;
+  usedPct?: number;
+  state?: "active_intake" | "accepting" | "overflow" | "readonly" | "offline" | string;
+}
+
 export interface SpokeSnapshot {
   source: string;
   updatedAt: number;
@@ -862,6 +879,7 @@ export interface SpokeSnapshot {
   ops?: SpokeOpsHost[];
   hosts?: SpokeHostDetail[];
   knowledge?: SpokeKnowledgeSnapshot;
+  storageTiers?: SpokeStorageTier[];
 }
 
 export interface NetworkSnapshot {

@@ -152,6 +152,7 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 		snap.Hosts = mergeHostDetails(prev.Hosts, snap.Hosts)
 		snap.RouterClients = mergeRouterClients(prev.RouterClients, snap.RouterClients)
 		snap.Knowledge = mergeKnowledgeSnapshot(prev.Knowledge, snap.Knowledge)
+		snap.StorageTiers = mergeStorageTiers(prev.StorageTiers, snap.StorageTiers)
 	}
 	h.a.cache.spoke = &snap
 	h.a.cache.mu.Unlock()
@@ -328,6 +329,30 @@ func mergeKnowledgeSnapshot(prev, cur *model.SpokeKnowledgeSnapshot) *model.Spok
 		}
 	}
 	return &merged
+}
+
+func mergeStorageTiers(prev, cur []model.SpokeStorageTier) []model.SpokeStorageTier {
+	if len(cur) == 0 {
+		return prev
+	}
+	if len(prev) == 0 {
+		return cur
+	}
+	prevByID := make(map[string]model.SpokeStorageTier, len(prev))
+	for _, p := range prev {
+		prevByID[strings.ToLower(p.ID)] = p
+	}
+	out := make([]model.SpokeStorageTier, len(cur))
+	for i, c := range cur {
+		if !c.Online {
+			if p, ok := prevByID[strings.ToLower(c.ID)]; ok && p.Online {
+				out[i] = p
+				continue
+			}
+		}
+		out[i] = c
+	}
+	return out
 }
 
 func mergeOpsSnapshots(prev, cur []model.SpokeOpsHost) []model.SpokeOpsHost {
