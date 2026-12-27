@@ -17,6 +17,7 @@ import {
 import type { NetworkSnapshot, SnapshotFreshness } from "../../types/network";
 import { useCompactLayout } from "../../hooks/useCompactLayout";
 import { useShellTelemetry } from "../../store/telemetryStore";
+import { mergeNasNodes } from "../../features/nas/mergeNasNodes";
 import { GlobalSearch, type SearchTarget } from "../GlobalSearch";
 import { HomeLabBrandH } from "./UniFiPrimitives";
 
@@ -114,6 +115,8 @@ function DesktopRail({
   onSelectModule,
   fleetOnline,
   fleetTotal,
+  nasOnline,
+  nasTotal,
   k3sReady,
   k3sTotal,
 }: {
@@ -121,12 +124,17 @@ function DesktopRail({
   onSelectModule: (mod: V5Module) => void;
   fleetOnline: number;
   fleetTotal: number;
+  nasOnline: number;
+  nasTotal: number;
   k3sReady: number;
   k3sTotal: number;
 }) {
   const railBadge = (id: V5Module): string | null => {
     if (id === "machines" && fleetTotal > 0) return `${fleetOnline}/${fleetTotal}`;
-    if (id === "drive" && k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
+    if (id === "drive") {
+      if (nasTotal > 0) return `${nasOnline}/${nasTotal}`;
+      if (k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
+    }
     return null;
   };
   return (
@@ -273,6 +281,9 @@ export function UniFiShell({
 
   const fleetOnline = snap ? (snap.fleetNodes ?? []).filter((n) => n.online).length : shellTelemetry.fleetOnline;
   const fleetTotal = snap ? (snap.fleetNodes ?? []).length : shellTelemetry.fleetTotal;
+  const snapNas = snap ? mergeNasNodes(snap.spoke?.nas, snap.fleetNodes) : null;
+  const nasOnline = snapNas ? snapNas.filter((n) => n.online).length : shellTelemetry.nasOnline;
+  const nasTotal = snapNas ? snapNas.length : shellTelemetry.nasTotal;
   const k3sReady = snap ? (snap.spoke?.k3s?.readyNodes ?? 0) : shellTelemetry.k3sReady;
   const k3sTotal = snap ? (snap.spoke?.k3s?.nodeCount ?? 0) : shellTelemetry.k3sTotal;
 
@@ -404,6 +415,8 @@ export function UniFiShell({
             onSelectModule={onSelectModule}
             fleetOnline={fleetOnline}
             fleetTotal={fleetTotal}
+            nasOnline={nasOnline}
+            nasTotal={nasTotal}
             k3sReady={k3sReady}
             k3sTotal={k3sTotal}
           />

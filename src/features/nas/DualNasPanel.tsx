@@ -120,11 +120,14 @@ export function DualNasPanel({
       <StorageTierRegistryPanel tiers={spoke?.storageTiers} />
 
       <div
-        className={`grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-b border-[var(--u5-hairline)] lg:divide-x lg:divide-y-0 ${
-          mergedNas.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-2"
+        className={`grid grid-cols-1 border-b border-[var(--u5-hairline)] ${
+          mergedNas.length === 3 || mergedNas.length >= 5 ? "lg:grid-cols-3" : "lg:grid-cols-2"
         }`}
       >
         {mergedNas.map((nas, idx) => {
+          const cols = mergedNas.length === 3 || mergedNas.length >= 5 ? 3 : 2;
+          const colIdx = idx % cols;
+          const rowIdx = Math.floor(idx / cols);
           const prom = fleetById.get(nas.profile.toLowerCase());
           const volumes = prom?.volumes ?? [];
           const arrays = nas.arrays ?? [];
@@ -136,7 +139,18 @@ export function DualNasPanel({
           const isFnos = nas.kind !== "ssh";
 
           return (
-            <div key={nas.profile} className={`flex min-w-0 flex-col gap-4 py-5 ${idx > 0 ? "lg:pl-5" : ""} ${idx < mergedNas.length - 1 ? "lg:pr-5" : ""}`}>
+            <div
+              key={nas.profile}
+              className={`flex min-w-0 flex-col gap-4 py-5 ${
+                idx > 0 ? "border-t border-[var(--u5-hairline)]" : ""
+              } ${
+                rowIdx === 0 ? "lg:border-t-0" : "lg:border-t lg:border-[var(--u5-hairline)]"
+              } ${
+                colIdx > 0 ? "lg:border-l lg:border-[var(--u5-hairline)] lg:pl-5" : ""
+              } ${
+                colIdx < cols - 1 ? "lg:pr-5" : ""
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${nas.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />

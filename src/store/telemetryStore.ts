@@ -14,6 +14,7 @@ import {
   mergeLiveTelemetry,
 } from "../engine/liveAdapter";
 import { pollVisible } from "../engine/visiblePolling";
+import { mergeNasNodes } from "../features/nas/mergeNasNodes";
 
 export interface TelemetryState {
   snap: NetworkSnapshot;
@@ -270,6 +271,8 @@ export interface ShellTelemetrySlice {
   unreadAlarms: number;
   fleetOnline: number;
   fleetTotal: number;
+  nasOnline: number;
+  nasTotal: number;
   k3sReady: number;
   k3sTotal: number;
   freshness: SnapshotFreshness;
@@ -338,6 +341,11 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
   for (const n of fleet) {
     if (n.online) fleetOnline += 1;
   }
+  const nasList = mergeNasNodes(state.snap.spoke?.nas, fleet);
+  let nasOnline = 0;
+  for (const nas of nasList) {
+    if (nas.online) nasOnline += 1;
+  }
   const k3s = state.snap.spoke?.k3s;
   return {
     routerTempC,
@@ -345,6 +353,8 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
     unreadAlarms,
     fleetOnline,
     fleetTotal: fleet.length,
+    nasOnline,
+    nasTotal: nasList.length,
     k3sReady: k3s?.readyNodes ?? 0,
     k3sTotal: k3s?.nodeCount ?? 0,
     freshness: state.snap.freshness,
