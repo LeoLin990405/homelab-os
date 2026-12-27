@@ -17,6 +17,7 @@ import {
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { MachineResourcePanel } from "../../components/MachineResourcePanel";
 import { MachineServicesSection } from "./MachineServicesSection";
+import { isOpenWrtRouterNode, OpenWrtRouterPanel } from "./OpenWrtRouterPanel";
 
 function formatSizeGb(gb: number): string {
   return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
@@ -406,6 +407,7 @@ export function MachineStatusPage({
   autoTriage = false,
   onConsumedAutoTriage,
   onOpenPortal,
+  onOpenTerminal,
   onBack,
   headerExtra,
 }: {
@@ -419,6 +421,7 @@ export function MachineStatusPage({
   autoTriage?: boolean;
   onConsumedAutoTriage?: () => void;
   onOpenPortal?: () => void;
+  onOpenTerminal?: () => void;
   onBack?: () => void;
   headerExtra?: React.ReactNode;
 }) {
@@ -546,6 +549,15 @@ export function MachineStatusPage({
 
           <div className="flex flex-wrap items-center gap-2">
             {headerExtra}
+            {onOpenTerminal && !(node.tags ?? []).includes("ap") && (
+              <button
+                type="button"
+                onClick={onOpenTerminal}
+                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+              >
+                {tr("免密终端")}
+              </button>
+            )}
             {node.webUrl && /^https?:\/\//i.test(node.webUrl) && onOpenPortal && (
               <button
                 type="button"
@@ -690,6 +702,9 @@ export function MachineStatusPage({
             />
           )}
         </section>
+
+        {/* OpenWrt Native Router Ops (zero LuCI password) */}
+        {isOpenWrtRouterNode(node) && <OpenWrtRouterPanel node={node} />}
 
         {/* Memory, Storage Cache & AI Triage Governance */}
         <MachineResourcePanel

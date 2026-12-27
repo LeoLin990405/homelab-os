@@ -254,3 +254,72 @@ func renderAITriage(w io.Writer, res AITriageResponse) error {
 	}
 	return tw.Flush()
 }
+
+func (a *appContext) cmdRouter(ctx context.Context, args []string) error {
+	_, pos, err := parseSubFlags(args, nil, nil)
+	if err != nil {
+		return err
+	}
+	switch len(pos) {
+	case 1:
+		return a.runAction(ctx, "router.overview", map[string]any{"host": strings.TrimSpace(pos[0])}, nil)
+	case 3:
+		if strings.ToLower(strings.TrimSpace(pos[1])) != "restart" {
+			return errors.New("usage: hl router <host> [restart <service>]")
+		}
+		return a.runAction(ctx, "router.service_restart", map[string]any{
+			"host":    strings.TrimSpace(pos[0]),
+			"service": strings.TrimSpace(pos[2]),
+		}, nil)
+	default:
+		return errors.New("usage: hl router <host> [restart <service>]")
+	}
+}
+
+func (a *appContext) cmdExec(ctx context.Context, args []string) error {
+	var host, cwd string
+	var cmdParts []string
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if len(cmdParts) > 0 {
+			cmdParts = append(cmdParts, arg)
+			continue
+		}
+		if arg == "--" {
+			cmdParts = append(cmdParts, args[i+1:]...)
+			break
+		}
+		if arg == "--cwd" {
+			if i+1 >= len(args) {
+				return errors.New("flag --cwd requires a value")
+			}
+			i++
+			cwd = strings.TrimSpace(args[i])
+			continue
+		}
+		if strings.HasPrefix(arg, "--cwd=") {
+			cwd = strings.TrimSpace(strings.TrimPrefix(arg, "--cwd="))
+			continue
+		}
+		if host == "" {
+			if strings.HasPrefix(arg, "-") {
+				return fmt.Errorf("unknown flag: %s", arg)
+			}
+			host = strings.TrimSpace(arg)
+			continue
+		}
+		cmdParts = append(cmdParts, arg)
+	}
+	if host == "" || len(cmdParts) == 0 {
+		return errors.New("usage: hl exec <host> [--cwd <dir>] <cmd...>")
+	}
+	actArgs := map[string]any{
+		"host": host,
+		"cmd":  strings.Join(cmdParts, " "),
+	}
+	if cwd != "" {
+		actArgs["cwd"] = cwd
+	}
+	return a.runAction(ctx, "terminal.exec", actArgs, nil)
+}

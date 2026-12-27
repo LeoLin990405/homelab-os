@@ -459,6 +459,7 @@ export interface FleetNode {
   name: string;
   role?: string;
   group?: string;
+  os?: string;
   tags?: string[];
   host: string;
   mac?: string;

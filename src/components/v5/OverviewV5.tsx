@@ -21,6 +21,9 @@ interface OverviewV5Props {
   onOpenEgress?: () => void;
   onOpenMachines?: () => void;
   onOpenMachineTriage?: (id: string) => void;
+  onOpenPortal?: () => void;
+  onOpenTerminal?: () => void;
+  onOpenDesktop?: () => void;
   onOpenAI?: () => void;
   onOpenClients: () => void;
   onOpenClientDetail: (id: string) => void;
@@ -252,6 +255,9 @@ export function OverviewV5(props: OverviewV5Props) {
         onOpenEgress={() => (props.onOpenEgress ? props.onOpenEgress() : props.onOpenProxy())}
         onOpenMachines={() => (props.onOpenMachines ? props.onOpenMachines() : props.onOpenHardware())}
         onOpenMachineTriage={props.onOpenMachineTriage}
+        onOpenPortal={props.onOpenPortal}
+        onOpenTerminal={props.onOpenTerminal}
+        onOpenDesktop={props.onOpenDesktop}
         onOpenStorage={props.onOpenDrive}
         onOpenCompute={props.onOpenDocker}
         onOpenNetwork={props.onOpenProxy}

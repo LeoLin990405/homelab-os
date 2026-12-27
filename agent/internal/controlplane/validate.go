@@ -12,9 +12,11 @@ import (
 )
 
 var (
-	safeIDRe    = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
-	safeTokenRe = regexp.MustCompile(`^[a-zA-Z0-9._:/-]{1,128}$`)
-	safeK8sRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,126}[a-z0-9]?$`)
+	safeIDRe          = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
+	safeTokenRe       = regexp.MustCompile(`^[a-zA-Z0-9._:/-]{1,128}$`)
+	safeK8sRe         = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,126}[a-z0-9]?$`)
+	safeCwdRe         = regexp.MustCompile(`^[a-zA-Z0-9._/\\:~ -]{1,256}$`)
+	safeCrossDeskIDRe = regexp.MustCompile(`^[a-zA-Z0-9._ -]{1,64}$`)
 
 	policyMu             sync.RWMutex
 	blockedHosts         []string
@@ -220,6 +222,57 @@ func IsCriticalProcessName(name string) bool {
 	return slices.Contains(criticalProcesses, p)
 }
 
+// ValidateRouterServiceID ensures an OpenWrt /etc/init.d/<service> name is safe.
+func ValidateRouterServiceID(service string) error {
+	svc := strings.TrimSpace(service)
+	if svc == "" {
+		return errors.New("service is required")
+	}
+	if strings.HasPrefix(svc, "-") || strings.Contains(svc, "..") || !safeIDRe.MatchString(svc) {
+		return errors.New("invalid router service identifier")
+	}
+	return nil
+}
+
+// ValidateTerminalCommand ensures a terminal command is non-empty, single-line, and bounded.
+func ValidateTerminalCommand(cmd string) error {
+	trimmed := strings.TrimSpace(cmd)
+	if trimmed == "" {
+		return errors.New("cmd is required")
+	}
+	if len(trimmed) > 512 {
+		return errors.New("cmd exceeds 512 character limit")
+	}
+	if strings.ContainsAny(trimmed, "\r\n\x00") {
+		return errors.New("cmd must be single-line")
+	}
+	return nil
+}
+
+// ValidateTerminalCwd ensures an optional working directory path contains no shell metacharacters or traversal.
+func ValidateTerminalCwd(cwd string) error {
+	trimmed := strings.TrimSpace(cwd)
+	if trimmed == "" {
+		return nil
+	}
+	if strings.Contains(trimmed, "..") || !safeCwdRe.MatchString(trimmed) {
+		return errors.New("invalid cwd path")
+	}
+	return nil
+}
+
+// ValidateCrossDeskID ensures an optional CrossDesk device ID is safe for clipboard copy.
+func ValidateCrossDeskID(id string) error {
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "" {
+		return nil
+	}
+	if !safeCrossDeskIDRe.MatchString(trimmed) {
+		return errors.New("invalid crossdeskId")
+	}
+	return nil
+}
+
 func requireAllowedHost(args map[string]any) error {
 	h := strings.ToLower(strArg(args, "host"))
 	if h == "" {
@@ -236,6 +289,7 @@ func DefaultSpecs() map[string]ActionSpec {
 	all = append(all, thermalOpsSpecs()...)
 	all = append(all, machineNativeSpecs()...)
 	all = append(all, machineResourceSpecs()...)
+	all = append(all, workspaceSpecs()...)
 	out := make(map[string]ActionSpec, len(all))
 	for _, s := range all {
 		out[s.Name] = s
@@ -631,6 +685,63 @@ func machineResourceSpecs() []ActionSpec {
 				}
 				return nil
 			},
+		},
+	}
+}
+
+func workspaceSpecs() []ActionSpec {
+	return []ActionSpec{
+		{
+			Name: "router.overview", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
+			Description: "Inspect OpenWrt router hostname, model, uptime, load, interfaces, Wi-Fi radios, DHCP leases, init.d services, and recent logs via SSH",
+			TimeoutSec:  25,
+			validate:    requireAllowedHost,
+		},
+		{
+			Name: "router.service_restart", Tier: "L1", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Restart a safe /etc/init.d/<service> daemon on an authorized OpenWrt router via SSH",
+			TimeoutSec:  25,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				svc := strArg(args, "service")
+				if err := ValidateRouterServiceID(svc); err != nil {
+					return err
+				}
+				return CheckServiceControlAllowed(svc, "restart")
+			},
+		},
+		{
+			Name: "terminal.exec", Tier: "L1", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Run a single-line command (<=512 chars, 20s timeout, 32KB output cap) on an authorized host via SSH or local Spoke",
+			TimeoutSec:  25,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				if err := ValidateTerminalCommand(strArg(args, "cmd")); err != nil {
+					return err
+				}
+				return ValidateTerminalCwd(strArg(args, "cwd"))
+			},
+		},
+		{
+			Name: "desktop.launch", Tier: "L1", Scope: auth.ScopeOps, Capability: "ops",
+			Description: "Copy optional CrossDesk ID to clipboard and launch CrossDesk.app on the local macOS desktop Spoke",
+			TimeoutSec:  15,
+			validate: func(args map[string]any) error {
+				if err := requireAllowedHost(args); err != nil {
+					return err
+				}
+				return ValidateCrossDeskID(strArg(args, "crossdeskId"))
+			},
+		},
+		{
+			Name: "desktop.screenshot", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
+			Description: "Capture a resized JPEG desktop preview (max 960px, <=220KB) over SSH or local desktop Spoke",
+			TimeoutSec:  25,
+			validate:    requireAllowedHost,
 		},
 	}
 }

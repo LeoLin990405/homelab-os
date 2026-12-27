@@ -990,4 +990,6 @@ export const SERVER_EN: Record<string, string> = {
   "Tailscale 中继": "Tailscale Relay",
   "未命名有线设备": "Unnamed Wired Device",
   "未命名无线设备": "Unnamed Wi-Fi Device",
+  "Windows 锁屏态无法截屏，请使用 CrossDesk": "Windows screen is locked; cannot capture screenshot, use CrossDesk instead",
+  "无图形桌面，请直接使用免密终端": "Headless host without graphical desktop; use the passwordless terminal instead",
 };

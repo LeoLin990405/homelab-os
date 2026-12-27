@@ -12,9 +12,11 @@ const selectLocalSlice = (s: TelemetryState) => ({
 export function LocalHostView({
   onOpenMachine,
   onOpenMachines,
+  onOpenTerminal,
 }: {
   onOpenMachine: (machineId: string) => void;
   onOpenMachines: () => void;
+  onOpenTerminal?: (hostId: string) => void;
 }) {
   const { fleetNodes, spoke } = useTelemetrySlice(selectLocalSlice, shallowEqual);
   const list = useMemo(() => fleetNodes ?? [], [fleetNodes]);
@@ -58,6 +60,7 @@ export function LocalHostView({
       thermal={thermal}
       ops={ops}
       localMode
+      onOpenTerminal={onOpenTerminal ? () => onOpenTerminal(localNode.id) : undefined}
       headerExtra={
         <div className="flex flex-wrap items-center gap-1.5">
           {quickPeers.map((p) => (

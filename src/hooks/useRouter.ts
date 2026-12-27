@@ -22,6 +22,7 @@ export interface AppRoute {
   clientId: string | null;
   machineId?: string | null;
   portalApp?: string | null;
+  portalTerm?: string | null;
   /** The device a policy or timeline page is about. */
   policyMac: string;
 }
@@ -71,7 +72,7 @@ const VALID_TABS: Record<V5Module, readonly string[]> = {
   local: ["main"],
   egress: ["main"],
   portal: ["main"],
-  machines: ["main"],
+  machines: ["main", "desktop"],
   topology: ["flow", "floorplan"] satisfies readonly TopologySubTab[],
   clients: ["list", "bluetooth"] satisfies readonly ClientsSubTab[],
   hardware: ["ports", "radio"] satisfies readonly HardwareSubTab[],
@@ -80,7 +81,7 @@ const VALID_TABS: Record<V5Module, readonly string[]> = {
   policy: ["zones", "unified", "device"] satisfies readonly PolicySubTab[],
   console: ["main"],
   speed: ["wan", "lan", "proxy"] satisfies readonly SpeedMode[],
-  docker: ["main"],
+  docker: ["main", "containers"],
   drive: ["usage", "files", "wake", "smart", "samba"] satisfies readonly DriveSection[],
   ai: ["main"],
   // "main" is the index on phones and the first section on desktop.
@@ -100,6 +101,7 @@ export function parseRouteFromUrl(pathname: string, search: string, hash: string
   const clientId = params.get("client") || null;
   const machineId = params.get("machine") || null;
   const portalApp = params.get("app") || null;
+  const portalTerm = params.get("term") || null;
   const policyMac = (params.get("mac") || "").toUpperCase();
   const rawTab = params.get("tab") || params.get("mode");
 
@@ -121,6 +123,7 @@ export function parseRouteFromUrl(pathname: string, search: string, hash: string
       clientId: null,
       ...(mod === "machines" && machineId ? { machineId } : {}),
       ...(mod === "portal" && portalApp ? { portalApp } : {}),
+      ...(mod === "portal" && portalTerm ? { portalTerm } : {}),
       policyMac,
     };
   }
@@ -155,6 +158,9 @@ export function buildRouteUrl(route: AppRoute): string {
   }
   if (route.module === "portal" && route.portalApp) {
     params.set("app", route.portalApp);
+  }
+  if (route.module === "portal" && route.portalTerm) {
+    params.set("term", route.portalTerm);
   }
   if ((route.module === "policy" || route.module === "timeline") && route.policyMac) {
     params.set("mac", route.policyMac);
@@ -217,6 +223,7 @@ export function routesEqual(a: AppRoute, b: AppRoute): boolean {
     a.clientId === b.clientId &&
     (a.machineId ?? null) === (b.machineId ?? null) &&
     (a.portalApp ?? null) === (b.portalApp ?? null) &&
+    (a.portalTerm ?? null) === (b.portalTerm ?? null) &&
     a.policyMac === b.policyMac
   );
 }
@@ -255,6 +262,7 @@ export function useRouter() {
           clientId: stateRoute.clientId || null,
           machineId: stateRoute.module === "machines" ? stateRoute.machineId || null : null,
           portalApp: stateRoute.module === "portal" ? stateRoute.portalApp || null : null,
+          portalTerm: stateRoute.module === "portal" ? stateRoute.portalTerm || null : null,
           policyMac: stateRoute.policyMac || "",
         };
         routeRef.current = normalized;
@@ -315,6 +323,7 @@ export function useRouter() {
         clientId: next.clientId !== undefined ? next.clientId : mod === "clients" && next.module === undefined ? prev.clientId : null,
         machineId: next.machineId !== undefined ? next.machineId : mod === "machines" && next.module === undefined ? (prev.machineId ?? null) : null,
         portalApp: next.portalApp !== undefined ? next.portalApp : mod === "portal" && next.module === undefined ? (prev.portalApp ?? null) : null,
+        portalTerm: next.portalTerm !== undefined ? next.portalTerm : mod === "portal" && next.module === undefined ? (prev.portalTerm ?? null) : null,
         policyMac: next.policyMac !== undefined ? next.policyMac.toUpperCase() : mod === "policy" ? prev.policyMac : "",
       };
       if (routesEqual(prev, target)) return;
@@ -370,7 +379,14 @@ export function useRouter() {
 
   const openPortal = useCallback(
     (portalApp: string | null = null) => {
-      navigate({ module: "portal", tab: "main", clientId: null, machineId: null, portalApp });
+      navigate({ module: "portal", tab: "main", clientId: null, machineId: null, portalApp, portalTerm: null });
+    },
+    [navigate],
+  );
+
+  const openTerminal = useCallback(
+    (hostId: string | null = null) => {
+      navigate({ module: "portal", tab: "main", clientId: null, machineId: null, portalApp: null, portalTerm: hostId || "1" });
     },
     [navigate],
   );
@@ -416,6 +432,7 @@ export function useRouter() {
     openClient,
     openMachine,
     openPortal,
+    openTerminal,
     closeClient,
     closeSettingsSection,
     openDevicePolicy,

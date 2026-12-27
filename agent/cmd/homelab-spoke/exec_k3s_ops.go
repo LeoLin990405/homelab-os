@@ -385,6 +385,16 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 		return c.execMachineCacheClean(ctx, args)
 	case action == "machine.process_kill":
 		return c.execMachineProcessKill(ctx, args)
+	case action == "router.overview":
+		return c.execRouterOverview(ctx, args)
+	case action == "router.service_restart":
+		return c.execRouterServiceRestart(ctx, args)
+	case action == "terminal.exec":
+		return c.execTerminalExec(ctx, args)
+	case action == "desktop.launch":
+		return c.execDesktopLaunch(ctx, args)
+	case action == "desktop.screenshot":
+		return c.execDesktopScreenshot(ctx, args)
 	case action == "knowledge.status":
 		return c.collectKnowledge(ctx), nil
 	default:

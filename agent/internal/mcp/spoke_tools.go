@@ -314,6 +314,51 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead, action: "router.overview", tier: "L0",
+		def: toolDef{
+			Name:        "router_overview",
+			Description: "Inspect an authorized OpenWrt router's hostname, model, uptime, load, interfaces, Wi-Fi radios, DHCP leases, init.d services, and recent logs via SSH.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"host"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "router.service_restart", tier: "L1",
+		def: toolDef{
+			Name:        "router_service_restart",
+			Description: "Restart a validated /etc/init.d/<service> daemon on an authorized OpenWrt router via SSH (L1 action).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "service": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"host", "service"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "terminal.exec", tier: "L1",
+		def: toolDef{
+			Name:        "terminal_exec",
+			Description: "Execute a single-line command (<=512 chars, 20s timeout, 32KB output cap) on an authorized host via SSH or local Spoke (L1 action).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "cmd": map[string]any{"type": "string", "maxLength": 512}, "cwd": map[string]any{"type": "string", "maxLength": 256}}, "required": []string{"host", "cmd"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "desktop.launch", tier: "L1",
+		def: toolDef{
+			Name:        "desktop_launch",
+			Description: "Copy an optional CrossDesk ID to clipboard and launch CrossDesk.app on the local macOS desktop Spoke (L1 action).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}, "crossdeskId": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"host"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "desktop.screenshot", tier: "L0",
+		def: toolDef{
+			Name:        "desktop_screenshot",
+			Description: "Capture a resized JPEG desktop preview (max 960px, <=220KB) over SSH or local desktop Spoke.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"host": map[string]any{"type": "string", "maxLength": 64}}, "required": []string{"host"}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {

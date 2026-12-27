@@ -729,4 +729,48 @@ func TestResourceAndTriageCommands(t *testing.T) {
 	if code != 0 || !json.Valid([]byte(out)) {
 		t.Fatalf("hl triage --json failed: code=%d err=%s", code, errOut)
 	}
+
+	// 7. hl router & hl exec shortcuts
+	if code, _, errOut := runWithMock(t, srv.URL, "router", "router-1"); code != 0 {
+		t.Fatalf("hl router failed: %s", errOut)
+	}
+	if code, _, errOut := runWithMock(t, srv.URL, "router", "router-1", "restart", "dnsmasq"); code != 0 {
+		t.Fatalf("hl router restart failed: %s", errOut)
+	}
+	if code, _, errOut := runWithMock(t, srv.URL, "exec", "k3s-01", "--cwd", "/tmp", "uptime"); code != 0 {
+		t.Fatalf("hl exec failed: %s", errOut)
+	}
+	mu.Lock()
+	execReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	execArgs, _ := execReq.Body["args"].(map[string]any)
+	if execReq.Body["action"] != "terminal.exec" || execArgs["host"] != "k3s-01" || execArgs["cmd"] != "uptime" || execArgs["cwd"] != "/tmp" {
+		t.Fatalf("unexpected hl exec payload: %#v", execReq.Body)
+	}
+
+	// hl exec passes command flags (-a, -h, --failed) literally without requiring --.
+	for _, tc := range []struct {
+		args    []string
+		wantCmd string
+		wantCwd string
+	}{
+		{[]string{"exec", "k3s-01", "uname", "-a"}, "uname -a", ""},
+		{[]string{"--json", "exec", "k3s-01", "df", "-h"}, "df -h", ""},
+		{[]string{"exec", "--cwd", "/var", "k3s-01", "systemctl", "--failed"}, "systemctl --failed", "/var"},
+	} {
+		if code, _, errOut := runWithMock(t, srv.URL, tc.args...); code != 0 {
+			t.Fatalf("hl %v failed: %s", tc.args, errOut)
+		}
+		mu.Lock()
+		req := (*reqs)[len(*reqs)-1]
+		mu.Unlock()
+		a, _ := req.Body["args"].(map[string]any)
+		if req.Body["action"] != "terminal.exec" || a["host"] != "k3s-01" || a["cmd"] != tc.wantCmd {
+			t.Fatalf("hl %v payload = %#v, want cmd=%q", tc.args, req.Body, tc.wantCmd)
+		}
+		gotCwd, _ := a["cwd"].(string)
+		if gotCwd != tc.wantCwd {
+			t.Fatalf("hl %v cwd = %q, want %q", tc.args, gotCwd, tc.wantCwd)
+		}
+	}
 }

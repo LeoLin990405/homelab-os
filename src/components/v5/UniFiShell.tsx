@@ -2,10 +2,8 @@ import { tr } from "../../i18n/index.ts";
 import { DockGlass } from "./DockGlass";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  IconContainer,
   IconCpu,
   IconHome,
-  IconSpeed,
   IconGlobe,
   IconGrid,
   IconHardDrive,
@@ -14,9 +12,6 @@ import {
   IconPlay,
   IconSearch,
   IconSettings,
-  IconShieldCheck,
-  IconTimeMachine,
-  IconTopology,
   type UIIconProps,
 } from "./KubaiIcons";
 import type { NetworkSnapshot, SnapshotFreshness } from "../../types/network";
@@ -70,25 +65,30 @@ interface UniFiShellProps {
   children: React.ReactNode;
 }
 
-const RAIL_PRIMARY: Array<{ id: V5Module; label: string; icon: React.ComponentType<UIIconProps> }> = [
-  { id: "overview", label: tr("整机总控"), icon: IconHome },
-  { id: "local", label: tr("本机状态"), icon: IconLaptop },
-  { id: "portal", label: tr("系统工作台"), icon: IconGrid },
-  { id: "egress", label: tr("出口与 VPS"), icon: IconGlobe },
-  { id: "machines", label: tr("机器矩阵"), icon: IconGrid },
-  { id: "drive", label: tr("NAS 与存储"), icon: IconHardDrive },
-  { id: "docker", label: tr("K3s 与容器"), icon: IconContainer },
-  { id: "ai", label: tr("AI 控制面"), icon: IconCpu },
+const NETWORK_DOMAIN_MODULES: readonly V5Module[] = [
+  "topology",
+  "clients",
+  "proxy",
+  "egress",
+  "policy",
+  "hardware",
+  "speed",
+  "timeline",
 ];
 
-const RAIL_SERVICES: Array<{ id: V5Module; label: string; icon: React.ComponentType<UIIconProps> }> = [
-  { id: "topology", label: tr("拓扑与户型"), icon: IconTopology },
-  { id: "clients", label: tr("网络终端"), icon: IconLaptop },
-  { id: "proxy", label: tr("代理与分流"), icon: IconGlobe },
-  { id: "policy", label: tr("安全与策略"), icon: IconShieldCheck },
-  { id: "hardware", label: tr("网关硬件"), icon: IconCpu },
-  { id: "speed", label: tr("网络测速"), icon: IconSpeed },
-  { id: "timeline", label: tr("时光机"), icon: IconTimeMachine },
+// 6-Domain OS Navigation Rail
+const RAIL_DOMAINS: Array<{
+  id: V5Module;
+  label: string;
+  icon: React.ComponentType<UIIconProps>;
+  matches: (mod: V5Module) => boolean;
+}> = [
+  { id: "overview", label: tr("整机总控"), icon: IconHome, matches: (m) => m === "overview" },
+  { id: "machines", label: tr("机器与桌面"), icon: IconLaptop, matches: (m) => m === "machines" || m === "local" },
+  { id: "portal", label: tr("系统工作台"), icon: IconGrid, matches: (m) => m === "portal" },
+  { id: "drive", label: tr("存储与算力"), icon: IconHardDrive, matches: (m) => m === "drive" || m === "docker" },
+  { id: "topology", label: tr("网络与出口"), icon: IconGlobe, matches: (m) => NETWORK_DOMAIN_MODULES.includes(m) },
+  { id: "ai", label: tr("AI 控制面"), icon: IconCpu, matches: (m) => m === "ai" },
 ];
 
 // Mobile 5-Icon Floating Bottom Dock: Overview | Hardware | Clients | Proxy | Console/Settings
@@ -125,17 +125,16 @@ function DesktopRail({
   k3sTotal: number;
 }) {
   const railBadge = (id: V5Module): string | null => {
-    if (id === "local") return "M5";
     if (id === "machines" && fleetTotal > 0) return `${fleetOnline}/${fleetTotal}`;
-    if (id === "docker" && k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
+    if (id === "drive" && k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
     return null;
   };
   return (
     <aside className="u5-rail hidden md:flex" aria-label={tr("主导航")}>
       <div className="u5-rail-section">{tr("整机控制面")}</div>
-      {RAIL_PRIMARY.map((item) => {
+      {RAIL_DOMAINS.map((item) => {
         const Icon = item.icon;
-        const on = activeModule === item.id;
+        const on = item.matches(activeModule);
         const badge = railBadge(item.id);
         return (
           <button
@@ -150,26 +149,6 @@ function DesktopRail({
             <Icon size={17} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
             <span className="u5-rail-label">{item.label}</span>
             {badge && <span className="u5-rail-badge">{badge}</span>}
-          </button>
-        );
-      })}
-      <div className="u5-rail-sep" />
-      <div className="u5-rail-section">{tr("网关与网络")}</div>
-      {RAIL_SERVICES.map((item) => {
-        const Icon = item.icon;
-        const on = activeModule === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onSelectModule(item.id)}
-            title={item.label}
-            aria-label={item.label}
-            aria-current={on ? "page" : undefined}
-            className={`u5-rail-btn ${on ? "on" : ""}`}
-          >
-            <Icon size={17} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
-            <span className="u5-rail-label">{item.label}</span>
           </button>
         );
       })}

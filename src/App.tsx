@@ -136,6 +136,66 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   settings: [{ id: "main", label: tr("网关设置") }],
 };
 
+const NETWORK_MODULES: readonly V5Module[] = [
+  "topology",
+  "clients",
+  "proxy",
+  "egress",
+  "policy",
+  "hardware",
+  "speed",
+  "timeline",
+];
+
+function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; activeTab: string } {
+  const mod = route.module;
+  if (mod === "machines" || mod === "local") {
+    return {
+      tabs: [
+        { id: "dom:machines", label: tr("全网机器") },
+        { id: "dom:local", label: tr("本机状态") },
+        { id: "dom:desktop", label: tr("远程桌面") },
+      ],
+      activeTab: mod === "local" ? "dom:local" : route.tab === "desktop" ? "dom:desktop" : "dom:machines",
+    };
+  }
+  if (mod === "drive" || mod === "docker") {
+    return {
+      tabs: [
+        { id: "dom:drive-nas", label: tr("NAS 存储中心") },
+        { id: "dom:docker-k3s", label: tr("K3s 集群") },
+        { id: "dom:docker-containers", label: tr("Docker 容器") },
+        { id: "dom:drive-files", label: tr("网关磁盘") },
+      ],
+      activeTab:
+        mod === "docker"
+          ? route.tab === "containers"
+            ? "dom:docker-containers"
+            : "dom:docker-k3s"
+          : route.tab === "usage"
+            ? "dom:drive-nas"
+            : "dom:drive-files",
+    };
+  }
+  if (NETWORK_MODULES.includes(mod)) {
+    return {
+      tabs: [
+        { id: "dom:net-topology", label: tr("拓扑与户型") },
+        { id: "dom:net-clients", label: tr("网络终端") },
+        { id: "dom:net-proxy", label: tr("代理与分流") },
+        { id: "dom:net-egress", label: tr("出口情报室") },
+        { id: "dom:net-policy", label: tr("安全策略") },
+        { id: "dom:net-hardware", label: tr("网关硬件") },
+        { id: "dom:net-speed", label: tr("测速") },
+        { id: "dom:net-timeline", label: tr("时光机") },
+      ],
+      activeTab: `dom:net-${mod}`,
+    };
+  }
+  const tabs = MODULE_TABS[mod];
+  return { tabs, activeTab: tabs.length === 1 ? tabs[0].id : route.tab };
+}
+
 const SPEED_MODE_OPTIONS: Array<{ id: SpeedMode; label: string }> = [
   { id: "wan", label: tr("外网") },
   { id: "lan", label: tr("内网") },
@@ -156,6 +216,8 @@ interface ActiveModuleViewProps {
   onOpenClient: (id: string) => void;
   onOpenMachine: (id: string | null) => void;
   onOpenPortal: (appId?: string | null) => void;
+  onOpenTerminal: (hostId?: string | null) => void;
+  onOpenDesktop: () => void;
   onOpenMachineTriage: (id: string) => void;
   autoTriageMachine: string | null;
   onClearAutoTriage: () => void;
@@ -183,6 +245,8 @@ const ActiveModuleView = memo(function ActiveModuleView({
   onOpenClient,
   onOpenMachine,
   onOpenPortal,
+  onOpenTerminal,
+  onOpenDesktop,
   onOpenMachineTriage,
   autoTriageMachine,
   onClearAutoTriage,
@@ -205,6 +269,9 @@ const ActiveModuleView = memo(function ActiveModuleView({
           onOpenEgress={() => onSelectModule("egress")}
           onOpenMachines={() => onSelectModule("machines")}
           onOpenMachineTriage={onOpenMachineTriage}
+          onOpenPortal={() => onOpenPortal(null)}
+          onOpenTerminal={() => onOpenTerminal(null)}
+          onOpenDesktop={onOpenDesktop}
           onOpenAI={() => onSelectModule("ai")}
           onOpenClients={() => onSelectModule("clients")}
           onOpenClientDetail={onOpenClient}
@@ -225,6 +292,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
         <LocalHostView
           onOpenMachine={(id) => onOpenMachine(id)}
           onOpenMachines={() => onSelectModule("machines")}
+          onOpenTerminal={(id) => onOpenTerminal(id)}
         />
       );
     case "egress":
@@ -238,18 +306,22 @@ const ActiveModuleView = memo(function ActiveModuleView({
       return (
         <SystemPortalView
           initialAppId={route.portalApp ?? null}
+          initialTermHost={route.portalTerm ?? null}
           onSelectAppId={(appId) => onOpenPortal(appId)}
+          onSelectTermHost={(hostId) => onOpenTerminal(hostId)}
         />
       );
     case "machines":
       return (
         <MachinesView
           compact={false}
+          tab={route.tab}
           machineId={route.machineId}
           autoTriageMachine={autoTriageMachine}
           onClearAutoTriage={onClearAutoTriage}
           onSelectMachine={onOpenMachine}
           onOpenPortal={onOpenPortal}
+          onOpenTerminal={onOpenTerminal}
         />
       );
     case "ai":
@@ -362,7 +434,12 @@ const ActiveModuleView = memo(function ActiveModuleView({
         />
       );
     case "docker":
-      return <DockerV5 onDockerAction={onDockerAction} />;
+      return (
+        <DockerV5
+          initialScope={route.tab === "containers" ? "nas-docker" : "k3s"}
+          onDockerAction={onDockerAction}
+        />
+      );
     case "drive":
       return <DriveV5 section={route.tab as DriveSection} onSelectSection={onSelectTab} />;
     case "settings":
@@ -382,7 +459,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
 export function App() {
   const compact = useCompactLayout();
   const { authState, unlock, retry } = useAuth(true);
-  const { route, routeKey, navigate, selectModule, selectTab, openClient, openMachine, openPortal, closeClient, closeSettingsSection, openDevicePolicy, openTimeline } = useRouter();
+  const { route, routeKey, navigate, selectModule, selectTab, openClient, openMachine, openPortal, openTerminal, closeClient, closeSettingsSection, openDevicePolicy, openTimeline } = useRouter();
   const { liveReady, liveOffline, live, pausedForSpeed, freshness } = useTelemetryControl();
   const [flowInitialQuery, setFlowInitialQuery] = useState("");
   const [autoTriageMachine, setAutoTriageMachine] = useState<string | null>(null);
@@ -437,6 +514,49 @@ export function App() {
   const handleClearAutoTriage = useCallback(() => {
     setAutoTriageMachine(null);
   }, []);
+
+  const handleOpenDesktop = useCallback(() => {
+    navigate({ module: "machines", tab: "desktop", clientId: null, machineId: null });
+  }, [navigate]);
+
+  const handleDomainTabSelect = useCallback(
+    (tabId: string) => {
+      if (tabId === "dom:machines") {
+        openMachine(null);
+        return;
+      }
+      if (tabId === "dom:local") {
+        selectModule("local");
+        return;
+      }
+      if (tabId === "dom:desktop") {
+        handleOpenDesktop();
+        return;
+      }
+      if (tabId === "dom:drive-nas") {
+        navigate({ module: "drive", tab: "usage", clientId: null });
+        return;
+      }
+      if (tabId === "dom:drive-files") {
+        navigate({ module: "drive", tab: "files", clientId: null });
+        return;
+      }
+      if (tabId === "dom:docker-k3s") {
+        navigate({ module: "docker", tab: "main", clientId: null });
+        return;
+      }
+      if (tabId === "dom:docker-containers") {
+        navigate({ module: "docker", tab: "containers", clientId: null });
+        return;
+      }
+      if (tabId.startsWith("dom:net-")) {
+        selectModule(tabId.slice(8) as V5Module);
+        return;
+      }
+      selectTab(tabId);
+    },
+    [handleOpenDesktop, navigate, openMachine, selectModule, selectTab],
+  );
 
   const handleMobileConsoleNav = useCallback(
     (dest: ConsoleDestination) => {
@@ -510,6 +630,8 @@ export function App() {
   }
 
   const liveActive = live && !liveOffline && !pausedForSpeed;
+  const domainTabs = resolveDomainTopTabs(route);
+  const showNetworkSubTabs = !compact && NETWORK_MODULES.includes(activeModule) && MODULE_TABS[activeModule].length > 1;
 
   return (
     <>
@@ -517,9 +639,9 @@ export function App() {
       <UniFiShell
         activeModule={activeModule}
         onSelectModule={(mod) => selectModule(mod)}
-        tabs={MODULE_TABS[activeModule]}
-        activeTab={MODULE_TABS[activeModule].length === 1 ? MODULE_TABS[activeModule][0].id : route.tab}
-        onSelectTab={(tab) => selectTab(tab)}
+        tabs={domainTabs.tabs}
+        activeTab={domainTabs.activeTab}
+        onSelectTab={handleDomainTabSelect}
         live={live}
         liveOffline={liveOffline}
         freshness={freshness}
@@ -550,6 +672,24 @@ export function App() {
                   aria-label={MODULE_TABS[activeModule].find((t) => t.id === route.tab)?.label ?? MODULE_TABS[activeModule][0].label}
                   className="flex min-h-0 min-w-0 flex-1 flex-col"
                 >
+                  {showNetworkSubTabs && (
+                    <div className="flex shrink-0 items-center gap-2 border-b border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-5 py-1.5 text-[length:var(--u5-fs-xs)]">
+                      {MODULE_TABS[activeModule].map((sub) => (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => selectTab(sub.id)}
+                          className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 ${
+                            route.tab === sub.id
+                              ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
+                              : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+                          }`}
+                        >
+                          {sub.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <ActiveModuleView
                     route={route}
                     liveActive={liveActive}
@@ -564,6 +704,8 @@ export function App() {
                     onOpenClient={openClient}
                     onOpenMachine={openMachine}
                     onOpenPortal={openPortal}
+                    onOpenTerminal={openTerminal}
+                    onOpenDesktop={handleOpenDesktop}
                     onOpenMachineTriage={handleOpenMachineTriage}
                     autoTriageMachine={autoTriageMachine}
                     onClearAutoTriage={handleClearAutoTriage}

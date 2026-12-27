@@ -16,17 +16,21 @@ const selectSpoke = (s: TelemetryState) => s.snap.spoke;
 
 export interface DockerV5Props {
   snap?: NetworkSnapshot;
+  initialScope?: "k3s" | "nas-docker" | "local";
   onDockerAction: (id: string, action: "start" | "stop" | "restart", confirmToken?: string) => Promise<boolean>;
 }
 
-export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
+export function DockerV5({ snap, initialScope = "k3s", onDockerAction }: DockerV5Props) {
   const storeDocker = useTelemetrySlice(selectDocker);
   const storeSpoke = useTelemetrySlice(selectSpoke);
   const docker = snap ? snap.docker : storeDocker;
   const spoke = snap ? snap.spoke : storeSpoke;
   const compact = useCompactLayout();
   const hasCluster = Boolean(spoke?.k3s || (spoke?.nas ?? []).some((n) => n.dockerAvailable));
-  const [scopeMode, setScopeMode] = useState<"k3s" | "nas-docker" | "local">("k3s");
+  const [scopeMode, setScopeMode] = useState<"k3s" | "nas-docker" | "local">(initialScope);
+  useEffect(() => {
+    setScopeMode(initialScope);
+  }, [initialScope]);
   const activeScope = hasCluster ? scopeMode : "local";
   const nasTotal = (spoke?.nas ?? []).reduce((acc, n) => acc + (n.dockerTotal ?? n.containers?.length ?? 0), 0);
   const nasRunning = (spoke?.nas ?? []).reduce((acc, n) => acc + (n.dockerRunning ?? 0), 0);

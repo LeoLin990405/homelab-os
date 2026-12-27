@@ -256,3 +256,49 @@ func TestMachineNativeValidationAndGuardrails(t *testing.T) {
 		t.Fatalf("summarizeActionTarget pid = %q, want k3s-1/pid:4242", got)
 	}
 }
+
+func TestWorkspaceActionsValidation(t *testing.T) {
+	SetPolicy([]string{"isolated-host"}, nil)
+	defer SetPolicy(nil, nil)
+
+	specs := DefaultSpecs()
+	for _, name := range []string{"router.overview", "router.service_restart", "terminal.exec", "desktop.launch", "desktop.screenshot"} {
+		if _, ok := specs[name]; !ok {
+			t.Fatalf("missing action spec %q", name)
+		}
+	}
+
+	if err := specs["router.overview"].validate(map[string]any{"host": "router-1"}); err != nil {
+		t.Fatalf("router.overview valid host failed: %v", err)
+	}
+	if err := specs["router.overview"].validate(map[string]any{"host": "isolated-host"}); err == nil {
+		t.Fatal("router.overview should reject blocked host")
+	}
+
+	if err := specs["router.service_restart"].validate(map[string]any{"host": "router-1", "service": "dnsmasq"}); err != nil {
+		t.Fatalf("router.service_restart valid args failed: %v", err)
+	}
+	if err := specs["router.service_restart"].validate(map[string]any{"host": "router-1", "service": "../bad"}); err == nil {
+		t.Fatal("router.service_restart should reject path traversal")
+	}
+
+	if err := specs["terminal.exec"].validate(map[string]any{"host": "k3s-1", "cmd": "uptime", "cwd": "/tmp"}); err != nil {
+		t.Fatalf("terminal.exec valid args failed: %v", err)
+	}
+	if err := specs["terminal.exec"].validate(map[string]any{"host": "k3s-1", "cmd": "a\nb"}); err == nil {
+		t.Fatal("terminal.exec should reject multiline cmd")
+	}
+	if err := specs["terminal.exec"].validate(map[string]any{"host": "k3s-1", "cmd": "ls", "cwd": "/tmp/../../etc"}); err == nil {
+		t.Fatal("terminal.exec should reject traversal cwd")
+	}
+
+	if err := specs["desktop.launch"].validate(map[string]any{"host": "win-1", "crossdeskId": "123 456 789"}); err != nil {
+		t.Fatalf("desktop.launch valid args failed: %v", err)
+	}
+	if err := specs["desktop.launch"].validate(map[string]any{"host": "win-1", "crossdeskId": "bad;id"}); err == nil {
+		t.Fatal("desktop.launch should reject unsafe crossdeskId")
+	}
+	if err := specs["desktop.screenshot"].validate(map[string]any{"host": "mac-1"}); err != nil {
+		t.Fatalf("desktop.screenshot valid args failed: %v", err)
+	}
+}

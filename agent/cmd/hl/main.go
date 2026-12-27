@@ -117,6 +117,10 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 		return app.cmdKill(ctx, args)
 	case "triage":
 		return app.cmdTriage(ctx, args)
+	case "router":
+		return app.cmdRouter(ctx, args)
+	case "exec":
+		return app.cmdExec(ctx, args)
 	default:
 		return fmt.Errorf("unknown subcommand %q (run 'hl --help' for usage)", subcmd)
 	}
@@ -126,6 +130,8 @@ func extractGlobalFlags(args []string) (globalOpts, []string, error) {
 	opts := globalOpts{timeoutSec: defaultTimeoutSec}
 	rest := make([]string, 0, len(args))
 	stopFlags := false
+	execSeen := false
+	execHostSeen := false
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -134,6 +140,22 @@ func extractGlobalFlags(args []string) (globalOpts, []string, error) {
 			continue
 		}
 		if arg == "--" {
+			stopFlags = true
+			rest = append(rest, arg)
+			continue
+		}
+		// For `hl exec <host> [--cwd <dir>] <cmd...>`, stop intercepting global flags
+		// (including `-h`) once the command tokens start after <host>.
+		if execSeen && execHostSeen {
+			if arg == "--cwd" && i+1 < len(args) {
+				rest = append(rest, arg, args[i+1])
+				i++
+				continue
+			}
+			if strings.HasPrefix(arg, "--cwd=") {
+				rest = append(rest, arg)
+				continue
+			}
 			stopFlags = true
 			rest = append(rest, arg)
 			continue
@@ -174,6 +196,18 @@ func extractGlobalFlags(args []string) (globalOpts, []string, error) {
 			}
 			opts.timeoutSec = sec
 		default:
+			if execSeen && arg == "--cwd" && i+1 < len(args) {
+				rest = append(rest, arg, args[i+1])
+				i++
+				continue
+			}
+			if !strings.HasPrefix(arg, "-") {
+				if len(rest) == 0 && strings.EqualFold(arg, "exec") {
+					execSeen = true
+				} else if execSeen && !execHostSeen {
+					execHostSeen = true
+				}
+			}
 			rest = append(rest, arg)
 		}
 	}
@@ -289,6 +323,8 @@ Commands:
   clean <host> <target>                            Clean an allowlisted regenerable cache (L1)
   kill <host> <pid> --confirm                      Guarded L2 process terminate via SIGTERM (requires --confirm)
   triage [host] [--focus memory|storage|all]       AI root-cause triage and safe remediation plan
+  router <host> [restart <service>]                OpenWrt native router overview or /etc/init.d/<svc> restart
+  exec <host> [--cwd <dir>] <cmd...>               Run a single-line command via terminal.exec (L1)
 
 Config:
   Reads HOMELAB_HUB_URL (or HOMELAB_MCP_URL) and HOMELAB_API_TOKEN from

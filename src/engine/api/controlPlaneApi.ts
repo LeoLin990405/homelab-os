@@ -444,3 +444,85 @@ export function setDiscoveryAutoRegister(enabled: boolean): Promise<{ ok: boolea
     { credentials: "same-origin", timeoutMs: 8000 },
   );
 }
+
+export interface TerminalHostItem {
+  id: string;
+  name: string;
+  role?: string;
+  group?: string;
+  os?: string;
+  online: boolean;
+  sshAlias?: string;
+  crossdeskId?: string;
+  hasDesktop?: boolean;
+  isOpenWrt?: boolean;
+  isLocalGateway?: boolean;
+}
+
+export interface TerminalHostsResponse {
+  ok?: boolean;
+  hosts: TerminalHostItem[];
+}
+
+export interface TerminalExecResponse {
+  ok: boolean;
+  host: string;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  cwd?: string;
+  error?: string;
+}
+
+export interface DesktopHostItem {
+  id: string;
+  name: string;
+  role?: string;
+  group?: string;
+  os?: string;
+  online: boolean;
+  crossdeskId?: string;
+  crossdeskOk?: boolean;
+  sshOk?: boolean;
+  locked?: boolean;
+  detail?: string;
+}
+
+export interface DesktopHostsResponse {
+  ok?: boolean;
+  hosts: DesktopHostItem[];
+}
+
+export function fetchTerminalHosts(signal?: AbortSignal): Promise<TerminalHostsResponse> {
+  return httpGet<TerminalHostsResponse>("/api/v2/terminal/hosts", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 8000,
+  });
+}
+
+export function execTerminalCommand(
+  host: string,
+  cmd: string,
+  cwd?: string,
+): Promise<TerminalExecResponse> {
+  return httpPost<TerminalExecResponse>(
+    "/api/v2/terminal/exec",
+    cwd && cwd.trim() ? { host, cmd, cwd: cwd.trim() } : { host, cmd },
+    {
+      credentials: "same-origin",
+      timeoutMs: 25000,
+    },
+  );
+}
+
+export function fetchDesktopHosts(signal?: AbortSignal): Promise<DesktopHostsResponse> {
+  return httpGet<DesktopHostsResponse>("/api/v2/desktop/hosts", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 8000,
+  });
+}

@@ -276,10 +276,56 @@ function SmartInsightsColumn({
   );
 }
 
+function CommandQuickActions({
+  onOpenTerminal,
+  onOpenDesktop,
+  onOpenPortal,
+}: {
+  onOpenTerminal?: () => void;
+  onOpenDesktop?: () => void;
+  onOpenPortal?: () => void;
+}) {
+  if (!onOpenTerminal && !onOpenDesktop && !onOpenPortal) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {onOpenTerminal && (
+        <button
+          type="button"
+          onClick={onOpenTerminal}
+          className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+        >
+          {tr("免密终端")}
+        </button>
+      )}
+      {onOpenDesktop && (
+        <button
+          type="button"
+          onClick={onOpenDesktop}
+          className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+        >
+          {tr("远程桌面")}
+        </button>
+      )}
+      {onOpenPortal && (
+        <button
+          type="button"
+          onClick={onOpenPortal}
+          className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+        >
+          {tr("系统工作台")}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function CommandCenterView({
   onOpenEgress,
   onOpenMachines,
   onOpenMachineTriage,
+  onOpenPortal,
+  onOpenTerminal,
+  onOpenDesktop,
   onOpenStorage,
   onOpenCompute,
   onOpenNetwork,
@@ -288,6 +334,9 @@ export function CommandCenterView({
   onOpenEgress: () => void;
   onOpenMachines: () => void;
   onOpenMachineTriage?: (nodeId: string) => void;
+  onOpenPortal?: () => void;
+  onOpenTerminal?: () => void;
+  onOpenDesktop?: () => void;
   onOpenStorage: () => void;
   onOpenCompute: () => void;
   onOpenNetwork: () => void;
@@ -424,6 +473,11 @@ export function CommandCenterView({
               <button type="button" onClick={onOpenNetwork} className="text-[var(--u5-ink-2)] hover:text-[var(--u5-blue)]">
                 {mihomo.online ? `sing-box ${mihomo.mode} (${mihomo.activeConnections ?? 0})` : router.model}
               </button>
+              <CommandQuickActions
+                onOpenTerminal={onOpenTerminal}
+                onOpenDesktop={onOpenDesktop}
+                onOpenPortal={onOpenPortal}
+              />
             </div>
           </div>
 
@@ -486,7 +540,7 @@ export function CommandCenterView({
               {onlineSpokes.length > 0 ? onlineSpokes.map((s) => s.id).join(" + ") : tr("离线")}
             </span>
             <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 45` : tr("等待双向 Spoke 接入")}
+              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 51` : tr("等待双向 Spoke 接入")}
             </span>
           </button>
         </section>
