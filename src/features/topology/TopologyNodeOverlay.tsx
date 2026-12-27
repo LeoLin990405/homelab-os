@@ -79,6 +79,7 @@ export function TopologyNodeOverlay({
   onToggleCollapse,
   onSpotlight,
   onSelectClient,
+  onSelectMachine,
 }: {
   nodes: TopoNode[];
   ports: NetworkSnapshot["ports"];
@@ -89,17 +90,18 @@ export function TopologyNodeOverlay({
   zoom: number;
   spotlightId?: string | null;
   spot: { nodes: Set<string>; edges: Set<string>; chain: string[] } | null;
-  onToggleCollapse: (key: string) => void;
+  onToggleCollapse: (key: string, currentCollapsed: boolean) => void;
   onSpotlight?: (clientId: string | null) => void;
   onSelectClient: (clientId: string) => void;
+  onSelectMachine?: (machineId: string) => void;
 }) {
   return (
     <>
       {nodes.map((node) => {
         const isSsidNode = node.kind === "ssid";
-        const clickable = Boolean(node.clientId) || (isSsidNode && !forceExpandSsids);
+        const clickable = Boolean(node.clientId || (node.machineId && onSelectMachine)) || (isSsidNode && !forceExpandSsids);
         const isIdle = (node.rxMbps ?? 0) + (node.txMbps ?? 0) <= 0.00005;
-        const isCollapsed = node.collapsibleKey ? Boolean(collapsed[node.collapsibleKey]) : false;
+        const isCollapsed = node.isCollapsed ?? (node.collapsibleKey ? Boolean(collapsed[node.collapsibleKey]) : false);
 
         const junctionOffsetX = node.kind === "gateway" ? 56 : isSsidNode ? (narrow ? 60 : 84) : 36;
         const jLeft = orientation === "horizontal" ? node.x + junctionOffsetX : node.x;
@@ -117,7 +119,9 @@ export function TopologyNodeOverlay({
                 disabled={!clickable}
                 onClick={() => {
                   if (isSsidNode && node.collapsibleKey) {
-                    onToggleCollapse(node.collapsibleKey);
+                    onToggleCollapse(node.collapsibleKey, isCollapsed);
+                  } else if (node.machineId && onSelectMachine) {
+                    onSelectMachine(node.machineId);
                   } else if (node.clientId && onSpotlight) {
                     onSpotlight(spotlightId === node.clientId ? null : node.clientId);
                   } else if (node.clientId) {
@@ -153,14 +157,20 @@ export function TopologyNodeOverlay({
                   </span>
                 )}
                 {node.kind !== "isp" && (
-                  <div className="mt-0.5 flex items-center gap-1 md:gap-1.5 whitespace-nowrap u5-mono text-[length:var(--u5-fs-xs)]">
-                    <span className={isIdle ? "text-[var(--u5-ink-3)]/60" : "text-[var(--rate-up)]"}>
-                      ↑{rateLabel(node.txMbps, narrow)}
-                    </span>
-                    <span className={isIdle ? "text-[var(--u5-ink-3)]/60" : "text-[var(--rate-down)]"}>
-                      ↓{rateLabel(node.rxMbps, narrow)}
-                    </span>
-                  </div>
+                  node.telemetryText && node.rxMbps == null && node.txMbps == null ? (
+                    <div className="mt-0.5 max-w-[136px] truncate whitespace-nowrap u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                      {node.telemetryText}
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 flex items-center gap-1 md:gap-1.5 whitespace-nowrap u5-mono text-[length:var(--u5-fs-xs)]">
+                      <span className={isIdle ? "text-[var(--u5-ink-3)]/60" : "text-[var(--rate-up)]"}>
+                        ↑{rateLabel(node.txMbps, narrow)}
+                      </span>
+                      <span className={isIdle ? "text-[var(--u5-ink-3)]/60" : "text-[var(--rate-down)]"}>
+                        ↓{rateLabel(node.rxMbps, narrow)}
+                      </span>
+                    </div>
+                  )
                 )}
               </button>
             </div>
@@ -168,7 +178,7 @@ export function TopologyNodeOverlay({
             {!forceExpandSsids && node.collapsibleKey && (
               <button
                 type="button"
-                onClick={() => onToggleCollapse(node.collapsibleKey!)}
+                onClick={() => onToggleCollapse(node.collapsibleKey!, isCollapsed)}
                 title={
                   isCollapsed
                     ? tr("展开 {0} ({1} 台)", node.title, node.collapsedCount ?? 0)

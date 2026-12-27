@@ -108,7 +108,6 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   portal: [{ id: "main", label: tr("系统工作台") }],
   machines: [{ id: "main", label: tr("机器矩阵") }],
   topology: [
-    { id: "home", label: tr("全家全景拓扑") },
     { id: "flow", label: tr("拓扑图") },
     { id: "floorplan", label: tr("户型图") },
   ],
@@ -284,7 +283,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
           onOpenAI={() => onSelectModule("ai")}
           onOpenClients={() => onSelectModule("clients")}
           onOpenClientDetail={onOpenClient}
-          onOpenTopology={() => onSelectModule("topology", "home")}
+          onOpenTopology={() => onSelectModule("topology", "flow")}
           onOpenFloorplan={() => onSelectModule("topology", "floorplan")}
           onOpenHardware={() => onSelectModule("hardware", "ports")}
           onOpenRadio={() => onSelectModule("hardware", "radio")}

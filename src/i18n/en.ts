@@ -1004,10 +1004,7 @@ export const EN: Record<string, string> = {
   "目标节点": "Target node",
   "删除记录": "Delete record",
   // components/v5/TopologyV5.tsx
-  "全部终端": "All clients",
   "IoT 专网": "IoT network",
-  "按类型": "By type",
-  "按链路": "By link",
   "筛选终端名称 / IP": "Filter by name / IP",
   "筛选拓扑终端": "Filter topology clients",
   "聚合方式": "Group by",
@@ -3005,9 +3002,7 @@ export const EN: Record<string, string> = {
   "在左侧选择任意系统、免密终端或远程桌面": "Select any web console, SSH terminal, or remote desktop on the left",
   "支持飞牛 NAS、OpenWrt、K3s 网页控制台、免密 SSH 终端与 CrossDesk 桌面多标签保活切换。": "Keep-alive multi-tab workspace for fnOS NAS, OpenWrt, K3s web consoles, passwordless SSH terminals, and CrossDesk.",
   // HomelabOS v4.1: Compute Idle Scheduler, Managed Remote Jobs & Full-Home Multi-Router Topology
-  "全家全景拓扑": "Full-Home Topology",
   "算力调度": "Compute Scheduler",
-  "全景拓扑": "Full-Home",
   "空闲可派活": "Idle & Ready",
   "高温避让": "Thermal Avoid",
   "编译": "Compile",
@@ -3059,4 +3054,13 @@ export const EN: Record<string, string> = {
   "公网出口 (WAN)": "Internet WAN",
   "有线骨干与交换机": "Wired Backbone & Switches",
   "云端节点与代理出口": "Cloud & Proxy Egress",
+  // HomelabOS v4.2: Unified Full-Home Visual Flow Topology
+  "主路由区域": "Primary Router Zone",
+  "二级路由区域": "Secondary Router Zone",
+  "FTTR 光猫与节点": "FTTR Modem & Nodes",
+  "全屋全景": "Full Home",
+  "云端出口 VPS": "Cloud VPS Egress",
+  "图形拓扑": "Visual Flow",
+  "层级清单": "Tree List",
+  "视图模式": "View Mode",
 };

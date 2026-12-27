@@ -149,28 +149,32 @@ func buildFleetTopoNode(fn config.FleetNodeConfig, osName string, isLocalGw bool
 	return node
 }
 
+func buildHomeTopologyPayload(a *Agent) map[string]any {
+	site := a.siteConfig()
+	fleetMap, hostMap, _ := snapshotTerminalMaps(a)
+
+	a.cache.mu.RLock()
+	clients := append([]ClientTelemetry(nil), a.cache.cachedClients...)
+	sys := a.cache.cachedSystem
+	spoke := a.cache.spoke.WithFreshness(time.Now())
+	a.cache.mu.RUnlock()
+
+	tree, summary := buildHomeTopologyTree(site, sys, fleetMap, hostMap, clients, spoke)
+	return map[string]any{
+		"ok":          true,
+		"generatedAt": time.Now().UnixMilli(),
+		"summary":     summary,
+		"tree":        tree,
+	}
+}
+
 func (h servicesRoutes) handleV2TopologyHome(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
-	site := h.a.siteConfig()
-	fleetMap, hostMap, _ := snapshotTerminalMaps(h.a)
-
-	h.a.cache.mu.RLock()
-	clients := append([]ClientTelemetry(nil), h.a.cache.cachedClients...)
-	sys := h.a.cache.cachedSystem
-	spoke := h.a.cache.spoke.WithFreshness(time.Now())
-	h.a.cache.mu.RUnlock()
-
-	tree, summary := buildHomeTopologyTree(site, sys, fleetMap, hostMap, clients, spoke)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{
-		"ok":          true,
-		"generatedAt": time.Now().UnixMilli(),
-		"summary":     summary,
-		"tree":        tree,
-	})
+	writeJSON(w, buildHomeTopologyPayload(h.a))
 }
 
 type homeTopoBuckets struct {

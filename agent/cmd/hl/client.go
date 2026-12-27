@@ -281,6 +281,53 @@ type JobActionResponse struct {
 	Job ManagedJob `json:"job"`
 }
 
+// HomeTopoInterface mirrors one NIC entry on a HomeTopoNode.
+type HomeTopoInterface struct {
+	IP     string `json:"ip,omitempty"`
+	MAC    string `json:"mac,omitempty"`
+	Band   string `json:"band,omitempty"`
+	Online bool   `json:"online"`
+}
+
+// HomeTopoNode mirrors one node in GET /api/v2/topology/home.
+type HomeTopoNode struct {
+	ID             string              `json:"id"`
+	Name           string              `json:"name"`
+	Role           string              `json:"role,omitempty"`
+	Kind           string              `json:"kind"`
+	Host           string              `json:"host,omitempty"`
+	Group          string              `json:"group,omitempty"`
+	Online         bool                `json:"online"`
+	Standby        bool                `json:"standby,omitempty"`
+	LatencyMs      *float64            `json:"latencyMs,omitempty"`
+	TempC          *float64            `json:"tempC,omitempty"`
+	Load1          *float64            `json:"load1,omitempty"`
+	MemPct         *float64            `json:"memPct,omitempty"`
+	InterfaceCount int                 `json:"interfaceCount,omitempty"`
+	Interfaces     []HomeTopoInterface `json:"interfaces,omitempty"`
+	MachineID      string              `json:"machineId,omitempty"`
+	HasTerminal    bool                `json:"hasTerminal,omitempty"`
+	Detail         string              `json:"detail,omitempty"`
+	Children       []HomeTopoNode      `json:"children,omitempty"`
+}
+
+// HomeTopologySummary mirrors summary counters from GET /api/v2/topology/home.
+type HomeTopologySummary struct {
+	Routers          int `json:"routers"`
+	APs              int `json:"aps"`
+	Wired            int `json:"wired"`
+	VPS              int `json:"vps"`
+	SecondaryClients int `json:"secondaryClients"`
+}
+
+// HomeTopologyResponse mirrors GET /api/v2/topology/home.
+type HomeTopologyResponse struct {
+	OK          bool                `json:"ok"`
+	GeneratedAt int64               `json:"generatedAt"`
+	Summary     HomeTopologySummary `json:"summary"`
+	Tree        HomeTopoNode        `json:"tree"`
+}
+
 func defaultEnvFilePath() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -564,5 +611,11 @@ func (c *Client) RunJob(ctx context.Context, host, cmd, label, cwd string) (JobA
 func (c *Client) CancelJob(ctx context.Context, id string) (JobActionResponse, json.RawMessage, error) {
 	var res JobActionResponse
 	raw, err := c.doJSON(ctx, http.MethodPost, "/api/v2/jobs/cancel", map[string]any{"id": strings.TrimSpace(id)}, &res)
+	return res, raw, err
+}
+
+func (c *Client) GetHomeTopology(ctx context.Context) (HomeTopologyResponse, json.RawMessage, error) {
+	var res HomeTopologyResponse
+	raw, err := c.doJSON(ctx, http.MethodGet, "/api/v2/topology/home", nil, &res)
 	return res, raw, err
 }

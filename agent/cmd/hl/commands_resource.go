@@ -549,3 +549,197 @@ func renderJobSummary(w io.Writer, j ManagedJob) error {
 	}
 	return nil
 }
+
+func (a *appContext) cmdTopology(ctx context.Context, args []string) error {
+	flags, pos, err := parseSubFlags(args, map[string]bool{
+		"router": true,
+		"online": false,
+	}, map[string]string{"r": "router"})
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 {
+		return fmt.Errorf("topology takes no positional arguments (got %q)", pos[0])
+	}
+	res, raw, err := a.client.GetHomeTopology(ctx)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return writeJSONRaw(a.out, raw)
+	}
+
+	root := res.Tree
+	if routerQ := strings.TrimSpace(flags["router"]); routerQ != "" {
+		matched, ok := findTopoNode(root, routerQ)
+		if !ok {
+			return fmt.Errorf("topology node %q not found", routerQ)
+		}
+		root = matched
+	}
+	onlineOnly := flags["online"] == "true"
+	if onlineOnly {
+		pruned, ok := pruneOfflineTopo(root)
+		if !ok {
+			fmt.Fprintln(a.out, "Full-Home Topology: 0/0 online (all matching nodes offline)")
+			return nil
+		}
+		root = pruned
+	}
+
+	onlineCnt, totalCnt := countTopoNodes(root)
+	s := res.Summary
+	fmt.Fprintf(a.out, "Full-Home Topology: %d/%d online | routers=%d aps=%d wired=%d vps=%d downstairs=%d\n",
+		onlineCnt, totalCnt, s.Routers, s.APs, s.Wired, s.VPS, s.SecondaryClients)
+	renderTopoTree(a.out, root, "", true, true)
+	return nil
+}
+
+func findTopoNode(root HomeTopoNode, query string) (HomeTopoNode, bool) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return root, true
+	}
+	if n, ok := walkFindTopo(root, func(x HomeTopoNode) bool {
+		return strings.EqualFold(x.ID, q) || (x.MachineID != "" && strings.EqualFold(x.MachineID, q))
+	}); ok {
+		return n, true
+	}
+	return walkFindTopo(root, func(x HomeTopoNode) bool {
+		return strings.Contains(strings.ToLower(x.ID), q) ||
+			strings.Contains(strings.ToLower(x.MachineID), q) ||
+			strings.Contains(strings.ToLower(x.Name), q)
+	})
+}
+
+func walkFindTopo(n HomeTopoNode, pred func(HomeTopoNode) bool) (HomeTopoNode, bool) {
+	if pred(n) {
+		return n, true
+	}
+	for _, ch := range n.Children {
+		if found, ok := walkFindTopo(ch, pred); ok {
+			return found, true
+		}
+	}
+	return HomeTopoNode{}, false
+}
+
+func pruneOfflineTopo(n HomeTopoNode) (HomeTopoNode, bool) {
+	kept := make([]HomeTopoNode, 0, len(n.Children))
+	for _, ch := range n.Children {
+		if p, ok := pruneOfflineTopo(ch); ok {
+			kept = append(kept, p)
+		}
+	}
+	n.Children = kept
+	if n.Online || len(kept) > 0 {
+		return n, true
+	}
+	return HomeTopoNode{}, false
+}
+
+func countTopoNodes(n HomeTopoNode) (online, total int) {
+	if n.Kind != "internet" && n.Kind != "group" {
+		total++
+		if n.Online {
+			online++
+		}
+	}
+	for _, ch := range n.Children {
+		co, ct := countTopoNodes(ch)
+		online += co
+		total += ct
+	}
+	return online, total
+}
+
+func topoKindBadge(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "internet":
+		return "[WAN]"
+	case "modem":
+		return "[MODEM]"
+	case "router":
+		return "[ROUTER]"
+	case "ap":
+		return "[AP]"
+	case "switch":
+		return "[SWITCH]"
+	case "nas":
+		return "[NAS]"
+	case "server":
+		return "[SERVER]"
+	case "desktop":
+		return "[DESKTOP]"
+	case "phone":
+		return "[PHONE]"
+	case "vps":
+		return "[VPS]"
+	case "group":
+		return "[GROUP]"
+	default:
+		return "[" + strings.ToUpper(orDash(kind)) + "]"
+	}
+}
+
+func formatTopoNodeLine(n HomeTopoNode) string {
+	bullet := "○"
+	if n.Online {
+		bullet = "●"
+	} else if n.Standby {
+		bullet = "◌"
+	}
+	parts := []string{bullet, topoKindBadge(n.Kind), orDash(n.Name)}
+	if host := strings.TrimSpace(n.Host); host != "" {
+		parts = append(parts, host)
+	}
+	if n.InterfaceCount >= 2 {
+		parts = append(parts, fmt.Sprintf("[%d NICs]", n.InterfaceCount))
+	}
+	var metrics []string
+	if n.LatencyMs != nil {
+		if *n.LatencyMs < 10 && *n.LatencyMs > 0 {
+			metrics = append(metrics, fmt.Sprintf("%.1fms", *n.LatencyMs))
+		} else {
+			metrics = append(metrics, fmt.Sprintf("%.0fms", *n.LatencyMs))
+		}
+	}
+	if n.Load1 != nil {
+		metrics = append(metrics, fmt.Sprintf("L %.2f", *n.Load1))
+	}
+	if n.MemPct != nil {
+		metrics = append(metrics, fmt.Sprintf("RAM %.0f%%", *n.MemPct))
+	}
+	if n.TempC != nil {
+		metrics = append(metrics, fmt.Sprintf("%.0fC", *n.TempC))
+	}
+	if len(metrics) > 0 {
+		parts = append(parts, "("+strings.Join(metrics, ", ")+")")
+	} else if d := strings.TrimSpace(n.Detail); d != "" {
+		parts = append(parts, "("+trunc(d, 40)+")")
+	}
+	return strings.Join(parts, " ")
+}
+
+func renderTopoTree(w io.Writer, n HomeTopoNode, prefix string, isLast, isRoot bool) {
+	if isRoot {
+		fmt.Fprintln(w, formatTopoNodeLine(n))
+	} else {
+		branch := "├── "
+		if isLast {
+			branch = "└── "
+		}
+		fmt.Fprintf(w, "%s%s%s\n", prefix, branch, formatTopoNodeLine(n))
+	}
+	childPrefix := prefix
+	if !isRoot {
+		if isLast {
+			childPrefix += "    "
+		} else {
+			childPrefix += "│   "
+		}
+	}
+	for i, ch := range n.Children {
+		renderTopoTree(w, ch, childPrefix, i == len(n.Children)-1, false)
+	}
+}

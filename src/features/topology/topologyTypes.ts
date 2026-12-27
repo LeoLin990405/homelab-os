@@ -41,14 +41,17 @@ export interface TopoNode {
   badge?: string;
   badgeColor?: string;
   badgeIcon?: "personal" | "media" | "iot" | "wired" | "wifi";
-  kind: "isp" | "gateway" | "ap" | "mesh" | "ssid" | DeviceKind;
+  kind: "isp" | "gateway" | "ap" | "mesh" | "ssid" | "drive" | "proxy-node" | DeviceKind;
   carrierId?: string;
   rxMbps?: number;
   txMbps?: number;
   online: boolean;
   clientId?: string;
+  machineId?: string;
+  telemetryText?: string;
   collapsibleKey?: string;
   collapsedCount?: number;
+  isCollapsed?: boolean;
 }
 
 export interface TopoEdge {

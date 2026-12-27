@@ -289,6 +289,48 @@ func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
 				"ok":  true,
 				"job": map[string]any{"id": rec.Body["id"], "host": "k3s-01", "status": "cancelled"},
 			})
+		case "/api/v2/topology/home":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "generatedAt": 1735000000000,
+				"summary": map[string]any{"routers": 2, "aps": 2, "wired": 2, "vps": 1, "secondaryClients": 2},
+				"tree": map[string]any{
+					"id": "internet", "name": "Internet WAN", "kind": "internet", "online": true, "detail": "Up 24Mbps / Down 310Mbps",
+					"children": []map[string]any{
+						{
+							"id": "modem-1", "name": "FTTR Modem", "kind": "modem", "host": "192.0.2.1", "online": true,
+							"children": []map[string]any{
+								{
+									"id": "gateway", "name": "Primary Gateway", "kind": "router", "host": "198.51.100.1", "online": true,
+									"latencyMs": 10.0, "load1": 0.56, "memPct": 18.0, "tempC": 23.0,
+									"children": []map[string]any{
+										{
+											"id": "group-wired-backbone", "name": "Wired Backbone", "kind": "group", "online": true,
+											"children": []map[string]any{
+												{"id": "k3s-01", "name": "K3s Node 01", "kind": "server", "host": "198.51.100.11", "online": true, "interfaceCount": 2, "load1": 0.42, "memPct": 24.0},
+												{"id": "win-box", "name": "Win Box", "kind": "desktop", "host": "198.51.100.20", "online": false, "standby": true},
+											},
+										},
+										{
+											"id": "group-cloud-egress", "name": "Cloud Egress", "kind": "group", "online": true,
+											"children": []map[string]any{
+												{"id": "vps-us", "name": "VPS US", "kind": "vps", "host": "203.0.113.10", "online": true, "latencyMs": 145.0},
+											},
+										},
+									},
+								},
+								{
+									"id": "router-2", "name": "Downstairs Router", "kind": "router", "host": "198.51.100.200", "online": true, "tempC": 28.0,
+									"children": []map[string]any{
+										{"id": "ap-2", "name": "Downstairs AP", "kind": "ap", "host": "198.51.100.208", "online": true},
+										{"id": "client-on", "name": "Laptop-Down", "kind": "desktop", "host": "198.51.100.242", "online": true},
+										{"id": "client-off", "name": "Tablet-Sleep", "kind": "phone", "host": "198.51.100.243", "online": false},
+									},
+								},
+							},
+						},
+					},
+				},
+			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
@@ -850,5 +892,64 @@ func TestComputeIdleAndJobCommands(t *testing.T) {
 	mu.Unlock()
 	if cancelReq.Path != "/api/v2/jobs/cancel" || cancelReq.Body["id"] != "job_001" {
 		t.Fatalf("unexpected job cancel payload: %+v", cancelReq)
+	}
+}
+
+func TestTopologyCommand(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	// 1. hl topology (full tree with box-drawing, bullets, kind badges, NICs, compact metrics)
+	code, out, errOut := runWithMock(t, srv.URL, "topology")
+	if code != 0 {
+		t.Fatalf("hl topology failed (code=%d): %s", code, errOut)
+	}
+	for _, want := range []string{
+		"Full-Home Topology: 7/9 online | routers=2 aps=2 wired=2 vps=1 downstairs=2",
+		"● [WAN] Internet WAN",
+		"└── ● [MODEM] FTTR Modem 192.0.2.1",
+		"├── ● [ROUTER] Primary Gateway 198.51.100.1 (10ms, L 0.56, RAM 18%, 23C)",
+		"[2 NICs]",
+		"◌ [DESKTOP] Win Box",
+		"○ [PHONE] Tablet-Sleep",
+		"└── ● [ROUTER] Downstairs Router",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("hl topology missing %q in:\n%s", want, out)
+		}
+	}
+	mu.Lock()
+	topoReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if topoReq.Path != "/api/v2/topology/home" {
+		t.Fatalf("unexpected topology path: %+v", topoReq)
+	}
+
+	// 2. hl topo --router router-2 (alias + subtree)
+	code, out, errOut = runWithMock(t, srv.URL, "topo", "--router", "router-2")
+	if code != 0 {
+		t.Fatalf("hl topo --router router-2 failed: %s", errOut)
+	}
+	if !strings.Contains(out, "● [ROUTER] Downstairs Router") || !strings.Contains(out, "Laptop-Down") || strings.Contains(out, "Primary Gateway") {
+		t.Errorf("unexpected --router subtree:\n%s", out)
+	}
+
+	// 3. hl topology --online (hides offline/standby leaves while keeping ancestors)
+	code, out, errOut = runWithMock(t, srv.URL, "topology", "--online")
+	if code != 0 {
+		t.Fatalf("hl topology --online failed: %s", errOut)
+	}
+	if strings.Contains(out, "Win Box") || strings.Contains(out, "Tablet-Sleep") || !strings.Contains(out, "K3s Node 01") || !strings.Contains(out, "Laptop-Down") {
+		t.Errorf("unexpected --online filtered tree:\n%s", out)
+	}
+
+	// 4. hl topology --json
+	code, out, errOut = runWithMock(t, srv.URL, "topology", "--json")
+	if code != 0 || !json.Valid([]byte(out)) {
+		t.Fatalf("hl topology --json failed: code=%d err=%s", code, errOut)
+	}
+
+	// 5. unknown --router returns error
+	if code, _, errOut := runWithMock(t, srv.URL, "topo", "--router", "no-such-node"); code == 0 || !strings.Contains(errOut, "not found") {
+		t.Fatalf("expected not found error, got code=%d err=%s", code, errOut)
 	}
 }

@@ -420,6 +420,34 @@ func (b aiBackend) EgressAudit(ctx context.Context, force bool) mcp.EgressAuditR
 	return b.a.runEgressAudit(ctx, force)
 }
 
+func (b aiBackend) ComputeCapacity(_ context.Context, req mcp.ComputeCapacityRequest) (any, error) {
+	return buildComputeCapacityPayload(b.a, req.OS, req.MinMemGB), nil
+}
+
+func (b aiBackend) JobsList(_ context.Context) (any, error) {
+	return map[string]any{"ok": true, "jobs": globalJobStore.list(b.a.life.cfg.DataDir)}, nil
+}
+
+func (b aiBackend) JobsRun(_ context.Context, req mcp.JobsRunRequest, actor registry.Actor) (any, error) {
+	job, _, _, err := startManagedJob(b.a, req.Host, req.Cmd, req.Label, req.Cwd, actor.Label)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "job": job}, nil
+}
+
+func (b aiBackend) JobsCancel(_ context.Context, jobID string, actor registry.Actor) (any, error) {
+	job, ok := cancelManagedJobByID(b.a, jobID, actor.Label)
+	if !ok {
+		return nil, errors.New("job not found")
+	}
+	return map[string]any{"ok": true, "job": job}, nil
+}
+
+func (b aiBackend) TopologyHome(_ context.Context) (any, error) {
+	return buildHomeTopologyPayload(b.a), nil
+}
+
 func (b aiBackend) DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error) {
 	rec, err := b.a.actionBus().Dispatch(ctx, action, args, actor.Label)
 	if err != nil {

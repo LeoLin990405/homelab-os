@@ -215,30 +215,50 @@ function TopoTreeNode({
 }
 
 export function HomeFullTopologyView({
+  externalData,
+  externalLoading,
+  externalErr,
+  externalQuery,
+  onExternalRefresh,
   onSelectMachine,
   onOpenTerminal,
 }: {
+  externalData?: HomeTopologyResponse | null;
+  externalLoading?: boolean;
+  externalErr?: string;
+  externalQuery?: string;
+  onExternalRefresh?: () => void;
   onSelectMachine?: (id: string) => void;
   onOpenTerminal?: (hostId: string) => void;
 }) {
-  const [data, setData] = useState<HomeTopologyResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState("");
-  const [query, setQuery] = useState("");
+  const managed = externalData !== undefined || onExternalRefresh !== undefined;
+  const [localData, setLocalData] = useState<HomeTopologyResponse | null>(null);
+  const [localLoading, setLocalLoading] = useState(!managed);
+  const [localErr, setLocalErr] = useState("");
+  const [localQuery, setLocalQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const loadTopo = useCallback(() => {
-    setLoading(true);
-    setErr("");
+    if (onExternalRefresh) {
+      onExternalRefresh();
+      return;
+    }
+    setLocalLoading(true);
+    setLocalErr("");
     fetchHomeTopology()
-      .then((res) => setData(res))
-      .catch((e) => setErr(e instanceof Error ? e.message : tr("加载全家全景拓扑失败")))
-      .finally(() => setLoading(false));
-  }, []);
+      .then((res) => setLocalData(res))
+      .catch((e) => setLocalErr(e instanceof Error ? e.message : tr("加载全家全景拓扑失败")))
+      .finally(() => setLocalLoading(false));
+  }, [onExternalRefresh]);
 
   useEffect(() => {
-    loadTopo();
-  }, [loadTopo]);
+    if (!managed) loadTopo();
+  }, [managed, loadTopo]);
+
+  const data = managed ? (externalData ?? null) : localData;
+  const loading = managed ? Boolean(externalLoading) : localLoading;
+  const err = managed ? (externalErr ?? "") : localErr;
+  const query = externalQuery !== undefined ? externalQuery : localQuery;
 
   const root = data?.root ?? data?.tree ?? null;
   const counts = useMemo(() => (root ? countTreeNodes(root) : { total: 0, online: 0 }), [root]);
@@ -278,13 +298,15 @@ export function HomeFullTopologyView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={tr("筛选路由 / 机器 / IP…")}
-              className="h-[28px] w-[180px] rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none focus:border-[var(--u5-blue)]"
-            />
+            {externalQuery === undefined && (
+              <input
+                type="search"
+                value={localQuery}
+                onChange={(e) => setLocalQuery(e.target.value)}
+                placeholder={tr("筛选路由 / 机器 / IP…")}
+                className="h-[28px] w-[180px] rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none focus:border-[var(--u5-blue)]"
+              />
+            )}
             <button
               type="button"
               onClick={() => setCollapsed({})}

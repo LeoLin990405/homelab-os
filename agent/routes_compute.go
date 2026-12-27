@@ -451,20 +451,13 @@ func buildComputeNodeItem(
 	return item, procs
 }
 
-func (h servicesRoutes) handleV2ComputeCapacity(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
-		return
-	}
-	q := r.URL.Query()
-	osFilter := strings.ToLower(strings.TrimSpace(q.Get("os")))
-	minMemGB, _ := strconv.ParseFloat(strings.TrimSpace(q.Get("minMemGb")), 64)
-
-	site := h.a.siteConfig()
-	fleetMap, hostMap, opsMap := snapshotTerminalMaps(h.a)
-	h.a.cache.mu.RLock()
-	spoke := h.a.cache.spoke.WithFreshness(time.Now())
-	h.a.cache.mu.RUnlock()
+func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) map[string]any {
+	osFilter = strings.ToLower(strings.TrimSpace(osFilter))
+	site := a.siteConfig()
+	fleetMap, hostMap, opsMap := snapshotTerminalMaps(a)
+	a.cache.mu.RLock()
+	spoke := a.cache.spoke.WithFreshness(time.Now())
+	a.cache.mu.RUnlock()
 
 	thermalMap := make(map[string]model.SpokeThermalHost)
 	if spoke != nil {
@@ -528,16 +521,28 @@ func (h servicesRoutes) handleV2ComputeCapacity(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{
+	return map[string]any{
 		"ok":          true,
 		"generatedAt": time.Now().UnixMilli(),
 		"summary":     summary,
 		"recommended": recommended,
 		"nodes":       nodes,
 		"activeJobs":  activeJobs,
-		"managedJobs": globalJobStore.list(h.a.life.cfg.DataDir),
-	})
+		"managedJobs": globalJobStore.list(a.life.cfg.DataDir),
+	}
+}
+
+func (h servicesRoutes) handleV2ComputeCapacity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	q := r.URL.Query()
+	osFilter := strings.ToLower(strings.TrimSpace(q.Get("os")))
+	minMemGB, _ := strconv.ParseFloat(strings.TrimSpace(q.Get("minMemGb")), 64)
+
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, buildComputeCapacityPayload(h.a, osFilter, minMemGB))
 }
 
 func (h servicesRoutes) handleV2Jobs(w http.ResponseWriter, r *http.Request) {
@@ -593,54 +598,30 @@ func runManagedJobWorker(a *Agent, dataDir string, job ManagedJob, localGw bool,
 	globalJobStore.finish(dataDir, job.ID, status, out.ExitCode, out.Stdout, out.Stderr, "")
 }
 
-func (h servicesRoutes) handleV2JobsRun(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
-		return
-	}
-	actor := actorFromRequest(r)
-	if !actor.IsAdmin && !requestHasScope(r, auth.ScopeOps) {
-		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "ops scope required")
-		return
-	}
-	var req struct {
-		Host  string `json:"host"`
-		Cmd   string `json:"cmd"`
-		Label string `json:"label"`
-		Cwd   string `json:"cwd"`
-	}
-	if err := decodeJSONBody(w, r, &req, 8<<10); err != nil {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid job request JSON")
-		return
-	}
-	host := strings.ToLower(strings.TrimSpace(req.Host))
-	cmdStr := strings.TrimSpace(req.Cmd)
-	cwd := strings.TrimSpace(req.Cwd)
-	label := strings.TrimSpace(req.Label)
+func startManagedJob(a *Agent, rawHost, rawCmd, rawLabel, rawCwd, actorLabel string) (ManagedJob, int, string, error) {
+	host := strings.ToLower(strings.TrimSpace(rawHost))
+	cmdStr := strings.TrimSpace(rawCmd)
+	cwd := strings.TrimSpace(rawCwd)
+	label := strings.TrimSpace(rawLabel)
 	if host == "" {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "host is required")
-		return
+		return ManagedJob{}, http.StatusBadRequest, httpx.CodeBadRequest, errors.New("host is required")
 	}
-	site := h.a.siteConfig()
+	site := a.siteConfig()
 	if isSiteHostBlocked(site, host) {
-		h.a.recordAudit("controlplane", "warn", "managed job blocked by isolation policy", map[string]string{
-			"host": host, "actor": actor.Label, "status": "blocked",
+		a.recordAudit("controlplane", "warn", "managed job blocked by isolation policy", map[string]string{
+			"host": host, "actor": actorLabel, "status": "blocked",
 		})
-		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "host is blocked by Homelab isolation policy")
-		return
+		return ManagedJob{}, http.StatusForbidden, httpx.CodeForbidden, errors.New("host is blocked by Homelab isolation policy")
 	}
 	if cmdStr == "" || len(cmdStr) > terminalMaxCmdLen || strings.ContainsAny(cmdStr, "\r\n") {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "single-line cmd (1-512 chars) is required")
-		return
+		return ManagedJob{}, http.StatusBadRequest, httpx.CodeBadRequest, errors.New("single-line cmd (1-512 chars) is required")
 	}
 	if cwd != "" && (len(cwd) > terminalMaxCwdLen || strings.ContainsAny(cwd, "\r\n\x00") || slices.Contains(strings.Split(cwd, "/"), "..")) {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid cwd path")
-		return
+		return ManagedJob{}, http.StatusBadRequest, httpx.CodeBadRequest, errors.New("invalid cwd path")
 	}
-	known, localGw := resolveTerminalHostTarget(site, h.a.actionBus().Spokes(), host)
+	known, localGw := resolveTerminalHostTarget(site, a.actionBus().Spokes(), host)
 	if !known {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "unknown job host")
-		return
+		return ManagedJob{}, http.StatusBadRequest, httpx.CodeBadRequest, errors.New("unknown job host")
 	}
 	hostName := host
 	if site != nil {
@@ -661,20 +642,55 @@ func (h servicesRoutes) handleV2JobsRun(w http.ResponseWriter, r *http.Request) 
 		Label:     label,
 		Cmd:       cmdStr,
 		Cwd:       cwd,
-		Actor:     actor.Label,
+		Actor:     actorLabel,
 		Status:    "running",
 		StartedAt: time.Now().UnixMilli(),
 	}
-	jobCtx, cancel := context.WithTimeout(h.a.agentBaseContext(), managedJobTimeout)
-	dataDir := h.a.life.cfg.DataDir
+	jobCtx, cancel := context.WithTimeout(a.agentBaseContext(), managedJobTimeout)
+	dataDir := a.life.cfg.DataDir
 	globalJobStore.addRunning(dataDir, job, cancel)
-	h.a.recordAudit("controlplane", "info", "managed remote job started", map[string]string{
-		"jobId": job.ID, "host": host, "actor": actor.Label,
+	a.recordAudit("controlplane", "info", "managed remote job started", map[string]string{
+		"jobId": job.ID, "host": host, "actor": actorLabel,
 	})
-	go runManagedJobWorker(h.a, dataDir, job, localGw, jobCtx, cancel)
+	go runManagedJobWorker(a, dataDir, job, localGw, jobCtx, cancel)
+	return job, http.StatusOK, "", nil
+}
 
+func (h servicesRoutes) handleV2JobsRun(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	actor := actorFromRequest(r)
+	if !actor.IsAdmin && !requestHasScope(r, auth.ScopeOps) {
+		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "ops scope required")
+		return
+	}
+	var req struct {
+		Host  string `json:"host"`
+		Cmd   string `json:"cmd"`
+		Label string `json:"label"`
+		Cwd   string `json:"cwd"`
+	}
+	if err := decodeJSONBody(w, r, &req, 8<<10); err != nil {
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid job request JSON")
+		return
+	}
+	job, status, code, err := startManagedJob(h.a, req.Host, req.Cmd, req.Label, req.Cwd, actor.Label)
+	if err != nil {
+		writeAPIError(w, status, code, err.Error())
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"ok": true, "job": job})
+}
+
+func cancelManagedJobByID(a *Agent, id, actorLabel string) (ManagedJob, bool) {
+	job, ok := globalJobStore.cancel(a.life.cfg.DataDir, id)
+	a.recordAudit("controlplane", "info", "managed remote job cancel requested", map[string]string{
+		"jobId": id, "actor": actorLabel, "found": strconv.FormatBool(ok),
+	})
+	return job, ok
 }
 
 func (h servicesRoutes) handleV2JobsCancel(w http.ResponseWriter, r *http.Request) {
@@ -699,10 +715,7 @@ func (h servicesRoutes) handleV2JobsCancel(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "job id is required")
 		return
 	}
-	job, ok := globalJobStore.cancel(h.a.life.cfg.DataDir, id)
-	h.a.recordAudit("controlplane", "info", "managed remote job cancel requested", map[string]string{
-		"jobId": id, "actor": actor.Label, "found": strconv.FormatBool(ok),
-	})
+	job, ok := cancelManagedJobByID(h.a, id, actor.Label)
 	if !ok {
 		writeAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "job not found")
 		return

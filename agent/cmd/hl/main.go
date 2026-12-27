@@ -125,6 +125,8 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 		return app.cmdCompute(ctx, args)
 	case "job":
 		return app.cmdJob(ctx, args)
+	case "topology", "topo":
+		return app.cmdTopology(ctx, args)
 	default:
 		return fmt.Errorf("unknown subcommand %q (run 'hl --help' for usage)", subcmd)
 	}
@@ -338,6 +340,7 @@ Commands:
   compute idle [--os linux|macos|windows] [--min-mem <GB>]
                                                    Rank compute hosts by idle capacity score and active workloads
   job <ls|run|cancel> [args...]                    List, launch, or cancel managed remote compute jobs
+  topology [--router <id>] [--online]              Full-home multi-router topology tree (alias: topo)
 
 Config:
   Reads HOMELAB_HUB_URL (or HOMELAB_MCP_URL) and HOMELAB_API_TOKEN from

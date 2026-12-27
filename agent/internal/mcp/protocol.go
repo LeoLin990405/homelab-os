@@ -393,6 +393,18 @@ type EgressAuditResult struct {
 	DNSLeak     *DNSLeakReport       `json:"dnsLeak,omitempty"`
 }
 
+type ComputeCapacityRequest struct {
+	OS       string  `json:"os,omitempty"`
+	MinMemGB float64 `json:"minMemGb,omitempty"`
+}
+
+type JobsRunRequest struct {
+	Host  string `json:"host"`
+	Cmd   string `json:"cmd"`
+	Cwd   string `json:"cwd,omitempty"`
+	Label string `json:"label,omitempty"`
+}
+
 type Backend interface {
 	MCPEnabled(now time.Time) bool
 	Overview(ctx context.Context) OverviewSummary
@@ -408,6 +420,11 @@ type Backend interface {
 	SelectProxy(ctx context.Context, group, node string, actor registry.Actor) (ProxySelectResult, error)
 	WakeDevice(ctx context.Context, req WakeDeviceRequest, actor registry.Actor) (WakeDeviceResult, error)
 	EgressAudit(ctx context.Context, force bool) EgressAuditResult
+	ComputeCapacity(ctx context.Context, req ComputeCapacityRequest) (any, error)
+	JobsList(ctx context.Context) (any, error)
+	JobsRun(ctx context.Context, req JobsRunRequest, actor registry.Actor) (any, error)
+	JobsCancel(ctx context.Context, jobID string, actor registry.Actor) (any, error)
+	TopologyHome(ctx context.Context) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 

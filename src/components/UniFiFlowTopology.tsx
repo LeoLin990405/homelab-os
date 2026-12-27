@@ -4,6 +4,7 @@ import { useCompactLayout } from "../hooks/useCompactLayout";
 import { fitTree } from "./observe/topologyLayout";
 import { spotlightPath } from "./observe/spotlight";
 import type { NetworkSnapshot } from "../types/network";
+import type { HomeTopoNode } from "../engine/api/controlPlaneApi";
 import {
   restoreCollapsed,
   bindTouchAndSafariPinch,
@@ -18,6 +19,7 @@ import {
   type DeviceCategoryKey,
   type TopologyGroupBy,
 } from "../features/topology/topologyGraph";
+import { buildHomeFlowGraph, type HomeZoneScope } from "../features/topology/homeFlowBuilder";
 import { TopologyCanvasView } from "../features/topology/TopologyCanvasView";
 import { TopologyNodeOverlay, TopologySpotlightBar } from "../features/topology/TopologyNodeOverlay";
 import { TopologyControls } from "../features/topology/TopologyControls";
@@ -40,10 +42,13 @@ export function UniFiFlowTopology(props: React.ComponentProps<typeof FlowTree>) 
 
 export function FlowTree({
   snap,
+  homeTopology = null,
+  zoneScope = "all",
   groupBy = "type",
   bandFilter,
   query,
   onSelectClient,
+  onSelectMachine,
   spotlightId,
   onSpotlight,
   showOnline = true,
@@ -52,10 +57,13 @@ export function FlowTree({
   uplinkFilter = "all",
 }: {
   snap: NetworkSnapshot;
+  homeTopology?: HomeTopoNode | null;
+  zoneScope?: HomeZoneScope;
   groupBy?: TopologyGroupBy;
   bandFilter: "all" | "wired" | "5g" | "2.4g" | "iot";
   query: string;
   onSelectClient: (clientId: string) => void;
+  onSelectMachine?: (machineId: string) => void;
   spotlightId?: string | null;
   onSpotlight?: (clientId: string | null) => void;
   showOnline?: boolean;
@@ -192,10 +200,30 @@ export function FlowTree({
   const { livingGroups, wiredDirect, bedroomClients } = useMemo(() => groupTopologyClients(onlineClients, groupBy), [onlineClients, groupBy]);
 
   const { nodes, edges, canvasW: rawCanvasW, canvasH, right } = useMemo(
-    () => buildTopologyGraph({ snap, groupBy, livingGroups, wiredDirect, bedroomClients, onlineCount: onlineClients.length, collapsed, narrow, orientation }),
-    [snap, groupBy, livingGroups, wiredDirect, bedroomClients, onlineClients.length, collapsed, narrow, orientation],
+    () =>
+      homeTopology
+        ? buildHomeFlowGraph({
+            homeTree: homeTopology,
+            snap,
+            zoneScope,
+            bandFilter,
+            query,
+            showOnline,
+            showOffline,
+            onlyActiveRate,
+            collapsed,
+            narrow,
+            orientation,
+          })
+        : buildTopologyGraph({ snap, groupBy, livingGroups, wiredDirect, bedroomClients, onlineCount: onlineClients.length, collapsed, narrow, orientation }),
+    [homeTopology, zoneScope, snap, bandFilter, query, showOnline, showOffline, onlyActiveRate, groupBy, livingGroups, wiredDirect, bedroomClients, onlineClients.length, collapsed, narrow, orientation],
   );
-  const canvasW = orientation === "horizontal" && !narrow ? Math.min(1220, right + 135) : rawCanvasW;
+  const canvasW =
+    orientation === "horizontal" && !narrow
+      ? homeTopology
+        ? Math.max(rawCanvasW, right + 135)
+        : Math.min(1220, right + 135)
+      : rawCanvasW;
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
   const spot = useMemo(() => spotlightPath(nodes, edges, spotlightId), [nodes, edges, spotlightId]);
@@ -227,7 +255,7 @@ export function FlowTree({
     moveTo(next, !manual && target && canvasW * next > width - 24 ? target.x : canvasW / 2, !manual && target && canvasH * next > height - 24 ? target.y : canvasH / 2);
   }, [canvasH, canvasW, moveTo, narrow, viewport]);
 
-  useLayoutEffect(() => { userPositioned.current = false; anchor.current = null; }, [orientation, groupBy, narrow]);
+  useLayoutEffect(() => { userPositioned.current = false; anchor.current = null; }, [orientation, groupBy, narrow, zoneScope]);
   useLayoutEffect(() => {
     const el = containerRef.current!;
     let last = "";
@@ -244,7 +272,7 @@ export function FlowTree({
     return () => ro.disconnect();
   }, [orientation, groupBy, canvasW, canvasH, collapsed, narrow, handleFitView]);
 
-  const toggleCollapse = (key: string) => { anchor.current = key; setCollapsed((prev) => ({ ...prev, [key]: !prev[key] })); };
+  const toggleCollapse = (key: string, currentCollapsed: boolean) => { anchor.current = key; setCollapsed((prev) => ({ ...prev, [key]: !currentCollapsed })); };
 
   return (
     <>
@@ -265,7 +293,7 @@ export function FlowTree({
           <div ref={stageRef} style={{ width: Math.round(canvasW * zoom), height: Math.round(canvasH * zoom) }} className="relative">
             <div style={{ width: canvasW, height: canvasH, transform: `scale(${zoom})`, transformOrigin: "top left" }} className="relative">
               <TopologyCanvasView edges={edges} canvasW={canvasW} canvasH={canvasH} animating orientation={orientation} spotEdges={spot ? spot.edges : null} />
-              <TopologyNodeOverlay nodes={nodes} ports={snap.ports} collapsed={collapsed} forceExpandSsids={forceExpandSsids} narrow={narrow} orientation={orientation} zoom={zoom} spotlightId={spotlightId} spot={spot} onToggleCollapse={toggleCollapse} onSpotlight={onSpotlight} onSelectClient={onSelectClient} />
+              <TopologyNodeOverlay nodes={nodes} ports={snap.ports} collapsed={collapsed} forceExpandSsids={forceExpandSsids} narrow={narrow} orientation={orientation} zoom={zoom} spotlightId={spotlightId} spot={spot} onToggleCollapse={toggleCollapse} onSpotlight={onSpotlight} onSelectClient={onSelectClient} onSelectMachine={onSelectMachine} />
             </div>
           </div>
         </div>

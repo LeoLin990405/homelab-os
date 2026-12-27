@@ -227,6 +227,75 @@ var allTools = []struct {
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_compute_capacity",
+			Description: "Inspect ranked Homelab compute idle capacity (summary, top idle recommendations, per-node load/RAM/temp/status, detected compile/agent/inference workloads, and recent managed jobs; blocked hosts excluded).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"os":       map[string]any{"type": "string", "enum": []string{"linux", "macos", "windows"}},
+					"minMemGb": map[string]any{"type": "number", "minimum": 0},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_jobs_list",
+			Description: "List running and recent managed remote compute jobs with status, duration, exit code, and output.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_jobs_run",
+			Description: "Launch a managed remote command job on an authorized compute host (90s cancellable timeout, persisted history, blocked hosts rejected). Requires ops scope and writes an audit record.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"host":  map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+					"cmd":   map[string]any{"type": "string", "minLength": 1, "maxLength": 512},
+					"cwd":   map[string]any{"type": "string", "maxLength": 256},
+					"label": map[string]any{"type": "string", "maxLength": 80},
+				},
+				"required":             []string{"host", "cmd"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_jobs_cancel",
+			Description: "Cancel a running managed remote job by jobId. Requires ops scope and writes an audit record.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"jobId": map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+				},
+				"required":             []string{"jobId"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_topology_home",
+			Description: "Return the full-home multi-router topology tree (Internet WAN, FTTR modem, primary gateway, APs, wired multi-NIC machines, secondary routers with downstream clients, and VPS egress; blocked hosts excluded).",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func tokenCanUseScope(tok *auth.TokenInfo, scope string) bool {
@@ -503,10 +572,10 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_jobs_list", "homelab_topology_home":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
-	case "homelab_proxy_select", "homelab_wake_device":
+	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel":
 		return s.handleOpsToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	default:
@@ -554,6 +623,30 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 			}
 		}
 		return toolTextResult(reqID, s.Backend.EgressAudit(ctx, in.Refresh), false, modern)
+	case "homelab_compute_capacity":
+		var in ComputeCapacityRequest
+		if len(args) > 0 {
+			if err := json.Unmarshal(args, &in); err != nil {
+				return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+			}
+		}
+		res, err := s.Backend.ComputeCapacity(ctx, in)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
+	case "homelab_jobs_list":
+		res, err := s.Backend.JobsList(ctx)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
+	case "homelab_topology_home":
+		res, err := s.Backend.TopologyHome(ctx)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
@@ -605,6 +698,46 @@ func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, n
 			Category: "operation", Level: "notice",
 			Summary: fmt.Sprintf("MCP 远程唤醒设备 %s", res.MAC),
 			TokenID: tok.ID, Source: "mcp", Tool: name, Host: "device:" + res.MAC, Result: "ok",
+		})
+		return toolTextResult(reqID, res, false, modern)
+
+	case "homelab_jobs_run":
+		var in JobsRunRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.JobsRun(ctx, in, actor)
+		if err != nil {
+			s.emitAudit(AuditEvent{
+				Category: "operation", Level: "info", Summary: "MCP remote job rejected",
+				TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.Host, Result: "rejected", ErrorKind: "validation_error",
+			})
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		s.emitAudit(AuditEvent{
+			Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP started managed job on %s", in.Host),
+			TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.Host, Result: "ok",
+		})
+		return toolTextResult(reqID, res, false, modern)
+
+	case "homelab_jobs_cancel":
+		var in struct {
+			JobID string `json:"jobId"`
+		}
+		if err := json.Unmarshal(args, &in); err != nil || strings.TrimSpace(in.JobID) == "" {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.JobsCancel(ctx, strings.TrimSpace(in.JobID), actor)
+		if err != nil {
+			s.emitAudit(AuditEvent{
+				Category: "operation", Level: "info", Summary: "MCP job cancel failed",
+				TokenID: tok.ID, Source: "mcp", Tool: name, Result: "rejected", ErrorKind: "not_found",
+			})
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		s.emitAudit(AuditEvent{
+			Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP cancelled managed job %s", strings.TrimSpace(in.JobID)),
+			TokenID: tok.ID, Source: "mcp", Tool: name, Result: "ok",
 		})
 		return toolTextResult(reqID, res, false, modern)
 
