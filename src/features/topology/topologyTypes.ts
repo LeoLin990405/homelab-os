@@ -41,7 +41,19 @@ export interface TopoNode {
   badge?: string;
   badgeColor?: string;
   badgeIcon?: "personal" | "media" | "iot" | "wired" | "wifi";
-  kind: "isp" | "gateway" | "ap" | "mesh" | "ssid" | "drive" | "proxy-node" | DeviceKind;
+  kind:
+    | "isp"
+    | "gateway"
+    | "fttr-modem"
+    | "mini-router"
+    | "nas-tower"
+    | "net-switch"
+    | "ap"
+    | "mesh"
+    | "ssid"
+    | "drive"
+    | "proxy-node"
+    | DeviceKind;
   carrierId?: string;
   rxMbps?: number;
   txMbps?: number;

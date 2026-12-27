@@ -73,3 +73,22 @@ test("folded access points survive a reload and bad saved data falls back to the
 test("turning the tree fits it whole, even right after a group was opened", () => {
   assert.match(read("src/components/UniFiFlowTopology.tsx"), /userPositioned\.current = false; anchor\.current = null; \}, \[orientation,/);
 });
+
+test("resolveMachineGlyph maps known and auto-discovered devices to bespoke hardware glyphs", async () => {
+  const { resolveMachineGlyph } = await vite.ssrLoadModule("/src/features/topology/homeFlowBuilder.ts");
+  assert.equal(resolveMachineGlyph({ id: "modem-fttr", name: "Huawei FTTR Modem", kind: "modem" }), "fttr-modem");
+  assert.equal(resolveMachineGlyph({ id: "ap-ljca503-a", name: "LJCA503 Mesh Node A", kind: "ap" }), "mesh");
+  assert.equal(resolveMachineGlyph({ id: "gateway", name: "Primary Router N100", kind: "router" }), "gateway");
+  assert.equal(resolveMachineGlyph({ id: "r4s", name: "NanoPi R4S", kind: "router" }), "mini-router");
+  assert.equal(resolveMachineGlyph({ id: "r6s", name: "NanoPi R6S", kind: "router" }), "mini-router");
+  assert.equal(resolveMachineGlyph({ id: "ap-main", name: "AX6000 AP", kind: "ap" }), "ap");
+  assert.equal(resolveMachineGlyph({ id: "nas-1", name: "HA500 NAS", kind: "nas" }), "nas-tower");
+  assert.equal(resolveMachineGlyph({ id: "sw-1", name: "Mercury 2.5G Switch", kind: "switch" }), "net-switch");
+  assert.equal(resolveMachineGlyph({ id: "mbp-1", name: "Work-MBP", kind: "desktop" }), "macbook");
+  assert.equal(resolveMachineGlyph({ id: "r4s-client-192-168-200-242", name: "LeodeMBP-2", kind: "desktop" }), "macbook");
+  assert.equal(resolveMachineGlyph({ id: "r6s-client-192-168-102-150", name: "Leo-iPhone", kind: "phone" }), "iphone");
+  assert.equal(resolveMachineGlyph({ id: "mac-1", name: "Mac mini", kind: "desktop" }), "mac-mini");
+  assert.equal(resolveMachineGlyph({ id: "phone-1", name: "iPhone 16 Pro", kind: "phone" }), "iphone");
+  assert.equal(resolveMachineGlyph({ id: "phone-2", name: "Xiaomi 15", kind: "phone" }), "phone-xiaomi");
+  assert.equal(resolveMachineGlyph({ id: "srv-1", name: "Ubuntu K3s Node", kind: "server" }), "pc-tower");
+});

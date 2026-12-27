@@ -4,7 +4,7 @@ import type { HomeTopoNode } from "../../engine/api/controlPlaneApi";
 import { phoneTree } from "../../components/observe/topologyLayout";
 import { measuredRates, type TopoEdge, type TopoNode } from "./topologyTypes";
 
-export type HomeZoneScope = "all" | "upstairs" | "downstairs" | "fttr" | "vps";
+export type HomeZoneScope = "all" | "upstairs" | "fttr" | "vps" | `router:${string}`;
 
 export interface BuildHomeFlowInput {
   homeTree: HomeTopoNode;
@@ -42,28 +42,78 @@ interface FlowNodeSpec {
   children: FlowNodeSpec[];
 }
 
-function isPrimaryGatewayNode(n: HomeTopoNode, gatewayIp?: string): boolean {
+function isPrimaryGatewayNode(n: Pick<HomeTopoNode, "id" | "host">, gatewayIp?: string): boolean {
   if (n.id === "gateway") return true;
   if (gatewayIp && n.host && n.host === gatewayIp) return true;
   return false;
 }
 
-function mapHomeKindToGlyph(n: HomeTopoNode, gatewayIp?: string): TopoNode["kind"] {
-  if (n.kind === "internet") return "isp";
-  if (isPrimaryGatewayNode(n, gatewayIp)) return "gateway";
-  if (n.kind === "modem" || n.kind === "router") return "router-ap";
-  if (n.kind === "ap") return "ap";
-  if (n.kind === "switch") return "ethernet-adapter";
-  if (n.kind === "nas") return "drive";
-  if (n.kind === "vps") return "proxy-node";
-  if (n.kind === "server") return "pc-tower";
-  if (n.kind === "group") return "ssid";
-  const low = `${n.name} ${n.id} ${n.role || ""}`.toLowerCase();
-  if (n.kind === "phone") return low.includes("iphone") ? "iphone" : "phone";
-  if (n.kind === "desktop") {
-    if (low.includes("macbook") || low.includes("mbp")) return "macbook";
-    if (low.includes("mac")) return "mac-mini";
-    return "laptop";
+export function resolveMachineGlyph(
+  n: Pick<HomeTopoNode, "id" | "name" | "kind" | "role" | "group" | "host">,
+  gatewayIp?: string,
+): TopoNode["kind"] {
+  const kind = (n.kind || "").toLowerCase();
+  const id = (n.id || "").toLowerCase();
+  const idForMatch = /-client-|^client-/.test(id) ? "" : id;
+  const hay = `${idForMatch} ${n.name || ""} ${n.role || ""} ${n.group || ""}`.toLowerCase();
+
+  if (kind === "internet") return "isp";
+  if (kind === "group") return "ssid";
+  if (isPrimaryGatewayNode(n, gatewayIp) || id === "n100" || /\bn100\b|主路由\s*n100/.test(hay)) return "gateway";
+
+  // Mesh / FTTR satellite APs vs FTTR optical modem
+  if (kind === "modem" || /光猫|\bmodem\b/.test(hay) || (/\bfttr\b/.test(hay) && !/从路由|无线节点|mesh|ap/.test(hay))) {
+    return "fttr-modem";
+  }
+  if (/ljca503|fttr\s*从路由|\bmesh\b/.test(hay)) return "mesh";
+
+  // Dedicated Wi-Fi APs
+  if (kind === "ap" || /\b(ax6000|ax3000|ap-main|ap-downstairs|ap-upstairs)\b/.test(hay)) return "ap";
+
+  // Compact ARM / secondary routers (NanoPi R4S, R6S, Datang, OpenWrt)
+  if (kind === "router" || /\b(r4s|r6s|datang|nanopi|openwrt|istoreos|router)\b|软路由|旁路由|主路由/.test(hay)) {
+    return "mini-router";
+  }
+
+  // Switches, NAS, Cloud VPS
+  if (kind === "switch" || /\b(switch|mercury)\b|交换机|水星/.test(hay)) return "net-switch";
+  if (kind === "nas" || /\b(nas|ha500|gen8|q2c|zspace|fnos|synology|qnap)\b|极空间|飞牛/.test(hay)) return "nas-tower";
+  if (kind === "vps" || /\b(vps|cloud|proxy)\b/.test(hay)) return "proxy-node";
+
+  // Apple ecosystem
+  if (/macbook|mbp/.test(hay)) return "macbook";
+  if (/mac[\s-]?mini|\bm4a\b|imac|\bmac\b/.test(hay)) return "mac-mini";
+  if (/iphone/.test(hay)) return "iphone";
+  if (/ipad/.test(hay)) return "ipad";
+  if (/apple\s*watch|\bwatch\b/.test(hay)) return "watch";
+  if (/apple[\s-]?tv/.test(hay)) return "apple-tv";
+  if (/homepod/.test(hay)) return "homepod";
+
+  // Mobile phones by vendor
+  if (/xiaomi|redmi|小米|红米/.test(hay)) return "phone-xiaomi";
+  if (/huawei|honor|华为|荣耀/.test(hay)) return "phone-huawei";
+  if (/samsung|galaxy|三星/.test(hay)) return "phone-samsung";
+  if (/oppo|oneplus|一加/.test(hay)) return "phone-oppo";
+  if (/vivo|iqoo/.test(hay)) return "phone-vivo";
+  if (/pixel/.test(hay)) return "phone-pixel";
+  if (kind === "phone" || /\b(phone|android|ios)\b|手机/.test(hay)) return "phone";
+
+  // Media & Smart Home IoT
+  if (/\btv\b|sony|电视/.test(hay)) return "tv";
+  if (/camera|\bipc\b|摄像/.test(hay)) return "camera";
+  if (/projector|投影/.test(hay)) return "projector";
+  if (/speaker|xiaoai|音箱/.test(hay)) return "speaker";
+  if (/ps5|xbox|console/.test(hay)) return "console";
+  if (/vacuum|roborock|扫地/.test(hay)) return "vacuum";
+
+  // Compute, workstations & desktops
+  if (/laptop|thinkpad|surface|notebook|笔记本/.test(hay)) return "laptop";
+  if (
+    kind === "server" ||
+    kind === "desktop" ||
+    /\b(server|k3s|ubuntu|debian|m720q|proxmox|win11|n305|nucbox|desktop|pc)\b/.test(hay)
+  ) {
+    return "pc-tower";
   }
   return "laptop";
 }
@@ -127,8 +177,11 @@ function pruneTreeByZone(root: HomeTopoNode, zoneScope: HomeZoneScope, gatewayIp
           if (c.kind === "ap" || (!isGw && !isSecRouter)) kept.push(c);
         } else if (zoneScope === "upstairs") {
           if (isGw) kept.push(c);
-        } else if (zoneScope === "downstairs") {
-          if (isSecRouter) kept.push(c);
+        } else if (zoneScope.startsWith("router:")) {
+          const targetId = zoneScope.slice(7).toLowerCase();
+          if (isSecRouter && (c.id.toLowerCase() === targetId || (c.machineId ?? "").toLowerCase() === targetId)) {
+            kept.push(c);
+          }
         } else if (zoneScope === "vps") {
           if (isGw) {
             kept.push({
@@ -218,7 +271,7 @@ function buildFlowSpec(
     txMbps = agg.txMbps;
   }
 
-  const glyphKind = mapHomeKindToGlyph(node, gwIp);
+  const glyphKind = resolveMachineGlyph(node, gwIp);
   let title = node.name;
   let badge: string | undefined;
   let badgeColor: string | undefined;

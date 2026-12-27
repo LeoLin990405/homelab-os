@@ -5,6 +5,10 @@ import type { DeviceKind, EthernetPort } from "../types/network";
 export type GlyphKind =
   | "isp"
   | "gateway"
+  | "fttr-modem"
+  | "mini-router"
+  | "nas-tower"
+  | "net-switch"
   | "ap"
   | "mesh"
   | "proxy-node"
@@ -1348,6 +1352,83 @@ export function HardwareGlyph({
           <svg viewBox="0 0 48 48" className={productClass} aria-label={tr("家电")}>
             <rect x="9" y="6" width="30" height="36" rx="5" fill="#e2e8f0" stroke="#94a3b8" />
             <path d="M18 19a8 8 0 1 0 12 0m-6-5v10" stroke="#64748b" strokeWidth="3" strokeLinecap="round" fill="none" />
+          </svg>
+        );
+
+      case "fttr-modem":
+        // Huawei FTTR Optical Modem (FTTR 光猫)
+        return (
+          <svg viewBox="0 0 48 48" className={productClass} aria-label={tr("FTTR 光猫")}>
+            <defs>
+              <linearGradient id="hgFttrBody" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="100%" stopColor="#e2e8f0" />
+              </linearGradient>
+            </defs>
+            <rect x="6" y="15" width="36" height="19" rx="4.5" fill="url(#hgFttrBody)" stroke="#cbd5e1" strokeWidth="1.2" />
+            <path d="M9 19.5 H39" stroke="#e2e8f0" strokeWidth="1" strokeLinecap="round" />
+            <rect x="10" y="23.5" width="28" height="5.5" rx="2" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="0.8" />
+            <circle cx="14.5" cy="26.2" r="1.4" fill="#10b981" />
+            <circle cx="19.5" cy="26.2" r="1.4" fill="#22c55e" />
+            <circle cx="24.5" cy="26.2" r="1.4" fill="#38bdf8" />
+            <rect x="30" y="25.1" width="5.5" height="2.2" rx="1.1" fill="#10b981" opacity="0.7" />
+            <rect x="10" y="34.2" width="5" height="2" rx="1" fill="#94a3b8" />
+            <rect x="33" y="34.2" width="5" height="2" rx="1" fill="#94a3b8" />
+          </svg>
+        );
+
+      case "mini-router":
+        // Compact Dark Aluminum ARM Soft Router (NanoPi R4S / R6S / Datang)
+        return (
+          <svg viewBox="0 0 48 48" className={productClass} aria-label={tr("迷你软路由")}>
+            <defs>
+              <linearGradient id="hgMiniRtTop" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#334155" />
+                <stop offset="100%" stopColor="#0f172a" />
+              </linearGradient>
+            </defs>
+            <rect x="7" y="12" width="34" height="24" rx="4" fill="url(#hgMiniRtTop)" stroke="#475569" strokeWidth="1.1" />
+            <line x1="11" y1="15.5" x2="37" y2="15.5" stroke="#475569" strokeWidth="1" strokeLinecap="round" />
+            <line x1="11" y1="18" x2="37" y2="18" stroke="#475569" strokeWidth="1" strokeLinecap="round" />
+            <line x1="11" y1="20.5" x2="37" y2="20.5" stroke="#475569" strokeWidth="1" strokeLinecap="round" />
+            <rect x="10.5" y="24" width="6.5" height="7" rx="1.2" fill="#020617" stroke="#64748b" strokeWidth="0.9" />
+            <rect x="19" y="24" width="6.5" height="7" rx="1.2" fill="#020617" stroke="#64748b" strokeWidth="0.9" />
+            <rect x="27.5" y="24" width="6.5" height="7" rx="1.2" fill="#020617" stroke="#64748b" strokeWidth="0.9" />
+            <circle cx="37.2" cy="26" r="1.2" fill="#22c55e" />
+            <circle cx="37.2" cy="29.5" r="1.2" fill="#38bdf8" />
+          </svg>
+        );
+
+      case "nas-tower":
+        // Multi-Bay NAS Tower Chassis (HA500 / Gen8 / Q2C)
+        return (
+          <svg viewBox="0 0 48 48" className={productClass} aria-label={tr("多盘位 NAS")}>
+            <rect x="8" y="8" width="32" height="32" rx="4.5" fill="#1e293b" stroke="#475569" strokeWidth="1.2" />
+            <rect x="11.5" y="12" width="5" height="20" rx="1.3" fill="#0f172a" stroke="#64748b" strokeWidth="0.8" />
+            <rect x="18" y="12" width="5" height="20" rx="1.3" fill="#0f172a" stroke="#64748b" strokeWidth="0.8" />
+            <rect x="24.5" y="12" width="5" height="20" rx="1.3" fill="#0f172a" stroke="#64748b" strokeWidth="0.8" />
+            <rect x="31" y="12" width="5" height="20" rx="1.3" fill="#0f172a" stroke="#64748b" strokeWidth="0.8" />
+            <circle cx="14" cy="14.6" r="1" fill="#22c55e" />
+            <circle cx="20.5" cy="14.6" r="1" fill="#22c55e" />
+            <circle cx="27" cy="14.6" r="1" fill="#22c55e" />
+            <circle cx="33.5" cy="14.6" r="1" fill="#38bdf8" />
+            <rect x="12" y="34.5" width="16" height="2" rx="1" fill="#475569" />
+            <circle cx="34" cy="35.5" r="1.6" fill="#38bdf8" />
+          </svg>
+        );
+
+      case "net-switch":
+        // Desktop 5-Port Ethernet Switch (桌面交换机)
+        return (
+          <svg viewBox="0 0 48 48" className={productClass} aria-label={tr("桌面交换机")}>
+            <rect x="5" y="16" width="38" height="16" rx="3.5" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.2" />
+            <rect x="7.5" y="19" width="33" height="10" rx="2" fill="#1e293b" />
+            {[10.5, 16.5, 22.5, 28.5, 34.5].map((x, idx) => (
+              <g key={x}>
+                <rect x={x} y="22" width="4" height="5" rx="0.8" fill="#020617" stroke="#64748b" strokeWidth="0.7" />
+                <circle cx={x + 2} cy="20.5" r="0.85" fill={idx < 4 ? "#22c55e" : "#f59e0b"} />
+              </g>
+            ))}
           </svg>
         );
 

@@ -3056,11 +3056,15 @@ export const EN: Record<string, string> = {
   "云端节点与代理出口": "Cloud & Proxy Egress",
   // HomelabOS v4.2: Unified Full-Home Visual Flow Topology
   "主路由区域": "Primary Router Zone",
-  "二级路由区域": "Secondary Router Zone",
   "FTTR 光猫与节点": "FTTR Modem & Nodes",
   "全屋全景": "Full Home",
   "云端出口 VPS": "Cloud VPS Egress",
   "图形拓扑": "Visual Flow",
   "层级清单": "Tree List",
   "视图模式": "View Mode",
+  // HomelabOS v4.3: Bespoke Hardware Glyphs
+  "FTTR 光猫": "FTTR Optical Modem",
+  "迷你软路由": "Mini Soft Router",
+  "多盘位 NAS": "Multi-Bay NAS",
+  "桌面交换机": "Desktop Switch",
 };

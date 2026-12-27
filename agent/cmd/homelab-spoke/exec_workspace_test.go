@@ -251,12 +251,21 @@ func TestParseAndCollectSecondaryRouterClients(t *testing.T) {
 		t.Fatalf("unexpected .51 offline DHCP client: %+v", c)
 	}
 
-	// Verify collectSecondaryRouterClients skips blocked routers and populates map.
+	// Verify collectSecondaryRouterClients skips blocked routers, normalizes MACs,
+	// uses 45s TTL, and keeps empty-lease router keys present in RouterClients.
+	if routerClientsCacheTTL.Seconds() != 45 {
+		t.Fatalf("expected 45s secondary router cache TTL, got %v", routerClientsCacheTTL)
+	}
+	if norm := normalizeRouterMAC("02-00-00-00-03-AA"); norm != "02:00:00:00:03:aa" {
+		t.Fatalf("expected normalized MAC, got %q", norm)
+	}
+
 	spokePolicy.resetForTest(model.SpokePolicy{
 		BlockedHosts:     []string{"isolated-host"},
-		SecondaryRouters: []string{"router-2", "isolated-host"},
+		SecondaryRouters: []string{"router-2", "router-empty", "isolated-host"},
 		HostTargets: map[string]model.SpokeHostTarget{
-			"router-2": {SSHTarget: "router-2-ssh", OS: "openwrt"},
+			"router-2":     {SSHTarget: "router-2-ssh", OS: "openwrt"},
+			"router-empty": {SSHTarget: "router-empty-ssh", OS: "openwrt"},
 		},
 	})
 	routerClientsMu.Lock()
@@ -267,14 +276,23 @@ func TestParseAndCollectSecondaryRouterClients(t *testing.T) {
 	origSSH := nativeSSHRunner
 	defer func() { nativeSSHRunner = origSSH }()
 	nativeSSHRunner = func(_ context.Context, sshTarget, _, _ string) ([]byte, error) {
-		if sshTarget != "router-2-ssh" {
+		switch sshTarget {
+		case "router-2-ssh":
+			return []byte(raw), nil
+		case "router-empty-ssh":
+			return []byte("===ARP===\n"), nil
+		default:
 			t.Fatalf("unexpected SSH target %q", sshTarget)
+			return nil, nil
 		}
-		return []byte(raw), nil
 	}
 
 	got := collectSecondaryRouterClients(context.Background(), spokePolicy.secondaryRouters())
 	if len(got["router-2"]) != 4 || len(got["isolated-host"]) != 0 {
 		t.Fatalf("unexpected collected router clients map: %+v", got)
+	}
+	emptyList, hasEmptyKey := got["router-empty"]
+	if !hasEmptyKey || emptyList == nil || len(emptyList) != 0 {
+		t.Fatalf("expected non-nil empty slice for router-empty, got present=%v list=%#v", hasEmptyKey, emptyList)
 	}
 }

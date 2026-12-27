@@ -38,8 +38,161 @@ type HomeTopoNode struct {
 	Interfaces     []HomeTopoInterface `json:"interfaces,omitempty"`
 	MachineID      string              `json:"machineId,omitempty"`
 	HasTerminal    bool                `json:"hasTerminal,omitempty"`
+	AutoDiscovered bool                `json:"autoDiscovered,omitempty"`
 	Detail         string              `json:"detail,omitempty"`
 	Children       []HomeTopoNode      `json:"children,omitempty"`
+}
+
+func normTopoMAC(mac string) string {
+	return strings.NewReplacer(":", "", "-", "").Replace(strings.ToLower(strings.TrimSpace(mac)))
+}
+
+func isTopoWordMatch(s, word string) bool {
+	return slices.Contains(strings.FieldsFunc(s, func(r rune) bool {
+		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+	}), word)
+}
+
+func containsAnySubstr(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func inferClientTopoKind(name, role string) string {
+	s := strings.ToLower(strings.TrimSpace(name + " " + role))
+	if s == "" {
+		return "desktop"
+	}
+	if isTopoWordMatch(s, "ap") || containsAnySubstr(s, "ax6000", "ax3000", "openwrt", "mesh", "router") {
+		return "ap"
+	}
+	if containsAnySubstr(s, "switch", "mercury") {
+		return "switch"
+	}
+	if containsAnySubstr(s, "nas", "synology", "qnap", "zspace", "fnos") {
+		return "nas"
+	}
+	if containsAnySubstr(s, "iphone", "android", "phone", "xiaomi", "huawei", "pixel", "galaxy", "oppo", "vivo") {
+		return "phone"
+	}
+	if containsAnySubstr(s, "ubuntu", "debian", "proxmox", "k3s", "server", "linux") {
+		return "server"
+	}
+	return "desktop"
+}
+
+func clientTopoNodeID(prefix, mac, ip string) string {
+	if nm := normTopoMAC(mac); nm != "" {
+		return prefix + "-" + nm
+	}
+	return prefix + "-" + strings.ReplaceAll(strings.TrimSpace(ip), ".", "-")
+}
+
+func addFleetNodeEndpoints(fn config.FleetNodeConfig, ips, macs map[string]bool) {
+	if ip := strings.TrimSpace(fn.Host); ip != "" {
+		ips[ip] = true
+	}
+	for _, ip := range fn.ExtraIPs {
+		if s := strings.TrimSpace(ip); s != "" {
+			ips[s] = true
+		}
+	}
+	if nm := normTopoMAC(fn.MAC); nm != "" {
+		macs[nm] = true
+	}
+	for _, m := range fn.ExtraMACs {
+		if nm := normTopoMAC(m); nm != "" {
+			macs[nm] = true
+		}
+	}
+}
+
+func recordTopoNodeEndpoints(n HomeTopoNode, ips, macs map[string]bool) {
+	if ip := strings.TrimSpace(n.Host); ip != "" {
+		ips[ip] = true
+	}
+	for _, ic := range n.Interfaces {
+		if ip := strings.TrimSpace(ic.IP); ip != "" {
+			ips[ip] = true
+		}
+		if nm := normTopoMAC(ic.MAC); nm != "" {
+			macs[nm] = true
+		}
+	}
+}
+
+func fleetNodeZoneTags(site *config.SiteConfig) map[string]map[string]bool {
+	out := make(map[string]map[string]bool)
+	if site == nil {
+		return out
+	}
+	for _, fn := range site.FleetNodes {
+		id := strings.ToLower(strings.TrimSpace(fn.ID))
+		if id == "" {
+			continue
+		}
+		for _, t := range fn.Tags {
+			lt := strings.ToLower(strings.TrimSpace(t))
+			if lt == "" || slices.Contains([]string{"router", "ap", "openwrt", "gateway", "modem", "switch", "mesh", "wifi", "lan", "network", "ssh"}, lt) {
+				continue
+			}
+			if out[id] == nil {
+				out[id] = make(map[string]bool)
+			}
+			out[id][lt] = true
+		}
+	}
+	return out
+}
+
+func shareTopoTag(a, b map[string]bool) bool {
+	for t := range a {
+		if b[t] {
+			return true
+		}
+	}
+	return false
+}
+
+func collectBlockedTopoEndpoints(site *config.SiteConfig) (map[string]bool, map[string]bool) {
+	blockedIPs, blockedMACs := make(map[string]bool), make(map[string]bool)
+	if site == nil {
+		return blockedIPs, blockedMACs
+	}
+	for _, fn := range site.FleetNodes {
+		if id := strings.ToLower(strings.TrimSpace(fn.ID)); id != "" && isSiteHostBlocked(site, id) {
+			addFleetNodeEndpoints(fn, blockedIPs, blockedMACs)
+		}
+	}
+	return blockedIPs, blockedMACs
+}
+
+func isTopoClientBlocked(site *config.SiteConfig, ip, mac string, names []string, blockedIPs, blockedMACs map[string]bool) bool {
+	if normIP := strings.TrimSpace(ip); normIP != "" {
+		if blockedIPs[normIP] || isSiteHostBlocked(site, normIP) {
+			return true
+		}
+	}
+	if nm := normTopoMAC(mac); nm != "" && blockedMACs[nm] {
+		return true
+	}
+	for _, name := range names {
+		n := strings.TrimSpace(name)
+		if n == "" {
+			continue
+		}
+		if isSiteHostBlocked(site, n) {
+			return true
+		}
+		if short := strings.SplitN(n, ".", 2)[0]; short != "" && short != n && isSiteHostBlocked(site, short) {
+			return true
+		}
+	}
+	return false
 }
 
 func isTopologyExcludedFleetNode(fn config.FleetNodeConfig) bool {
@@ -190,30 +343,38 @@ type homeTopoBuckets struct {
 	vpsNodes                []HomeTopoNode
 	wifiFleetByAP           map[string][]HomeTopoNode
 	unmatchedWifiByAP       map[string][]ClientTelemetry
+	unmatchedWired          []ClientTelemetry
 }
 
-func groupTopologyClients(site *config.SiteConfig, clients []ClientTelemetry) (map[string][]HomeTopoInterface, map[string]string, map[string][]ClientTelemetry) {
+func groupTopologyClients(site *config.SiteConfig, clients []ClientTelemetry) (map[string][]HomeTopoInterface, map[string]string, map[string][]ClientTelemetry, []ClientTelemetry) {
 	ifacesByMachine := make(map[string][]HomeTopoInterface)
 	wifiUplinkByMachine := make(map[string]string)
 	unmatchedWifiByAP := make(map[string][]ClientTelemetry)
+	var unmatchedWired []ClientTelemetry
 	for _, c := range clients {
 		mid := strings.ToLower(strings.TrimSpace(c.MachineID))
+		band := strings.ToLower(strings.TrimSpace(c.Band))
+		uplink := strings.ToLower(strings.TrimSpace(c.UplinkNode))
 		if mid != "" {
 			if isSiteHostBlocked(site, mid) {
 				continue
 			}
 			ifacesByMachine[mid] = append(ifacesByMachine[mid], HomeTopoInterface{IP: c.IP, MAC: c.MAC, Band: c.Band, Online: c.Online})
-			if c.Online && c.Band != "" && c.Band != "wired" && strings.TrimSpace(c.UplinkNode) != "" {
-				wifiUplinkByMachine[mid] = strings.ToLower(strings.TrimSpace(c.UplinkNode))
+			if c.Online && band != "" && band != "wired" && uplink != "" {
+				wifiUplinkByMachine[mid] = uplink
 			}
 			continue
 		}
-		if c.Online && c.Band != "" && c.Band != "wired" && strings.TrimSpace(c.UplinkNode) != "" {
-			apID := strings.ToLower(strings.TrimSpace(c.UplinkNode))
-			unmatchedWifiByAP[apID] = append(unmatchedWifiByAP[apID], c)
+		if !c.Online {
+			continue
+		}
+		if band != "" && band != "wired" && uplink != "" {
+			unmatchedWifiByAP[uplink] = append(unmatchedWifiByAP[uplink], c)
+		} else if band == "wired" || (band == "" && uplink == "") {
+			unmatchedWired = append(unmatchedWired, c)
 		}
 	}
-	return ifacesByMachine, wifiUplinkByMachine, unmatchedWifiByAP
+	return ifacesByMachine, wifiUplinkByMachine, unmatchedWifiByAP, unmatchedWired
 }
 
 func classifyTopologyBuckets(
@@ -222,11 +383,12 @@ func classifyTopologyBuckets(
 	hostMap map[string]model.SpokeHostDetail,
 	clients []ClientTelemetry,
 ) homeTopoBuckets {
-	ifacesByMachine, wifiUplinkByMachine, unmatchedWifiByAP := groupTopologyClients(site, clients)
+	ifacesByMachine, wifiUplinkByMachine, unmatchedWifiByAP, unmatchedWired := groupTopologyClients(site, clients)
 	b := homeTopoBuckets{
 		secondaryRouterPrefixes: make(map[string]string),
 		wifiFleetByAP:           make(map[string][]HomeTopoNode),
 		unmatchedWifiByAP:       unmatchedWifiByAP,
+		unmatchedWired:          unmatchedWired,
 	}
 	primaryPrefix := ipv4Slash24(site.GatewayIP)
 	for i := range site.FleetNodes {
@@ -260,6 +422,12 @@ func classifyTopologyBuckets(
 			cp.Kind = "router"
 			b.localGwNode = &cp
 			placedIDs[id] = true
+		case isSecondaryOpenWrtRouter(site, fn, osName, strings.TrimSpace(fn.SSHAlias)):
+			b.secondaryRouters = append(b.secondaryRouters, node)
+			if prefix != "" && prefix != b.modemPrefix {
+				b.secondaryRouterPrefixes[id] = prefix
+			}
+			placedIDs[id] = true
 		case b.modemPrefix != "" && prefix == b.modemPrefix && (node.Kind == "ap" || node.Kind == "router"):
 			b.upstreamNodes = append(b.upstreamNodes, node)
 			placedIDs[id] = true
@@ -290,15 +458,7 @@ func classifyTopologyBuckets(
 			continue
 		}
 		if node.Kind == "ap" {
-			isSecAP := nodeHasTag(fn.Tags, "downstairs")
-			if !isSecAP && prefix != "" {
-				for _, secP := range b.secondaryRouterPrefixes {
-					if prefix == secP {
-						isSecAP = true
-						break
-					}
-				}
-			}
+			isSecAP := len(b.secondaryRouters) > 0 && (nodeHasTag(fn.Tags, "downstairs") || (primaryPrefix != "" && prefix != "" && prefix != primaryPrefix))
 			if isSecAP {
 				b.secondaryAPs = append(b.secondaryAPs, node)
 			} else {
@@ -315,6 +475,156 @@ func classifyTopologyBuckets(
 	return b
 }
 
+func appendUnmatchedWiredClients(
+	site *config.SiteConfig,
+	b *homeTopoBuckets,
+	blockedIPs, blockedMACs map[string]bool,
+) {
+	if len(b.unmatchedWired) == 0 {
+		return
+	}
+	seenIPs, seenMACs := make(map[string]bool), make(map[string]bool)
+	if b.localGwNode != nil {
+		recordTopoNodeEndpoints(*b.localGwNode, seenIPs, seenMACs)
+	}
+	for _, list := range [][]HomeTopoNode{b.upstreamNodes, b.secondaryRouters, b.secondaryAPs, b.primaryAPs, b.wiredNodes, b.vpsNodes} {
+		for _, n := range list {
+			recordTopoNodeEndpoints(n, seenIPs, seenMACs)
+		}
+	}
+	for _, list := range b.wifiFleetByAP {
+		for _, n := range list {
+			recordTopoNodeEndpoints(n, seenIPs, seenMACs)
+		}
+	}
+	if site != nil {
+		if ip := strings.TrimSpace(site.GatewayIP); ip != "" {
+			seenIPs[ip] = true
+		}
+		for _, fn := range site.FleetNodes {
+			if !isTopologyExcludedFleetNode(fn) {
+				addFleetNodeEndpoints(fn, seenIPs, seenMACs)
+			}
+		}
+		for _, ap := range site.APNodes {
+			if ip := strings.TrimSpace(ap.IP); ip != "" {
+				seenIPs[ip] = true
+			}
+		}
+	}
+	for _, c := range b.unmatchedWired {
+		ip := strings.TrimSpace(c.IP)
+		mac := strings.TrimSpace(c.MAC)
+		nm := normTopoMAC(mac)
+		if (ip == "" && nm == "") || (ip != "" && seenIPs[ip]) || (nm != "" && seenMACs[nm]) {
+			continue
+		}
+		if isTopoClientBlocked(site, ip, mac, []string{c.Alias, c.Hostname}, blockedIPs, blockedMACs) {
+			continue
+		}
+		name := firstNonEmptyStr(c.Alias, c.Hostname, c.Model, ip)
+		band := firstNonEmptyStr(c.Band, "wired")
+		ifaces := []HomeTopoInterface{{IP: ip, MAC: mac, Band: band, Online: c.Online}}
+		b.wiredNodes = append(b.wiredNodes, HomeTopoNode{
+			ID:             clientTopoNodeID("client", mac, ip),
+			Name:           name,
+			Role:           firstNonEmptyStr(c.Model, band),
+			Kind:           inferClientTopoKind(strings.Join([]string{c.Alias, c.Hostname, c.Model}, " "), band),
+			Host:           ip,
+			Online:         c.Online,
+			AutoDiscovered: true,
+			InterfaceCount: len(ifaces),
+			Interfaces:     ifaces,
+		})
+		if ip != "" {
+			seenIPs[ip] = true
+		}
+		if nm != "" {
+			seenMACs[nm] = true
+		}
+	}
+}
+
+func attachSecondaryRouterClients(
+	site *config.SiteConfig,
+	b *homeTopoBuckets,
+	spoke *model.SpokeSnapshot,
+	blockedIPs, blockedMACs map[string]bool,
+) int {
+	secondaryClientsCount := 0
+	zoneTags := fleetNodeZoneTags(site)
+	attachedAP := make(map[string]bool)
+	for i := range b.secondaryRouters {
+		rid := b.secondaryRouters[i].ID
+		rPrefix := b.secondaryRouterPrefixes[rid]
+		secIPs, secMACs := make(map[string]bool), make(map[string]bool)
+		recordTopoNodeEndpoints(b.secondaryRouters[i], secIPs, secMACs)
+		clientIPs, clientPrefixes := make(map[string]bool), make(map[string]bool)
+		if spoke != nil {
+			for _, rc := range spoke.RouterClients[rid] {
+				if ip := strings.TrimSpace(rc.IP); ip != "" {
+					clientIPs[ip] = true
+					if p := ipv4Slash24(ip); p != "" {
+						clientPrefixes[p] = true
+					}
+				}
+			}
+		}
+		for _, sap := range b.secondaryAPs {
+			if attachedAP[sap.ID] {
+				continue
+			}
+			sapIP := strings.TrimSpace(sap.Host)
+			sapPrefix := ipv4Slash24(sapIP)
+			matched := (rPrefix != "" && sapPrefix == rPrefix) ||
+				clientIPs[sapIP] || (sapPrefix != "" && clientPrefixes[sapPrefix]) ||
+				shareTopoTag(zoneTags[rid], zoneTags[sap.ID]) ||
+				len(b.secondaryRouters) == 1
+			if matched {
+				attachedAP[sap.ID] = true
+				b.secondaryRouters[i].Children = append(b.secondaryRouters[i].Children, sap)
+				recordTopoNodeEndpoints(sap, secIPs, secMACs)
+			}
+		}
+		if spoke == nil {
+			continue
+		}
+		for _, rc := range spoke.RouterClients[rid] {
+			ip := strings.TrimSpace(rc.IP)
+			mac := strings.TrimSpace(rc.MAC)
+			nm := normTopoMAC(mac)
+			if (ip != "" && secIPs[ip]) || (nm != "" && secMACs[nm]) {
+				continue
+			}
+			if isTopoClientBlocked(site, ip, mac, []string{rc.Hostname}, blockedIPs, blockedMACs) {
+				continue
+			}
+			name := firstNonEmptyStr(rc.Hostname, ip)
+			role := strings.ToUpper(strings.TrimSpace(rc.Source))
+			ifaces := []HomeTopoInterface{{IP: ip, MAC: mac, Online: rc.Online}}
+			b.secondaryRouters[i].Children = append(b.secondaryRouters[i].Children, HomeTopoNode{
+				ID:             fmt.Sprintf("%s-client-%s", rid, strings.ReplaceAll(ip, ".", "-")),
+				Name:           name,
+				Role:           role,
+				Kind:           inferClientTopoKind(name, role),
+				Host:           ip,
+				Online:         rc.Online,
+				AutoDiscovered: true,
+				InterfaceCount: len(ifaces),
+				Interfaces:     ifaces,
+			})
+			if ip != "" {
+				secIPs[ip] = true
+			}
+			if nm != "" {
+				secMACs[nm] = true
+			}
+			secondaryClientsCount++
+		}
+	}
+	return secondaryClientsCount
+}
+
 func buildHomeTopologyTree(
 	site *config.SiteConfig,
 	sys SystemTelemetry,
@@ -324,6 +634,7 @@ func buildHomeTopologyTree(
 	spoke *model.SpokeSnapshot,
 ) (HomeTopoNode, map[string]int) {
 	b := classifyTopologyBuckets(site, fleetMap, hostMap, clients)
+	blockedIPs, blockedMACs := collectBlockedTopoEndpoints(site)
 
 	knownAPIDs := make(map[string]bool)
 	for _, a := range b.primaryAPs {
@@ -348,49 +659,29 @@ func buildHomeTopologyTree(
 		b.primaryAPs[i].Children = append(b.primaryAPs[i].Children, b.wifiFleetByAP[apID]...)
 		delete(b.wifiFleetByAP, apID)
 		for _, c := range b.unmatchedWifiByAP[apID] {
+			if isTopoClientBlocked(site, c.IP, c.MAC, []string{c.Alias, c.Hostname}, blockedIPs, blockedMACs) {
+				continue
+			}
+			name := firstNonEmptyStr(c.Alias, c.Hostname, c.Model, c.IP)
+			ifaces := []HomeTopoInterface{{IP: strings.TrimSpace(c.IP), MAC: strings.TrimSpace(c.MAC), Band: c.Band, Online: c.Online}}
 			b.primaryAPs[i].Children = append(b.primaryAPs[i].Children, HomeTopoNode{
-				ID: "client-" + strings.ToLower(strings.ReplaceAll(c.MAC, ":", "")),
-				Name: firstNonEmptyStr(c.Alias, c.Hostname, c.IP), Role: c.Band, Kind: "phone", Host: c.IP, Online: c.Online,
+				ID:             clientTopoNodeID("client", c.MAC, c.IP),
+				Name:           name,
+				Role:           firstNonEmptyStr(c.Model, c.Band),
+				Kind:           inferClientTopoKind(strings.Join([]string{c.Alias, c.Hostname, c.Model}, " "), c.Band),
+				Host:           strings.TrimSpace(c.IP),
+				Online:         c.Online,
+				AutoDiscovered: true,
+				InterfaceCount: len(ifaces),
+				Interfaces:     ifaces,
 			})
 		}
 	}
 	for _, orphans := range b.wifiFleetByAP {
 		b.wiredNodes = append(b.wiredNodes, orphans...)
 	}
-
-	secondaryClientsCount := 0
-	for i := range b.secondaryRouters {
-		rid := b.secondaryRouters[i].ID
-		rPrefix := b.secondaryRouterPrefixes[rid]
-		secIPs := make(map[string]bool)
-		if ip := strings.TrimSpace(b.secondaryRouters[i].Host); ip != "" {
-			secIPs[ip] = true
-		}
-		for _, sap := range b.secondaryAPs {
-			if (rPrefix != "" && ipv4Slash24(sap.Host) == rPrefix) || len(b.secondaryRouters) == 1 {
-				b.secondaryRouters[i].Children = append(b.secondaryRouters[i].Children, sap)
-				if ip := strings.TrimSpace(sap.Host); ip != "" {
-					secIPs[ip] = true
-				}
-			}
-		}
-		if spoke != nil {
-			for _, rc := range spoke.RouterClients[rid] {
-				if ip := strings.TrimSpace(rc.IP); ip != "" && secIPs[ip] {
-					continue
-				}
-				b.secondaryRouters[i].Children = append(b.secondaryRouters[i].Children, HomeTopoNode{
-					ID:     fmt.Sprintf("%s-client-%s", rid, strings.ReplaceAll(rc.IP, ".", "-")),
-					Name:   firstNonEmptyStr(rc.Hostname, rc.IP),
-					Role:   strings.ToUpper(rc.Source),
-					Kind:   "desktop",
-					Host:   rc.IP,
-					Online: rc.Online,
-				})
-				secondaryClientsCount++
-			}
-		}
-	}
+	appendUnmatchedWiredClients(site, &b, blockedIPs, blockedMACs)
+	secondaryClientsCount := attachSecondaryRouterClients(site, &b, spoke, blockedIPs, blockedMACs)
 
 	gw := HomeTopoNode{ID: "gateway", Name: site.RouterDisplayName(), Role: "Gateway", Kind: "router", Host: site.GatewayIP, Online: true, HasTerminal: true}
 	if b.localGwNode != nil {

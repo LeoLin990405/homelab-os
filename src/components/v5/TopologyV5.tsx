@@ -38,9 +38,9 @@ interface TopologyV5Props {
 type ScopeFilter =
   | "zone:all"
   | "zone:upstairs"
-  | "zone:downstairs"
   | "zone:fttr"
   | "zone:vps"
+  | `zone:router:${string}`
   | "wired"
   | "5g"
   | "2.4g"
@@ -51,18 +51,22 @@ function isApInfra(c: ClientDevice): boolean {
   return c.kind === "router-ap" || c.kind === "mesh-ap";
 }
 
-function findZoneLabels(root: HomeTopoNode | null, gatewayIp?: string) {
+function findZonesFromTree(root: HomeTopoNode | null, gatewayIp?: string) {
   let primaryLabel = tr("主路由区域");
-  let secondaryLabel = tr("二级路由区域");
   let modemLabel = tr("FTTR 光猫与节点");
+  const secondaryRouters: Array<{ id: string; label: string }> = [];
+  const seen = new Set<string>();
   const walk = (n: HomeTopoNode) => {
     if (n.kind === "modem") modemLabel = n.name;
     else if (n.id === "gateway" || (gatewayIp && n.host === gatewayIp)) primaryLabel = n.name;
-    else if (n.kind === "router") secondaryLabel = n.name;
+    else if (n.kind === "router" && !seen.has(n.id)) {
+      seen.add(n.id);
+      secondaryRouters.push({ id: n.id, label: n.name });
+    }
     for (const c of n.children ?? []) walk(c);
   };
   if (root) walk(root);
-  return { primaryLabel, secondaryLabel, modemLabel };
+  return { primaryLabel, modemLabel, secondaryRouters };
 }
 
 function countTreeLeaves(node: HomeTopoNode | null): number {
@@ -118,7 +122,7 @@ export function TopologyV5({
 
   const homeTree = homeState.data?.root ?? homeState.data?.tree ?? null;
   const homeNodeTotal = useMemo(() => countTreeLeaves(homeTree), [homeTree]);
-  const zoneLabels = useMemo(() => findZoneLabels(homeTree, snap.router.gatewayIp), [homeTree, snap.router.gatewayIp]);
+  const zones = useMemo(() => findZonesFromTree(homeTree, snap.router.gatewayIp), [homeTree, snap.router.gatewayIp]);
 
   const nonInfraClients = useMemo(() => snap.clients.filter((c) => !isApInfra(c)), [snap.clients]);
 
@@ -143,9 +147,12 @@ export function TopologyV5({
   const scopeOptions = useMemo(
     () => [
       { id: "zone:all" as ScopeFilter, label: tr("全屋全景"), count: counts.all },
-      { id: "zone:upstairs" as ScopeFilter, label: zoneLabels.primaryLabel },
-      { id: "zone:downstairs" as ScopeFilter, label: zoneLabels.secondaryLabel },
-      { id: "zone:fttr" as ScopeFilter, label: zoneLabels.modemLabel },
+      { id: "zone:upstairs" as ScopeFilter, label: zones.primaryLabel },
+      ...zones.secondaryRouters.map((r) => ({
+        id: `zone:router:${r.id}` as ScopeFilter,
+        label: r.label,
+      })),
+      { id: "zone:fttr" as ScopeFilter, label: zones.modemLabel },
       { id: "zone:vps" as ScopeFilter, label: tr("云端出口 VPS") },
       { id: "5g" as ScopeFilter, label: "5 GHz", count: counts.g5 },
       { id: "2.4g" as ScopeFilter, label: "2.4 GHz", count: counts.g24 },
@@ -157,7 +164,7 @@ export function TopologyV5({
         count: counts.apCounts[ap.id] ?? 0,
       })),
     ],
-    [counts, snap.apNodes, zoneLabels],
+    [counts, snap.apNodes, zones],
   );
 
   const selectedApId = scope.startsWith("ap:") ? scope.slice(3) : null;

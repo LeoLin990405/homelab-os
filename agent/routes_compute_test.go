@@ -298,3 +298,257 @@ func TestHomeTopologyMultiRouterTree(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeTopologyInferClientKind(t *testing.T) {
+	cases := []struct {
+		name string
+		role string
+		want string
+	}{
+		{"iPhone-15-Pro", "DHCP", "phone"},
+		{"Xiaomi-14", "ARP", "phone"},
+		{"Huawei-Mate60", "DHCP", "phone"},
+		{"Pixel-9", "DHCP", "phone"},
+		{"Galaxy-S24", "DHCP", "phone"},
+		{"OPPO-Find", "DHCP", "phone"},
+		{"vivo-X100", "DHCP", "phone"},
+		{"Android-Handset", "DHCP", "phone"},
+		{"Xiaomi-AX6000", "ARP", "ap"},
+		{"Huawei-AX3000", "DHCP", "ap"},
+		{"Bedroom-AP", "ARP", "ap"},
+		{"OpenWrt-Mesh", "DHCP", "ap"},
+		{"Sub-Router", "DHCP", "ap"},
+		{"Synology-DS920", "DHCP", "nas"},
+		{"QNAP-Vault", "DHCP", "nas"},
+		{"zspace-q2", "DHCP", "nas"},
+		{"fnOS-Storage", "DHCP", "nas"},
+		{"ubuntu-k3s-01", "DHCP", "server"},
+		{"debian-worker", "DHCP", "server"},
+		{"proxmox-hv1", "DHCP", "server"},
+		{"linux-build-server", "DHCP", "server"},
+		{"mercury-sg108", "ARP", "switch"},
+		{"core-switch-01", "ARP", "switch"},
+		{"MacBook-Pro", "DHCP", "desktop"},
+		{"ThinkPad-Laptop", "DHCP", "desktop"},
+		{"Apple-TV-4K", "DHCP", "desktop"},
+		{"living-tv", "DHCP", "desktop"},
+		{"", "", "desktop"},
+	}
+	for _, tc := range cases {
+		if got := inferClientTopoKind(tc.name, tc.role); got != tc.want {
+			t.Errorf("inferClientTopoKind(%q, %q) = %q, want %q", tc.name, tc.role, got, tc.want)
+		}
+	}
+}
+
+func TestHomeTopologyAutoDiscoveryWiredAndSecondaryRouters(t *testing.T) {
+	a, h := buildV41TestAgent(t)
+
+	// Add a second secondary router (router-3) and blocked host MAC for strict exclusion testing.
+	a.life.site.FleetNodes = append(a.life.site.FleetNodes, config.FleetNodeConfig{
+		ID: "router-3", Name: "Studio Router", Role: "Router", Group: "Network",
+		Host: "198.51.100.200", OS: "openwrt", SSHAlias: "router-3-direct", Tags: []string{"openwrt", "router"},
+	})
+	for i := range a.life.site.FleetNodes {
+		if a.life.site.FleetNodes[i].ID == "isolated-host" {
+			a.life.site.FleetNodes[i].MAC = "02:00:00:00:00:99"
+		}
+	}
+	a.life.site.Normalize()
+	syncControlPlanePolicy(a.life.site)
+
+	// Add unmatched wired LAN clients on primary gateway:
+	// 1. New live wired NAS -> should auto-discover into wired backbone with kind="nas" & MAC
+	// 2. New live wired switch -> should auto-discover into wired backbone with kind="switch"
+	// 3. Duplicate IP of existing k3s-idle (192.0.2.11) -> must be deduplicated
+	// 4. Duplicate MAC of existing k3s-idle (02:00:00:00:00:11) -> must be deduplicated
+	// 5. Blocked host by hostname/IP/MAC -> must be strictly excluded
+	// 6. Offline unmatched wired client -> must be excluded
+	a.cache.cachedClients = append(a.cache.cachedClients,
+		ClientTelemetry{MAC: "02:00:00:00:00:71", IP: "192.0.2.71", Hostname: "synology-backup", Model: "Synology NAS", Online: true, Band: "wired"},
+		ClientTelemetry{MAC: "02:00:00:00:00:72", IP: "192.0.2.72", Hostname: "mercury-desk", Online: true, Band: "wired"},
+		ClientTelemetry{MAC: "02:00:00:00:00:73", IP: "192.0.2.11", Hostname: "dup-ip-node", Online: true, Band: "wired"},
+		ClientTelemetry{MAC: "02:00:00:00:00:11", IP: "192.0.2.74", Hostname: "dup-mac-node", Online: true, Band: "wired"},
+		ClientTelemetry{MAC: "02:00:00:00:00:99", IP: "192.0.2.98", Hostname: "disguised-blocked", Online: true, Band: "wired"},
+		ClientTelemetry{MAC: "02:00:00:00:00:97", IP: "192.0.2.97", Hostname: "isolated-host.lan", Online: true, Band: "wired"},
+		ClientTelemetry{MAC: "02:00:00:00:00:75", IP: "192.0.2.75", Hostname: "offline-wired-box", Online: false, Band: "wired"},
+	)
+
+	// Add smart secondary router clients on router-2 & router-3 with MACs
+	a.cache.spoke.RouterClients["router-2"] = append(a.cache.spoke.RouterClients["router-2"],
+		model.SpokeRouterClient{IP: "203.0.113.60", MAC: "02:00:00:00:02:60", Hostname: "iPhone-Guest", Online: true, Source: "dhcp"},
+		model.SpokeRouterClient{IP: "203.0.113.61", MAC: "02:00:00:00:02:61", Hostname: "Xiaomi-AX6000", Online: true, Source: "arp"},
+		model.SpokeRouterClient{IP: "203.0.113.62", MAC: "02:00:00:00:02:62", Hostname: "isolated-host", Online: true, Source: "dhcp"},
+	)
+	a.cache.spoke.RouterClients["router-3"] = []model.SpokeRouterClient{
+		{IP: "198.51.100.210", MAC: "02:00:00:00:03:10", Hostname: "ubuntu-lab-node", Online: true, Source: "dhcp"},
+		{IP: "198.51.100.211", MAC: "02:00:00:00:03:11", Hostname: "fnos-archive", Online: true, Source: "dhcp"},
+	}
+
+	rec := httptest.NewRecorder()
+	h.handleV2TopologyHome(rec, httptest.NewRequest(http.MethodGet, "/api/v2/topology/home", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("topology/home want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, forbidden := range []string{"dup-ip-node", "dup-mac-node", "disguised-blocked", "isolated-host", "offline-wired-box"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("unexpected client %q leaked into topology: %s", forbidden, body)
+		}
+	}
+
+	var resp struct {
+		OK      bool           `json:"ok"`
+		Summary map[string]int `json:"summary"`
+		Tree    HomeTopoNode   `json:"tree"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.OK {
+		t.Fatalf("decode topology/home: %v", err)
+	}
+
+	// Flatten nodes by ID for precise assertions
+	byID := make(map[string]HomeTopoNode)
+	var walk func(HomeTopoNode)
+	walk = func(n HomeTopoNode) {
+		byID[n.ID] = n
+		for _, ch := range n.Children {
+			walk(ch)
+		}
+	}
+	walk(resp.Tree)
+
+	// 1. Auto-discovered wired clients on primary gateway
+	nasNode, ok := byID["client-020000000071"]
+	if !ok || nasNode.Kind != "nas" || !nasNode.AutoDiscovered || len(nasNode.Interfaces) != 1 || nasNode.Interfaces[0].MAC != "02:00:00:00:00:71" {
+		t.Fatalf("expected auto-discovered wired NAS with MAC, got %+v (found=%v)", nasNode, ok)
+	}
+	swNode, ok := byID["client-020000000072"]
+	if !ok || swNode.Kind != "switch" || !swNode.AutoDiscovered || len(swNode.Interfaces) != 1 || swNode.Interfaces[0].MAC != "02:00:00:00:00:72" {
+		t.Fatalf("expected auto-discovered wired switch with MAC, got %+v (found=%v)", swNode, ok)
+	}
+
+	// 2. Smart kind inference + MAC propagation on secondary routers router-2 & router-3
+	checks := []struct {
+		id   string
+		kind string
+		mac  string
+	}{
+		{"router-2-client-203-0-113-55", "desktop", "02:00:00:00:00:55"},
+		{"router-2-client-203-0-113-60", "phone", "02:00:00:00:02:60"},
+		{"router-2-client-203-0-113-61", "ap", "02:00:00:00:02:61"},
+		{"router-3-client-198-51-100-210", "server", "02:00:00:00:03:10"},
+		{"router-3-client-198-51-100-211", "nas", "02:00:00:00:03:11"},
+	}
+	for _, ck := range checks {
+		node, exists := byID[ck.id]
+		if !exists {
+			t.Fatalf("expected secondary client %q in topology tree", ck.id)
+		}
+		if node.Kind != ck.kind || !node.AutoDiscovered {
+			t.Errorf("node %q: got kind=%q autoDiscovered=%v, want kind=%q true", ck.id, node.Kind, node.AutoDiscovered, ck.kind)
+		}
+		if len(node.Interfaces) != 1 || node.Interfaces[0].MAC != ck.mac {
+			t.Errorf("node %q: got interfaces=%+v, want MAC %q", ck.id, node.Interfaces, ck.mac)
+		}
+	}
+	if resp.Summary["routers"] != 3 || resp.Summary["secondaryClients"] != 5 {
+		t.Fatalf("expected routers=3 secondaryClients=5, got %+v", resp.Summary)
+	}
+}
+
+func TestHomeTopologySecondaryAPWithCGNATMultiRouter(t *testing.T) {
+	a, h := buildV41TestAgent(t)
+
+	// Reconfigure router-2 with a Tailscale/CGNAT Host (100.64.0.10) while its downstream LAN is 203.0.113.0/24,
+	// and add a second secondary router (router-3) so len(secondaryRouters) == 2.
+	// Also strip "downstairs" tag from router-2/ap-down so matching is proved via spoke.RouterClients subnet/IP,
+	// and add a second AP (ap-studio) matched via shared zone tag "studio" even with no RouterClients.
+	for i := range a.life.site.FleetNodes {
+		switch a.life.site.FleetNodes[i].ID {
+		case "router-2":
+			a.life.site.FleetNodes[i].Host = "100.64.0.10"
+			a.life.site.FleetNodes[i].Tags = []string{"openwrt", "router"}
+		case "ap-down":
+			a.life.site.FleetNodes[i].Host = "203.0.113.108"
+			a.life.site.FleetNodes[i].Tags = []string{"ap"}
+		}
+	}
+	a.life.site.FleetNodes = append(a.life.site.FleetNodes,
+		config.FleetNodeConfig{
+			ID: "router-3", Name: "Studio Router", Role: "Router", Group: "Network",
+			Host: "100.64.0.11", OS: "openwrt", SSHAlias: "router-3-direct", Tags: []string{"openwrt", "router", "studio"},
+		},
+		config.FleetNodeConfig{
+			ID: "ap-studio", Name: "Studio AP", Role: "AP", Group: "Network",
+			Host: "198.18.0.108", Tags: []string{"ap", "studio"},
+		},
+	)
+	a.life.site.Normalize()
+	syncControlPlanePolicy(a.life.site)
+
+	a.cache.spoke.RouterClients = map[string][]model.SpokeRouterClient{
+		"router-2": {
+			{IP: "203.0.113.108", MAC: "02:00:00:00:02:08", Hostname: "ap-down", Online: true, Source: "arp"},
+			{IP: "203.0.113.55", MAC: "02:00:00:00:00:55", Hostname: "living-tv", Online: true, Source: "dhcp"},
+		},
+		"router-3": {},
+	}
+
+	rec := httptest.NewRecorder()
+	h.handleV2TopologyHome(rec, httptest.NewRequest(http.MethodGet, "/api/v2/topology/home", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("topology/home want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK      bool           `json:"ok"`
+		Summary map[string]int `json:"summary"`
+		Tree    HomeTopoNode   `json:"tree"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.OK {
+		t.Fatalf("decode topology/home: %v", err)
+	}
+
+	byID := make(map[string]HomeTopoNode)
+	var walk func(HomeTopoNode)
+	walk = func(n HomeTopoNode) {
+		byID[n.ID] = n
+		for _, ch := range n.Children {
+			walk(ch)
+		}
+	}
+	walk(resp.Tree)
+
+	r2, ok := byID["router-2"]
+	if !ok {
+		t.Fatalf("router-2 missing from topology tree")
+	}
+	foundAPDown := false
+	for _, ch := range r2.Children {
+		if ch.ID == "ap-down" && ch.Kind == "ap" {
+			foundAPDown = true
+		}
+		if ch.ID == "router-2-client-203-0-113-108" {
+			t.Fatalf("ap-down IP 203.0.113.108 must be deduplicated from router-2 clients: %+v", r2.Children)
+		}
+	}
+	if !foundAPDown {
+		t.Fatalf("expected ap-down attached under CGNAT router-2, got children=%+v", r2.Children)
+	}
+
+	r3, ok := byID["router-3"]
+	if !ok {
+		t.Fatalf("router-3 missing from topology tree")
+	}
+	foundAPStudio := false
+	for _, ch := range r3.Children {
+		if ch.ID == "ap-studio" && ch.Kind == "ap" {
+			foundAPStudio = true
+		}
+	}
+	if !foundAPStudio {
+		t.Fatalf("expected ap-studio attached under router-3 via shared zone tag, got children=%+v", r3.Children)
+	}
+	if resp.Summary["routers"] != 3 || resp.Summary["secondaryClients"] != 1 {
+		t.Fatalf("expected routers=3 secondaryClients=1, got %+v", resp.Summary)
+	}
+}
