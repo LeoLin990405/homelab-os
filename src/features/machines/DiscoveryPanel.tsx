@@ -222,16 +222,18 @@ export function DiscoveryPanel() {
                       <span className="truncate text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
                         {item.name}
                       </span>
-                      <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)]">
-                        {item.primaryIp}
-                      </span>
+                      {item.suggestedRole && (
+                        <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+                          {item.suggestedRole}
+                        </span>
+                      )}
                       {item.interfaces.length >= 2 && (
-                        <span className="u5-mono u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+                        <span className="u5-mono u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">
                           {tr("{0} 网口", item.interfaces.length)}
                         </span>
                       )}
-                      <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                        {item.sources.join(" + ")}
+                      <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]" title={item.primaryMac || undefined}>
+                        {item.primaryIp}
                         {item.os ? ` · ${item.os}` : ""}
                         {item.vendor ? ` · ${item.vendor}` : ""}
                       </span>

@@ -184,7 +184,53 @@ func clientMatchesNode(c ClientTelemetry, node FleetNodeTelemetry, ipSet, macSet
 	return false
 }
 
+func extractAliasPortLabel(alias string) string {
+	s := strings.TrimSpace(alias)
+	if s == "" {
+		return ""
+	}
+	for _, pair := range [][2]string{{"（", "）"}, {"(", ")"}} {
+		if i := strings.LastIndex(s, pair[0]); i >= 0 {
+			rest := s[i+len(pair[0]):]
+			if j := strings.Index(rest, pair[1]); j > 0 {
+				if lbl := strings.TrimSpace(rest[:j]); lbl != "" {
+					return lbl
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func resolveHumanUplink(site *config.SiteConfig, uplink string) string {
+	u := strings.TrimSpace(uplink)
+	if u == "" {
+		return ""
+	}
+	if strings.EqualFold(u, "router") {
+		if site != nil {
+			return site.RouterDisplayName()
+		}
+		return "主路由"
+	}
+	if site != nil {
+		for _, ap := range site.APNodes {
+			if strings.EqualFold(ap.ID, u) && strings.TrimSpace(ap.Name) != "" {
+				return strings.TrimSpace(ap.Name)
+			}
+		}
+	}
+	return u
+}
+
 func buildClientInterfaceLabel(c ClientTelemetry) (string, string) {
+	kind := "wifi"
+	if c.Band == "wired" {
+		kind = "wired"
+	}
+	if portLbl := extractAliasPortLabel(c.Alias); portLbl != "" {
+		return portLbl, kind
+	}
 	if c.Band == "wired" {
 		if c.LinkSpeedMbps >= 2500 {
 			return "有线 2.5GbE", "wired"
@@ -282,7 +328,7 @@ func attachMachineInterfaces(
 				Band:      c.Band,
 				SpeedMbps: c.LinkSpeedMbps,
 				SignalDbm: c.SignalDbm,
-				Uplink:    c.UplinkNode,
+				Uplink:    resolveHumanUplink(site, c.UplinkNode),
 				Online:    c.Online,
 				Primary:   c.IP == primaryIP,
 				RxMbps:    c.RxMbps,
@@ -323,12 +369,12 @@ func attachMachineInterfaces(
 			}
 		}
 		if matchedPeer != nil && matchedPeer.TailscaleIP != "" && !seenIP[matchedPeer.TailscaleIP] {
-			uplink := "direct"
+			uplink := "Tailscale 直连"
 			if matchedPeer.DirectIP == "" && matchedPeer.Relay != "" {
-				uplink = "relay:" + matchedPeer.Relay
+				uplink = "Tailscale 中继"
 			}
 			ifaces = append(ifaces, model.FleetInterfaceTelemetry{
-				Label:  "Tailscale",
+				Label:  "Tailscale 隧道",
 				IP:     matchedPeer.TailscaleIP,
 				Kind:   "tailscale",
 				Uplink: uplink,

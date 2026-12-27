@@ -2949,4 +2949,6 @@ export const EN: Record<string, string> = {
   "已关闭自动注册": "Auto-register disabled",
   "新设备自动注册: 已开启": "Auto-Register: ON",
   "新设备自动注册: 已关闭": "Auto-Register: OFF",
+  "未命名有线设备": "Unnamed Wired Device",
+  "未命名无线设备": "Unnamed Wi-Fi Device",
 };

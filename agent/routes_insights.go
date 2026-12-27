@@ -150,13 +150,20 @@ func evaluateFleetNodeInsights(
 				continue
 			}
 			penalty += 18
+			desc := strings.TrimSpace(n.Role)
+			if desc == "" {
+				desc = strings.TrimSpace(n.Group)
+			}
+			if desc == "" {
+				desc = n.Host
+			}
 			it := SmartInsightItem{
 				ID:       "offline-" + n.ID,
 				Severity: "critical",
 				Category: "node",
 				NodeID:   n.ID,
 				Title:    fmt.Sprintf("%s 离线", n.Name),
-				Summary:  fmt.Sprintf("常驻节点 %s 无法连通", n.Host),
+				Summary:  fmt.Sprintf("常驻节点 %s 无法连通", desc),
 			}
 			if n.MAC != "" {
 				it.Action = &SmartInsightAction{

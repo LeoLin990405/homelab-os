@@ -121,8 +121,14 @@ function MachineInterfacesSection({ interfaces }: { interfaces?: FleetNode["inte
               {iface.primary && (
                 <span className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">{tr("主接口")}</span>
               )}
-              {iface.ip && <span className="u5-mono text-[var(--u5-blue)]">{iface.ip}</span>}
-              {iface.mac && <span className="u5-mono text-[var(--u5-ink-3)]">{iface.mac}</span>}
+              {iface.uplink && (
+                <span className="text-[var(--u5-ink-2)]">→ {iface.uplink}</span>
+              )}
+              {iface.ip && (
+                <span className="u5-mono text-[var(--u5-ink-3)]" title={iface.mac || undefined}>
+                  {iface.ip}
+                </span>
+              )}
             </div>
             <div className="u5-mono flex shrink-0 items-center gap-3 text-[var(--u5-ink-2)]">
               {typeof iface.speedMbps === "number" && iface.speedMbps > 0 && (
@@ -131,7 +137,6 @@ function MachineInterfacesSection({ interfaces }: { interfaces?: FleetNode["inte
               {typeof iface.signalDbm === "number" && iface.signalDbm < 0 && (
                 <span>{iface.signalDbm} dBm</span>
               )}
-              {iface.uplink && <span className="text-[var(--u5-ink-3)]">{iface.uplink}</span>}
               {((iface.rxMbps ?? 0) > 0.05 || (iface.txMbps ?? 0) > 0.05) && (
                 <span>↑{(iface.txMbps ?? 0).toFixed(1)} ↓{(iface.rxMbps ?? 0).toFixed(1)} Mbps</span>
               )}

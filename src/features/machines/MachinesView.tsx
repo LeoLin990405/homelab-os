@@ -262,9 +262,12 @@ export function MachinesView({
                             <div className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                               {node.name}
                             </div>
-                            <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                            <div
+                              className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]"
+                              title={node.host}
+                            >
                               {[
-                                node.host,
+                                node.role || node.group || node.host,
                                 (node.interfaces?.length ?? 0) >= 2 ? tr("{0} 网口", node.interfaces!.length) : "",
                                 node.provider,
                               ]

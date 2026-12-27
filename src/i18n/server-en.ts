@@ -985,4 +985,9 @@ export const SERVER_EN: Record<string, string> = {
   "家庭终端与手机": "Home Devices & Phones",
   "切换新入网设备自动注册开关": "Toggled auto-register for new home devices",
   "自动注册新入网家庭设备": "Auto-registered newly joined home device",
+  "Tailscale 隧道": "Tailscale Tunnel",
+  "Tailscale 直连": "Tailscale Direct",
+  "Tailscale 中继": "Tailscale Relay",
+  "未命名有线设备": "Unnamed Wired Device",
+  "未命名无线设备": "Unnamed Wi-Fi Device",
 };

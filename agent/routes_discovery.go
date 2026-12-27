@@ -221,6 +221,36 @@ func collectKnownSets(site *config.SiteConfig, nodes []FleetNodeTelemetry) (ips,
 	return ips, macs, ids
 }
 
+func lastIPOctet(ip string) string {
+	parts := strings.Split(strings.TrimSpace(ip), ".")
+	if len(parts) == 4 && parts[3] != "" {
+		return parts[3]
+	}
+	return ""
+}
+
+func humanizeDiscoveredName(alias, hostname, model, ip, band string) string {
+	if s := strings.TrimSpace(alias); s != "" && net.ParseIP(s) == nil {
+		return s
+	}
+	if s := strings.TrimSpace(hostname); s != "" && s != "*" && net.ParseIP(s) == nil {
+		return s
+	}
+	suffix := lastIPOctet(ip)
+	base := strings.TrimSpace(model)
+	if base == "" {
+		if band == "wired" {
+			base = "未命名有线设备"
+		} else {
+			base = "未命名无线设备"
+		}
+	}
+	if suffix != "" {
+		return base + " #" + suffix
+	}
+	return base
+}
+
 func buildDiscoveredMachines(
 	site *config.SiteConfig,
 	nodes []FleetNodeTelemetry,
@@ -322,13 +352,7 @@ func buildDiscoveredMachines(
 			dm.Online = dm.Online || c.Online
 			continue
 		}
-		displayName := strings.TrimSpace(c.Alias)
-		if displayName == "" && c.Hostname != "" && c.Hostname != "*" {
-			displayName = c.Hostname
-		}
-		if displayName == "" {
-			displayName = c.IP
-		}
+		displayName := humanizeDiscoveredName(c.Alias, c.Hostname, c.Model, c.IP, c.Band)
 		prio, grp, role := classifyDiscovered(displayName, "", c.Model, false, c.Band == "wired")
 		buckets[key] = &DiscoveredMachine{
 			Key:            key,

@@ -108,6 +108,33 @@ function formatMobileBand(c: ClientDevice): string {
   return c.band ? c.band.toUpperCase() : "";
 }
 
+function isRawIPString(v?: string): boolean {
+  const s = (v ?? "").trim();
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(s);
+}
+
+function humanClientDisplayName(c: ClientDevice): string {
+  const raw = (c.alias || c.name || "").trim();
+  if (raw && !isRawIPString(raw)) return raw;
+  const tail = c.ip?.split(".").pop() ?? "";
+  if (c.model && !isRawIPString(c.model)) {
+    return tail ? `${c.model} #${tail}` : c.model;
+  }
+  const bandLabel = c.band === "wired" ? tr("未命名有线设备") : tr("未命名无线设备");
+  return tail ? `${bandLabel} #${tail}` : bandLabel;
+}
+
+function extractNicPortLabel(c: ClientDevice, fallbackIdx: number): string {
+  const alias = (c.alias ?? "").trim();
+  const m = alias.match(/[（(]([^）)]+)[）)]\s*$/);
+  if (m && m[1].trim()) return m[1].trim();
+  const band = formatMobileBand(c) || tr("有线");
+  if (c.band === "wired" && typeof c.linkSpeedMbps === "number" && c.linkSpeedMbps > 0) {
+    return c.linkSpeedMbps >= 1000 ? `${band} ${c.linkSpeedMbps / 1000}GbE` : `${band} ${c.linkSpeedMbps}M`;
+  }
+  return `${tr("网口 {0}", fallbackIdx + 1)} · ${band}`;
+}
+
 function ClientTableRow({
   client: c,
   apNodes,
@@ -121,7 +148,7 @@ function ClientTableRow({
   isPaused: boolean;
   onSelect: () => void;
 }) {
-  const displayName = c.alias || c.name;
+  const displayName = humanClientDisplayName(c);
   const subtitle = buildDesktopSubtitle(c, displayName);
   const uplinkText = resolveClientUplink(c, apNodes);
   const hasRx24 = typeof c.totalRxGb === "number" && Number.isFinite(c.totalRxGb);
@@ -247,7 +274,7 @@ function ClientMobileRow({
   isPaused: boolean;
   onSelect: () => void;
 }) {
-  const displayName = c.alias || c.name;
+  const displayName = humanClientDisplayName(c);
   const uplinkText = resolveClientUplink(c, apNodes);
   const shortAp = shortenApName(uplinkText);
   const bandText = formatMobileBand(c);
@@ -347,6 +374,7 @@ function MachineGroupRow({
 }) {
   const c = group.primary;
   const bandLabels = Array.from(new Set(group.nics.map((n) => formatMobileBand(n) || tr("有线"))));
+  const nicSummary = group.nics.map((n, i) => extractNicPortLabel(n, i)).join(" · ");
   const onlineNics = group.nics.filter((n) => n.online).length;
   return (
     <Fragment>
@@ -366,8 +394,11 @@ function MachineGroupRow({
                   {tr("{0} 网口", group.nics.length)} {expanded ? "▾" : "▸"}
                 </span>
               </div>
-              <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                {group.nics.map((n) => n.ip).filter(Boolean).join(" · ")}
+              <div
+                className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]"
+                title={group.nics.map((n) => n.ip).filter(Boolean).join(" · ")}
+              >
+                {nicSummary}
               </div>
             </div>
           </div>
@@ -439,7 +470,7 @@ function MachineGroupRow({
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">
-                    <span>{tr("网口 {0}", idx + 1)} · {formatMobileBand(nic) || tr("有线")}</span>
+                    <span>{extractNicPortLabel(nic, idx)}</span>
                     {isClientPaused(nic) && (
                       <span className="u5-badge bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]">{tr("已暂停")}</span>
                     )}
