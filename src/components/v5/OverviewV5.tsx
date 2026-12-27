@@ -24,6 +24,7 @@ interface OverviewV5Props {
   onOpenPortal?: () => void;
   onOpenTerminal?: () => void;
   onOpenDesktop?: () => void;
+  onOpenComputeScheduler?: () => void;
   onOpenAI?: () => void;
   onOpenClients: () => void;
   onOpenClientDetail: (id: string) => void;
@@ -258,6 +259,7 @@ export function OverviewV5(props: OverviewV5Props) {
         onOpenPortal={props.onOpenPortal}
         onOpenTerminal={props.onOpenTerminal}
         onOpenDesktop={props.onOpenDesktop}
+        onOpenComputeScheduler={props.onOpenComputeScheduler}
         onOpenStorage={props.onOpenDrive}
         onOpenCompute={props.onOpenDocker}
         onOpenNetwork={props.onOpenProxy}

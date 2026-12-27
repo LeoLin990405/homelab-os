@@ -53,6 +53,7 @@ const loadPolicy = () => import("./components/v5/PolicyV5");
 const loadConsole = () => import("./components/v5/MobileConsoleV6");
 const loadSpeed = () => import("./components/v5/SpeedV5");
 const loadDocker = () => import("./features/docker/DockerView");
+const loadComputeScheduler = () => import("./features/compute/ComputeSchedulerView");
 const loadDrive = () => import("./features/drive/DriveView");
 const loadAI = () => import("./features/ai/AIControlCenterView");
 const loadSettings = () => import("./components/v5/SettingsV5");
@@ -91,6 +92,7 @@ const PolicyV5 = lazy(() => loadPolicy().then((m) => ({ default: m.PolicyV5 })))
 const MobileConsoleV6 = lazy(() => loadConsole().then((m) => ({ default: m.MobileConsoleV6 })));
 const SpeedV5 = lazy(() => loadSpeed().then((m) => ({ default: m.SpeedV5 })));
 const DockerV5 = lazy(() => loadDocker().then((m) => ({ default: m.DockerV5 })));
+const ComputeSchedulerView = lazy(() => loadComputeScheduler().then((m) => ({ default: m.ComputeSchedulerView })));
 const DriveV5 = lazy(() => loadDrive().then((m) => ({ default: m.DriveV5 })));
 const AIControlCenterView = lazy(() => loadAI().then((m) => ({ default: m.AIControlCenterView })));
 const SettingsV5 = lazy(() => loadSettings().then((m) => ({ default: m.SettingsV5 })));
@@ -106,6 +108,7 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   portal: [{ id: "main", label: tr("系统工作台") }],
   machines: [{ id: "main", label: tr("机器矩阵") }],
   topology: [
+    { id: "home", label: tr("全家全景拓扑") },
     { id: "flow", label: tr("拓扑图") },
     { id: "floorplan", label: tr("户型图") },
   ],
@@ -163,15 +166,18 @@ function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; activeTab:
     return {
       tabs: [
         { id: "dom:drive-nas", label: tr("NAS 存储中心") },
+        { id: "dom:docker-compute", label: tr("算力调度") },
         { id: "dom:docker-k3s", label: tr("K3s 集群") },
         { id: "dom:docker-containers", label: tr("Docker 容器") },
         { id: "dom:drive-files", label: tr("网关磁盘") },
       ],
       activeTab:
         mod === "docker"
-          ? route.tab === "containers"
-            ? "dom:docker-containers"
-            : "dom:docker-k3s"
+          ? route.tab === "compute"
+            ? "dom:docker-compute"
+            : route.tab === "containers"
+              ? "dom:docker-containers"
+              : "dom:docker-k3s"
           : route.tab === "usage"
             ? "dom:drive-nas"
             : "dom:drive-files",
@@ -218,6 +224,7 @@ interface ActiveModuleViewProps {
   onOpenPortal: (appId?: string | null) => void;
   onOpenTerminal: (hostId?: string | null) => void;
   onOpenDesktop: () => void;
+  onOpenComputeScheduler: () => void;
   onOpenMachineTriage: (id: string) => void;
   autoTriageMachine: string | null;
   onClearAutoTriage: () => void;
@@ -247,6 +254,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
   onOpenPortal,
   onOpenTerminal,
   onOpenDesktop,
+  onOpenComputeScheduler,
   onOpenMachineTriage,
   autoTriageMachine,
   onClearAutoTriage,
@@ -272,10 +280,11 @@ const ActiveModuleView = memo(function ActiveModuleView({
           onOpenPortal={() => onOpenPortal(null)}
           onOpenTerminal={() => onOpenTerminal(null)}
           onOpenDesktop={onOpenDesktop}
+          onOpenComputeScheduler={onOpenComputeScheduler}
           onOpenAI={() => onSelectModule("ai")}
           onOpenClients={() => onSelectModule("clients")}
           onOpenClientDetail={onOpenClient}
-          onOpenTopology={() => onSelectModule("topology", "flow")}
+          onOpenTopology={() => onSelectModule("topology", "home")}
           onOpenFloorplan={() => onSelectModule("topology", "floorplan")}
           onOpenHardware={() => onSelectModule("hardware", "ports")}
           onOpenRadio={() => onSelectModule("hardware", "radio")}
@@ -332,6 +341,8 @@ const ActiveModuleView = memo(function ActiveModuleView({
           subTab={route.tab as TopologySubTab}
           onSubTabChange={(t) => onSelectTab(t)}
           onSelectClient={onOpenClient}
+          onSelectMachine={(id) => onOpenMachine(id)}
+          onOpenTerminal={(id) => onOpenTerminal(id)}
         />
       );
     case "clients":
@@ -434,6 +445,14 @@ const ActiveModuleView = memo(function ActiveModuleView({
         />
       );
     case "docker":
+      if (route.tab === "compute") {
+        return (
+          <ComputeSchedulerView
+            onSelectMachine={(id) => onOpenMachine(id)}
+            onOpenTerminal={(id) => onOpenTerminal(id)}
+          />
+        );
+      }
       return (
         <DockerV5
           initialScope={route.tab === "containers" ? "nas-docker" : "k3s"}
@@ -519,6 +538,10 @@ export function App() {
     navigate({ module: "machines", tab: "desktop", clientId: null, machineId: null });
   }, [navigate]);
 
+  const handleOpenComputeScheduler = useCallback(() => {
+    navigate({ module: "docker", tab: "compute", clientId: null, machineId: null });
+  }, [navigate]);
+
   const handleDomainTabSelect = useCallback(
     (tabId: string) => {
       if (tabId === "dom:machines") {
@@ -541,6 +564,10 @@ export function App() {
         navigate({ module: "drive", tab: "files", clientId: null });
         return;
       }
+      if (tabId === "dom:docker-compute") {
+        handleOpenComputeScheduler();
+        return;
+      }
       if (tabId === "dom:docker-k3s") {
         navigate({ module: "docker", tab: "main", clientId: null });
         return;
@@ -555,7 +582,7 @@ export function App() {
       }
       selectTab(tabId);
     },
-    [handleOpenDesktop, navigate, openMachine, selectModule, selectTab],
+    [handleOpenComputeScheduler, handleOpenDesktop, navigate, openMachine, selectModule, selectTab],
   );
 
   const handleMobileConsoleNav = useCallback(
@@ -706,6 +733,7 @@ export function App() {
                     onOpenPortal={openPortal}
                     onOpenTerminal={openTerminal}
                     onOpenDesktop={handleOpenDesktop}
+                    onOpenComputeScheduler={handleOpenComputeScheduler}
                     onOpenMachineTriage={handleOpenMachineTriage}
                     autoTriageMachine={autoTriageMachine}
                     onClearAutoTriage={handleClearAutoTriage}

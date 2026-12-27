@@ -266,6 +266,11 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 		hosts = append(hosts, cached...)
 	}
 
+	var routerClients map[string][]model.SpokeRouterClient
+	if routers := spokePolicy.secondaryRouters(); len(routers) > 0 {
+		routerClients = collectSecondaryRouterClients(ctx, routers)
+	}
+
 	return model.SpokeSnapshot{
 		Source:        c.SpokeID,
 		UpdatedAt:     time.Now().UnixMilli(),
@@ -275,6 +280,7 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 		Thermal:       thermal,
 		Ops:           ops,
 		Hosts:         hosts,
+		RouterClients: routerClients,
 		Knowledge:     knowledge,
 	}
 }

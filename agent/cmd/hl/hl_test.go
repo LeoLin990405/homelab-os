@@ -260,6 +260,35 @@ func newMockHub(t *testing.T) (*httptest.Server, *[]recordedReq, *sync.Mutex) {
 					{"id": "rec-1", "title": "Clean Go build cache", "reason": "Zero-risk regenerable cache", "tier": "L1", "action": "machine.cache_clean", "args": map[string]any{"host": host, "target": "go_build"}, "estimatedReclaim": "2.4 GB"},
 				},
 			})
+		case "/api/v2/compute/capacity":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "generatedAt": 1735000000000,
+				"summary": map[string]any{"total": 2, "online": 2, "idle": 1, "busy": 1, "hot": 0, "standby": 0},
+				"nodes": []map[string]any{
+					{"id": "k3s-01", "name": "K3s 01", "os": "linux", "online": true, "cores": 8, "load1": 0.4, "loadRatio": 0.05, "memTotalGb": 32, "memAvailGb": 24.5, "tempC": 43.0, "status": "idle", "idleScore": 92},
+					{"id": "mac-pro", "name": "Mac Pro", "os": "macos", "online": true, "cores": 16, "load1": 9.6, "loadRatio": 0.60, "memTotalGb": 64, "memAvailGb": 18.0, "tempC": 71.0, "status": "busy", "idleScore": 45, "activeProcs": []map[string]any{{"pid": 501, "name": "cargo", "category": "compile", "cpuPct": 88.0, "memPct": 6.2}}},
+				},
+				"activeJobs": []map[string]any{{"hostId": "mac-pro", "hostName": "Mac Pro", "pid": 501, "name": "cargo", "category": "compile", "cpuPct": 88.0, "memPct": 6.2}},
+			})
+		case "/api/v2/jobs":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"jobs": []map[string]any{
+					{"id": "job_001", "host": "k3s-01", "label": "build", "cmd": "go test ./...", "status": "running", "durationMs": 4200},
+				},
+			})
+		case "/api/v2/jobs/run":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"job": map[string]any{
+					"id": "job_new", "host": rec.Body["host"], "label": rec.Body["label"], "cmd": rec.Body["cmd"], "cwd": rec.Body["cwd"], "status": "running",
+				},
+			})
+		case "/api/v2/jobs/cancel":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok":  true,
+				"job": map[string]any{"id": rec.Body["id"], "host": "k3s-01", "status": "cancelled"},
+			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"not found"}`))
@@ -772,5 +801,54 @@ func TestResourceAndTriageCommands(t *testing.T) {
 		if gotCwd != tc.wantCwd {
 			t.Fatalf("hl %v cwd = %q, want %q", tc.args, gotCwd, tc.wantCwd)
 		}
+	}
+}
+
+func TestComputeIdleAndJobCommands(t *testing.T) {
+	srv, reqs, mu := newMockHub(t)
+
+	// 1. hl compute idle --os linux --min-mem 4
+	code, out, errOut := runWithMock(t, srv.URL, "compute", "idle", "--os", "linux", "--min-mem", "4")
+	if code != 0 || !strings.Contains(out, "Compute Capacity: 2/2 online") || !strings.Contains(out, "k3s-01") || !strings.Contains(out, "cargo(88%)") {
+		t.Fatalf("hl compute idle failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	mu.Lock()
+	capReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if capReq.Path != "/api/v2/compute/capacity" || !strings.Contains(capReq.Query, "os=linux") || !strings.Contains(capReq.Query, "minMemGb=4") {
+		t.Fatalf("unexpected compute capacity request: %+v", capReq)
+	}
+	if code, _, _ := runWithMock(t, srv.URL, "compute", "idle", "--os", "plan9"); code == 0 {
+		t.Fatal("expected invalid --os rejection")
+	}
+
+	// 2. hl job ls
+	code, out, errOut = runWithMock(t, srv.URL, "job", "ls")
+	if code != 0 || !strings.Contains(out, "job_001") || !strings.Contains(out, "build: go test ./...") {
+		t.Fatalf("hl job ls failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+
+	// 3. hl job run <host> [--label] [--cwd] <cmd...> (passes -a / -h verbatim without --)
+	code, out, errOut = runWithMock(t, srv.URL, "job", "run", "k3s-01", "--label", "check", "--cwd", "/srv", "uname", "-a", "-h")
+	if code != 0 || !strings.Contains(out, "job_new") {
+		t.Fatalf("hl job run failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	mu.Lock()
+	runReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if runReq.Path != "/api/v2/jobs/run" || runReq.Body["host"] != "k3s-01" || runReq.Body["label"] != "check" || runReq.Body["cwd"] != "/srv" || runReq.Body["cmd"] != "uname -a -h" {
+		t.Fatalf("unexpected job run payload: %+v", runReq)
+	}
+
+	// 4. hl job cancel <jobId>
+	code, out, errOut = runWithMock(t, srv.URL, "job", "cancel", "job_001")
+	if code != 0 || !strings.Contains(out, "CANCELLED") {
+		t.Fatalf("hl job cancel failed: code=%d err=%s out=\n%s", code, errOut, out)
+	}
+	mu.Lock()
+	cancelReq := (*reqs)[len(*reqs)-1]
+	mu.Unlock()
+	if cancelReq.Path != "/api/v2/jobs/cancel" || cancelReq.Body["id"] != "job_001" {
+		t.Fatalf("unexpected job cancel payload: %+v", cancelReq)
 	}
 }

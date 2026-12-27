@@ -121,6 +121,10 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 		return app.cmdRouter(ctx, args)
 	case "exec":
 		return app.cmdExec(ctx, args)
+	case "compute":
+		return app.cmdCompute(ctx, args)
+	case "job":
+		return app.cmdJob(ctx, args)
 	default:
 		return fmt.Errorf("unknown subcommand %q (run 'hl --help' for usage)", subcmd)
 	}
@@ -130,8 +134,9 @@ func extractGlobalFlags(args []string) (globalOpts, []string, error) {
 	opts := globalOpts{timeoutSec: defaultTimeoutSec}
 	rest := make([]string, 0, len(args))
 	stopFlags := false
-	execSeen := false
-	execHostSeen := false
+	rawCmdMode := false
+	rawCmdHostSeen := false
+	jobSeen := false
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -144,15 +149,15 @@ func extractGlobalFlags(args []string) (globalOpts, []string, error) {
 			rest = append(rest, arg)
 			continue
 		}
-		// For `hl exec <host> [--cwd <dir>] <cmd...>`, stop intercepting global flags
-		// (including `-h`) once the command tokens start after <host>.
-		if execSeen && execHostSeen {
-			if arg == "--cwd" && i+1 < len(args) {
+		// For `hl exec <host> ...` and `hl job run <host> ...`, stop intercepting global flags
+		// (including `-h`) once command tokens start after <host>.
+		if rawCmdMode && rawCmdHostSeen {
+			if (arg == "--cwd" || arg == "--label") && i+1 < len(args) {
 				rest = append(rest, arg, args[i+1])
 				i++
 				continue
 			}
-			if strings.HasPrefix(arg, "--cwd=") {
+			if strings.HasPrefix(arg, "--cwd=") || strings.HasPrefix(arg, "--label=") {
 				rest = append(rest, arg)
 				continue
 			}
@@ -196,16 +201,21 @@ func extractGlobalFlags(args []string) (globalOpts, []string, error) {
 			}
 			opts.timeoutSec = sec
 		default:
-			if execSeen && arg == "--cwd" && i+1 < len(args) {
+			if rawCmdMode && (arg == "--cwd" || arg == "--label") && i+1 < len(args) {
 				rest = append(rest, arg, args[i+1])
 				i++
 				continue
 			}
 			if !strings.HasPrefix(arg, "-") {
-				if len(rest) == 0 && strings.EqualFold(arg, "exec") {
-					execSeen = true
-				} else if execSeen && !execHostSeen {
-					execHostSeen = true
+				switch {
+				case len(rest) == 0 && strings.EqualFold(arg, "exec"):
+					rawCmdMode = true
+				case len(rest) == 0 && strings.EqualFold(arg, "job"):
+					jobSeen = true
+				case jobSeen && !rawCmdMode && strings.EqualFold(arg, "run"):
+					rawCmdMode = true
+				case rawCmdMode && !rawCmdHostSeen:
+					rawCmdHostSeen = true
 				}
 			}
 			rest = append(rest, arg)
@@ -325,6 +335,9 @@ Commands:
   triage [host] [--focus memory|storage|all]       AI root-cause triage and safe remediation plan
   router <host> [restart <service>]                OpenWrt native router overview or /etc/init.d/<svc> restart
   exec <host> [--cwd <dir>] <cmd...>               Run a single-line command via terminal.exec (L1)
+  compute idle [--os linux|macos|windows] [--min-mem <GB>]
+                                                   Rank compute hosts by idle capacity score and active workloads
+  job <ls|run|cancel> [args...]                    List, launch, or cancel managed remote compute jobs
 
 Config:
   Reads HOMELAB_HUB_URL (or HOMELAB_MCP_URL) and HOMELAB_API_TOKEN from

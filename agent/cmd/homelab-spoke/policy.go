@@ -43,12 +43,13 @@ func (s *spokePolicyStore) initFromEnv(envPath string) {
 		return ""
 	}
 	fb := model.SpokePolicy{
-		BlockedHosts:    splitCSVLower(readVal("HOMELAB_BLOCKED_HOSTS")),
-		AllowedEgoNodes: splitCSVLower(readVal("HOMELAB_ALLOWED_EGO_NODES")),
-		NASProfiles:     splitCSVLower(readVal("HOMELAB_NAS_PROFILES", "HOMELAB_FNOS_PROFILES")),
-		SweepHosts:      splitCSVLower(readVal("HOMELAB_SWEEP_HOSTS")),
-		KnowledgeHost:   strings.TrimSpace(readVal("HOMELAB_KNOWLEDGE_HOST", "HOMELAB_KNOWLEDGE_SSH_HOST")),
-		ThermalDefault:  strings.ToLower(strings.TrimSpace(readVal("HOMELAB_THERMAL_DEFAULT"))),
+		BlockedHosts:     splitCSVLower(readVal("HOMELAB_BLOCKED_HOSTS")),
+		AllowedEgoNodes:  splitCSVLower(readVal("HOMELAB_ALLOWED_EGO_NODES")),
+		NASProfiles:      splitCSVLower(readVal("HOMELAB_NAS_PROFILES", "HOMELAB_FNOS_PROFILES")),
+		SweepHosts:       splitCSVLower(readVal("HOMELAB_SWEEP_HOSTS")),
+		SecondaryRouters: splitCSVLower(readVal("HOMELAB_SECONDARY_ROUTERS")),
+		KnowledgeHost:    strings.TrimSpace(readVal("HOMELAB_KNOWLEDGE_HOST", "HOMELAB_KNOWLEDGE_SSH_HOST")),
+		ThermalDefault:   strings.ToLower(strings.TrimSpace(readVal("HOMELAB_THERMAL_DEFAULT"))),
 	}
 	s.mu.Lock()
 	s.envFallback = fb
@@ -62,13 +63,14 @@ func (s *spokePolicyStore) updateFromHub(p model.SpokePolicy) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	merged := model.SpokePolicy{
-		BlockedHosts:    normalizeLowerSlice(p.BlockedHosts),
-		AllowedEgoNodes: normalizeLowerSlice(p.AllowedEgoNodes),
-		NASProfiles:     normalizeLowerSlice(p.NASProfiles),
-		SSHNASHosts:     normalizeLowerSlice(p.SSHNASHosts),
-		SweepHosts:      normalizeLowerSlice(p.SweepHosts),
-		KnowledgeHost:   strings.TrimSpace(p.KnowledgeHost),
-		ThermalDefault:  strings.ToLower(strings.TrimSpace(p.ThermalDefault)),
+		BlockedHosts:     normalizeLowerSlice(p.BlockedHosts),
+		AllowedEgoNodes:  normalizeLowerSlice(p.AllowedEgoNodes),
+		NASProfiles:      normalizeLowerSlice(p.NASProfiles),
+		SSHNASHosts:      normalizeLowerSlice(p.SSHNASHosts),
+		SweepHosts:       normalizeLowerSlice(p.SweepHosts),
+		SecondaryRouters: normalizeLowerSlice(p.SecondaryRouters),
+		KnowledgeHost:    strings.TrimSpace(p.KnowledgeHost),
+		ThermalDefault:   strings.ToLower(strings.TrimSpace(p.ThermalDefault)),
 	}
 	if len(merged.BlockedHosts) == 0 {
 		merged.BlockedHosts = append([]string(nil), s.envFallback.BlockedHosts...)
@@ -81,6 +83,9 @@ func (s *spokePolicyStore) updateFromHub(p model.SpokePolicy) {
 	}
 	if len(merged.SweepHosts) == 0 {
 		merged.SweepHosts = append([]string(nil), s.envFallback.SweepHosts...)
+	}
+	if len(merged.SecondaryRouters) == 0 {
+		merged.SecondaryRouters = append([]string(nil), s.envFallback.SecondaryRouters...)
 	}
 	if merged.KnowledgeHost == "" {
 		merged.KnowledgeHost = s.envFallback.KnowledgeHost
@@ -183,6 +188,13 @@ func (s *spokePolicyStore) sshNASHosts() []string {
 func (s *spokePolicyStore) sweepHosts() []string {
 	s.mu.RLock()
 	out := append([]string(nil), s.current.SweepHosts...)
+	s.mu.RUnlock()
+	return out
+}
+
+func (s *spokePolicyStore) secondaryRouters() []string {
+	s.mu.RLock()
+	out := append([]string(nil), s.current.SecondaryRouters...)
 	s.mu.RUnlock()
 	return out
 }

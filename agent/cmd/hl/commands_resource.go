@@ -323,3 +323,229 @@ func (a *appContext) cmdExec(ctx context.Context, args []string) error {
 	}
 	return a.runAction(ctx, "terminal.exec", actArgs, nil)
 }
+
+func (a *appContext) cmdCompute(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: hl compute idle [--os linux|macos|windows] [--min-mem 4]")
+	}
+	sub := strings.ToLower(strings.TrimSpace(args[0]))
+	if sub != "idle" {
+		return fmt.Errorf("unknown compute subcommand %q (allowed: idle)", sub)
+	}
+	flags, pos, err := parseSubFlags(args[1:], map[string]bool{
+		"os":      true,
+		"min-mem": true,
+	}, map[string]string{"min-mem-gb": "min-mem"})
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 {
+		return fmt.Errorf("compute idle takes no positional arguments (got %q)", pos[0])
+	}
+	osFilter := strings.ToLower(strings.TrimSpace(flags["os"]))
+	if osFilter != "" && !slices.Contains([]string{"linux", "macos", "windows"}, osFilter) {
+		return fmt.Errorf("invalid --os %q (allowed: linux, macos, windows)", osFilter)
+	}
+	var minMem float64
+	if raw := strings.TrimSpace(flags["min-mem"]); raw != "" {
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil || v < 0 {
+			return fmt.Errorf("invalid --min-mem %q (must be non-negative number)", raw)
+		}
+		minMem = v
+	}
+	res, raw, err := a.client.GetComputeCapacity(ctx, osFilter, minMem)
+	if err != nil {
+		return err
+	}
+	if a.json {
+		return writeJSONRaw(a.out, raw)
+	}
+	return renderComputeIdle(a.out, res)
+}
+
+func (a *appContext) cmdJob(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: hl job <ls|run|cancel> [args...]")
+	}
+	sub, rest := strings.ToLower(strings.TrimSpace(args[0])), args[1:]
+	switch sub {
+	case "ls", "list":
+		if _, pos, err := parseSubFlags(rest, nil, nil); err != nil {
+			return err
+		} else if len(pos) > 0 {
+			return fmt.Errorf("job ls takes no positional arguments (got %q)", pos[0])
+		}
+		res, raw, err := a.client.GetJobs(ctx)
+		if err != nil {
+			return err
+		}
+		if a.json {
+			return writeJSONRaw(a.out, raw)
+		}
+		return renderJobsList(a.out, res.Jobs)
+
+	case "run":
+		host, label, cwd, cmdStr, err := parseJobRunArgs(rest)
+		if err != nil {
+			return err
+		}
+		res, raw, err := a.client.RunJob(ctx, host, cmdStr, label, cwd)
+		if err != nil {
+			return err
+		}
+		if a.json {
+			return writeJSONRaw(a.out, raw)
+		}
+		return renderJobSummary(a.out, res.Job)
+
+	case "cancel":
+		_, pos, err := parseSubFlags(rest, nil, nil)
+		if err != nil {
+			return err
+		}
+		if len(pos) != 1 {
+			return errors.New("usage: hl job cancel <jobId>")
+		}
+		res, raw, err := a.client.CancelJob(ctx, pos[0])
+		if err != nil {
+			return err
+		}
+		if a.json {
+			return writeJSONRaw(a.out, raw)
+		}
+		return renderJobSummary(a.out, res.Job)
+
+	default:
+		return fmt.Errorf("unknown job subcommand %q (allowed: ls, run, cancel)", sub)
+	}
+}
+
+func parseJobRunArgs(args []string) (host, label, cwd, cmdStr string, err error) {
+	var cmdParts []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if len(cmdParts) > 0 {
+			cmdParts = append(cmdParts, arg)
+			continue
+		}
+		if arg == "--" {
+			cmdParts = append(cmdParts, args[i+1:]...)
+			break
+		}
+		switch {
+		case arg == "--label":
+			if i+1 >= len(args) {
+				return "", "", "", "", errors.New("flag --label requires a value")
+			}
+			i++
+			label = strings.TrimSpace(args[i])
+		case strings.HasPrefix(arg, "--label="):
+			label = strings.TrimSpace(strings.TrimPrefix(arg, "--label="))
+		case arg == "--cwd":
+			if i+1 >= len(args) {
+				return "", "", "", "", errors.New("flag --cwd requires a value")
+			}
+			i++
+			cwd = strings.TrimSpace(args[i])
+		case strings.HasPrefix(arg, "--cwd="):
+			cwd = strings.TrimSpace(strings.TrimPrefix(arg, "--cwd="))
+		case host == "":
+			if strings.HasPrefix(arg, "-") {
+				return "", "", "", "", fmt.Errorf("unknown flag: %s", arg)
+			}
+			host = strings.TrimSpace(arg)
+		default:
+			cmdParts = append(cmdParts, arg)
+		}
+	}
+	if host == "" || len(cmdParts) == 0 {
+		return "", "", "", "", errors.New("usage: hl job run <host> [--label <name>] [--cwd <dir>] <cmd...>")
+	}
+	return host, label, cwd, strings.Join(cmdParts, " "), nil
+}
+
+func renderComputeIdle(w io.Writer, res ComputeCapacityResponse) error {
+	s := res.Summary
+	fmt.Fprintf(w, "Compute Capacity: %d/%d online | idle=%d busy=%d hot=%d standby=%d\n",
+		s.Online, s.Total, s.Idle, s.Busy, s.Hot, s.Standby)
+	tw := newTabWriter(w)
+	fmt.Fprintln(tw, "ID\tNAME\tOS\tSTATUS\tSCORE\tLOAD_RATIO\tFREE_RAM\tTEMP\tACTIVE_PROCS")
+	for _, n := range res.Nodes {
+		loadStr := "-"
+		if n.Online && n.Cores > 0 {
+			loadStr = fmt.Sprintf("%.2f (%dc)", n.LoadRatio, n.Cores)
+		}
+		memStr := "-"
+		if n.MemTotalGB > 0 {
+			memStr = fmt.Sprintf("%.1f/%.0fG", n.MemAvailGB, n.MemTotalGB)
+		}
+		tempStr := "-"
+		if n.TempC > 0 {
+			tempStr = fmt.Sprintf("%.1fC", n.TempC)
+		}
+		procs := make([]string, 0, len(n.ActiveProcs))
+		for _, p := range n.ActiveProcs {
+			procs = append(procs, fmt.Sprintf("%s(%.0f%%)", p.Name, p.CPUPct))
+		}
+		procStr := "-"
+		if len(procs) > 0 {
+			procStr = trunc(strings.Join(procs, ","), 36)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n",
+			n.ID, trunc(orDash(n.Name), 18), orDash(n.OS), strings.ToUpper(orDash(n.Status)),
+			n.IdleScore, loadStr, memStr, tempStr, procStr)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if len(res.ActiveJobs) > 0 {
+		fmt.Fprintf(w, "\nDetected Active Workloads (%d):\n", len(res.ActiveJobs))
+		tw2 := newTabWriter(w)
+		fmt.Fprintln(tw2, "  HOST\tPID\tCAT\tCPU%\tMEM%\tPROCESS")
+		for _, j := range res.ActiveJobs {
+			fmt.Fprintf(tw2, "  %s\t%d\t%s\t%.1f\t%.1f\t%s\n",
+				orDash(j.HostID), j.PID, orDash(j.Category), j.CPUPct, j.MemPct, j.Name)
+		}
+		_ = tw2.Flush()
+	}
+	return nil
+}
+
+func renderJobsList(w io.Writer, jobs []ManagedJob) error {
+	fmt.Fprintf(w, "Managed Jobs (%d):\n", len(jobs))
+	if len(jobs) == 0 {
+		fmt.Fprintln(w, "  (no managed jobs)")
+		return nil
+	}
+	tw := newTabWriter(w)
+	fmt.Fprintln(tw, "ID\tHOST\tSTATUS\tDURATION\tLABEL/CMD")
+	for _, j := range jobs {
+		dur := "-"
+		if j.DurationMs > 0 {
+			dur = fmt.Sprintf("%dms", j.DurationMs)
+		}
+		desc := j.Cmd
+		if j.Label != "" {
+			desc = j.Label + ": " + j.Cmd
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+			j.ID, j.Host, strings.ToUpper(orDash(j.Status)), dur, trunc(desc, 52))
+	}
+	return tw.Flush()
+}
+
+func renderJobSummary(w io.Writer, j ManagedJob) error {
+	fmt.Fprintf(w, "Job: %s | Host: %s | Status: %s", j.ID, j.Host, strings.ToUpper(orDash(j.Status)))
+	if j.Label != "" {
+		fmt.Fprintf(w, " | Label: %s", j.Label)
+	}
+	if j.DurationMs > 0 {
+		fmt.Fprintf(w, " | Duration: %dms", j.DurationMs)
+	}
+	fmt.Fprintln(w)
+	if j.Cmd != "" {
+		fmt.Fprintf(w, "Cmd: %s\n", j.Cmd)
+	}
+	return nil
+}

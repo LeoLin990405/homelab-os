@@ -315,29 +315,39 @@ type SpokeHostTarget struct {
 	OS        string `json:"os,omitempty"`
 }
 
+type SpokeRouterClient struct {
+	IP       string `json:"ip"`
+	MAC      string `json:"mac,omitempty"`
+	Hostname string `json:"hostname,omitempty"`
+	Online   bool   `json:"online"`
+	Source   string `json:"source,omitempty"` // "dhcp" | "arp"
+}
+
 type SpokePolicy struct {
-	BlockedHosts    []string                   `json:"blockedHosts,omitempty"`
-	AllowedEgoNodes []string                   `json:"allowedEgoNodes,omitempty"`
-	NASProfiles     []string                   `json:"nasProfiles,omitempty"`
-	SSHNASHosts     []string                   `json:"sshNasHosts,omitempty"`
-	SweepHosts      []string                   `json:"sweepHosts,omitempty"`
-	KnowledgeHost   string                     `json:"knowledgeHost,omitempty"`
-	ThermalDefault  string                     `json:"thermalDefault,omitempty"`
-	HostTargets     map[string]SpokeHostTarget `json:"hostTargets,omitempty"`
+	BlockedHosts     []string                   `json:"blockedHosts,omitempty"`
+	AllowedEgoNodes  []string                   `json:"allowedEgoNodes,omitempty"`
+	NASProfiles      []string                   `json:"nasProfiles,omitempty"`
+	SSHNASHosts      []string                   `json:"sshNasHosts,omitempty"`
+	SweepHosts       []string                   `json:"sweepHosts,omitempty"`
+	SecondaryRouters []string                   `json:"secondaryRouters,omitempty"`
+	KnowledgeHost    string                     `json:"knowledgeHost,omitempty"`
+	ThermalDefault   string                     `json:"thermalDefault,omitempty"`
+	HostTargets      map[string]SpokeHostTarget `json:"hostTargets,omitempty"`
 }
 
 type SpokeSnapshot struct {
-	Source        string                  `json:"source"`
-	UpdatedAt     int64                   `json:"updatedAt"`
-	StaleAfterSec int                     `json:"staleAfterSec"`
-	AgeSec        int64                   `json:"ageSec,omitempty"`
-	Stale         bool                    `json:"stale"`
-	NAS           []SpokeNASSnapshot      `json:"nas,omitempty"`
-	K3s           *SpokeK3sSnapshot       `json:"k3s,omitempty"`
-	Thermal       []SpokeThermalHost      `json:"thermal,omitempty"`
-	Ops           []SpokeOpsHost          `json:"ops,omitempty"`
-	Hosts         []SpokeHostDetail       `json:"hosts,omitempty"`
-	Knowledge     *SpokeKnowledgeSnapshot `json:"knowledge,omitempty"`
+	Source        string                         `json:"source"`
+	UpdatedAt     int64                          `json:"updatedAt"`
+	StaleAfterSec int                            `json:"staleAfterSec"`
+	AgeSec        int64                          `json:"ageSec,omitempty"`
+	Stale         bool                           `json:"stale"`
+	NAS           []SpokeNASSnapshot             `json:"nas,omitempty"`
+	K3s           *SpokeK3sSnapshot              `json:"k3s,omitempty"`
+	Thermal       []SpokeThermalHost             `json:"thermal,omitempty"`
+	Ops           []SpokeOpsHost                 `json:"ops,omitempty"`
+	Hosts         []SpokeHostDetail              `json:"hosts,omitempty"`
+	RouterClients map[string][]SpokeRouterClient `json:"routerClients,omitempty"`
+	Knowledge     *SpokeKnowledgeSnapshot        `json:"knowledge,omitempty"`
 }
 
 func (s *SpokeSnapshot) WithFreshness(now time.Time) *SpokeSnapshot {

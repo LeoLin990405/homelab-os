@@ -7,9 +7,10 @@ import { useCompactLayout } from "../../hooks/useCompactLayout";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { HomeFloorplan } from "../HomeFloorplan";
 import { UniFiFlowTopology, type TopologyGroupBy } from "../UniFiFlowTopology";
+import { HomeFullTopologyView } from "../../features/topology/HomeFullTopologyView";
 import { CapsuleSeg, UniFiCheckbox } from "./UniFiPrimitives";
 
-export type TopologySubTab = "flow" | "floorplan";
+export type TopologySubTab = "home" | "flow" | "floorplan";
 
 const BASE_SNAP = createLiveBaseSnapshot();
 
@@ -28,6 +29,8 @@ interface TopologyV5Props {
   subTab: TopologySubTab;
   onSubTabChange: (tab: TopologySubTab) => void;
   onSelectClient: (id: string) => void;
+  onSelectMachine?: (id: string) => void;
+  onOpenTerminal?: (hostId: string) => void;
 }
 
 type ScopeFilter = "all" | "wired" | "5g" | "2.4g" | "iot" | `ap:${string}`;
@@ -43,7 +46,14 @@ function isApInfra(c: ClientDevice): boolean {
  *   live flowing throughput particles, auto-fit viewport, default hand-pan + trackpad pinch zoom.
  * - Pairs with the 6.0 UniFi 11 left filter sidebar (grouping toggle, band scope, dual Online/Offline checkboxes, search).
  */
-export function TopologyV5({ snap: snapProp, subTab, onSubTabChange, onSelectClient }: TopologyV5Props) {
+export function TopologyV5({
+  snap: snapProp,
+  subTab,
+  onSubTabChange,
+  onSelectClient,
+  onSelectMachine,
+  onOpenTerminal,
+}: TopologyV5Props) {
   const storeSlice = useTelemetrySlice(selectTopologySlice, shallowEqual);
   const snap = useMemo<NetworkSnapshot>(
     () => snapProp ?? { ...BASE_SNAP, ...storeSlice },
@@ -111,6 +121,7 @@ export function TopologyV5({ snap: snapProp, subTab, onSubTabChange, onSelectCli
           value={subTab}
           onChange={onSubTabChange}
           options={[
+            { id: "home", label: tr("全景拓扑") },
             { id: "flow", label: tr("拓扑图") },
             { id: "floorplan", label: tr("户型图") },
           ]}
@@ -127,7 +138,9 @@ export function TopologyV5({ snap: snapProp, subTab, onSubTabChange, onSelectCli
         )}
       </div>
 
-      {subTab === "floorplan" ? (
+      {subTab === "home" ? (
+        <HomeFullTopologyView onSelectMachine={onSelectMachine} onOpenTerminal={onOpenTerminal} />
+      ) : subTab === "floorplan" ? (
         <div className="mx-auto w-full max-w-[1440px]">
           <HomeFloorplan snap={snap} onSelectClient={onSelectClient} />
         </div>

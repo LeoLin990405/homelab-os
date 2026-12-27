@@ -216,3 +216,65 @@ func TestTerminalExecAndDesktopActions(t *testing.T) {
 		t.Fatalf("unexpected Linux screenshot fallback: %#v", linuxShot)
 	}
 }
+
+func TestParseAndCollectSecondaryRouterClients(t *testing.T) {
+	raw := strings.Join([]string{
+		"1735099999 02:00:00:00:03:01 192.0.2.50 tv-living *",
+		"1735099999 02:00:00:00:03:02 192.0.2.51 tablet-sleep *",
+		"1735099999 02:00:00:00:03:03 192.0.2.52 * *",
+		"===ARP===",
+		"192.0.2.50 lladdr 02:00:00:00:03:01 REACHABLE",
+		"192.0.2.52 lladdr 02:00:00:00:03:03 STALE",
+		"192.0.2.53 lladdr 02:00:00:00:03:04 FAILED",
+		"192.0.2.54 INCOMPLETE",
+		"192.0.2.55 lladdr 02:00:00:00:03:05 DELAY",
+	}, "\n")
+
+	clients := parseSecondaryRouterClients(raw)
+	if len(clients) != 4 {
+		t.Fatalf("expected 4 clients (3 ARP online + 1 offline DHCP; FAILED/INCOMPLETE excluded), got %d: %+v", len(clients), clients)
+	}
+	byIP := make(map[string]model.SpokeRouterClient, len(clients))
+	for _, c := range clients {
+		byIP[c.IP] = c
+	}
+	if c := byIP["192.0.2.50"]; !c.Online || c.Hostname != "tv-living" || c.Source != "arp" {
+		t.Fatalf("unexpected .50 client: %+v", c)
+	}
+	if c := byIP["192.0.2.52"]; !c.Online || c.Hostname != "" || c.Source != "arp" {
+		t.Fatalf("unexpected .52 client (wildcard hostname should be empty): %+v", c)
+	}
+	if c := byIP["192.0.2.55"]; !c.Online || c.Source != "arp" {
+		t.Fatalf("unexpected .55 DELAY client: %+v", c)
+	}
+	if c := byIP["192.0.2.51"]; c.Online || c.Hostname != "tablet-sleep" || c.Source != "dhcp" {
+		t.Fatalf("unexpected .51 offline DHCP client: %+v", c)
+	}
+
+	// Verify collectSecondaryRouterClients skips blocked routers and populates map.
+	spokePolicy.resetForTest(model.SpokePolicy{
+		BlockedHosts:     []string{"isolated-host"},
+		SecondaryRouters: []string{"router-2", "isolated-host"},
+		HostTargets: map[string]model.SpokeHostTarget{
+			"router-2": {SSHTarget: "router-2-ssh", OS: "openwrt"},
+		},
+	})
+	routerClientsMu.Lock()
+	routerClientsData = nil
+	routerClientsLast = routerClientsLast.Add(-routerClientsCacheTTL * 2)
+	routerClientsMu.Unlock()
+
+	origSSH := nativeSSHRunner
+	defer func() { nativeSSHRunner = origSSH }()
+	nativeSSHRunner = func(_ context.Context, sshTarget, _, _ string) ([]byte, error) {
+		if sshTarget != "router-2-ssh" {
+			t.Fatalf("unexpected SSH target %q", sshTarget)
+		}
+		return []byte(raw), nil
+	}
+
+	got := collectSecondaryRouterClients(context.Background(), spokePolicy.secondaryRouters())
+	if len(got["router-2"]) != 4 || len(got["isolated-host"]) != 0 {
+		t.Fatalf("unexpected collected router clients map: %+v", got)
+	}
+}

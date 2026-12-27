@@ -280,14 +280,25 @@ function CommandQuickActions({
   onOpenTerminal,
   onOpenDesktop,
   onOpenPortal,
+  onOpenComputeScheduler,
 }: {
   onOpenTerminal?: () => void;
   onOpenDesktop?: () => void;
   onOpenPortal?: () => void;
+  onOpenComputeScheduler?: () => void;
 }) {
-  if (!onOpenTerminal && !onOpenDesktop && !onOpenPortal) return null;
+  if (!onOpenTerminal && !onOpenDesktop && !onOpenPortal && !onOpenComputeScheduler) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {onOpenComputeScheduler && (
+        <button
+          type="button"
+          onClick={onOpenComputeScheduler}
+          className="u5-tactile u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)] hover:bg-[var(--u5-hover)]"
+        >
+          {tr("算力调度")}
+        </button>
+      )}
       {onOpenTerminal && (
         <button
           type="button"
@@ -326,6 +337,7 @@ export function CommandCenterView({
   onOpenPortal,
   onOpenTerminal,
   onOpenDesktop,
+  onOpenComputeScheduler,
   onOpenStorage,
   onOpenCompute,
   onOpenNetwork,
@@ -337,6 +349,7 @@ export function CommandCenterView({
   onOpenPortal?: () => void;
   onOpenTerminal?: () => void;
   onOpenDesktop?: () => void;
+  onOpenComputeScheduler?: () => void;
   onOpenStorage: () => void;
   onOpenCompute: () => void;
   onOpenNetwork: () => void;
@@ -477,6 +490,7 @@ export function CommandCenterView({
                 onOpenTerminal={onOpenTerminal}
                 onOpenDesktop={onOpenDesktop}
                 onOpenPortal={onOpenPortal}
+                onOpenComputeScheduler={onOpenComputeScheduler}
               />
             </div>
           </div>

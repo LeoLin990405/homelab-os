@@ -526,3 +526,180 @@ export function fetchDesktopHosts(signal?: AbortSignal): Promise<DesktopHostsRes
     timeoutMs: 8000,
   });
 }
+
+export interface ComputeActiveProc {
+  hostId?: string;
+  hostName?: string;
+  pid: number;
+  name: string;
+  category?: "compile" | "agent" | "inference" | "workload" | string;
+  cpuPct: number;
+  memPct: number;
+  tempC?: number;
+}
+
+export interface ComputeNodeCapacity {
+  id: string;
+  name: string;
+  role?: string;
+  group?: string;
+  os?: string;
+  online: boolean;
+  powerMode?: string;
+  cores: number;
+  load1?: number;
+  loadRatio?: number;
+  memTotalGb?: number;
+  memUsedGb?: number;
+  memAvailGb?: number;
+  tempC?: number;
+  maxTempC?: number;
+  locked?: boolean;
+  status: "idle" | "busy" | "hot" | "standby" | "offline" | string;
+  idleScore: number;
+  reasons?: string[];
+  activeProcs?: ComputeActiveProc[];
+}
+
+export interface ManagedJob {
+  id: string;
+  host: string;
+  hostName?: string;
+  label?: string;
+  cmd: string;
+  cwd?: string;
+  actor?: string;
+  status: "running" | "ok" | "error" | "cancelled" | string;
+  exitCode?: number;
+  durationMs?: number;
+  stdout?: string;
+  stderr?: string;
+  error?: string;
+  startedAt: number;
+  finishedAt?: number;
+}
+
+export interface ComputeCapacityResponse {
+  ok?: boolean;
+  generatedAt: number;
+  summary: {
+    total: number;
+    online: number;
+    idle: number;
+    busy: number;
+    hot: number;
+    standby: number;
+  };
+  recommended: ComputeNodeCapacity[];
+  nodes: ComputeNodeCapacity[];
+  activeJobs?: ComputeActiveProc[];
+  managedJobs?: ManagedJob[];
+}
+
+export interface ManagedJobsResponse {
+  ok?: boolean;
+  jobs: ManagedJob[];
+}
+
+export interface HomeTopoInterface {
+  label: string;
+  ip?: string;
+  mac?: string;
+  kind?: string;
+  online?: boolean;
+}
+
+export interface HomeTopoNode {
+  id: string;
+  name: string;
+  role?: string;
+  kind:
+    | "internet"
+    | "modem"
+    | "router"
+    | "ap"
+    | "switch"
+    | "nas"
+    | "server"
+    | "desktop"
+    | "phone"
+    | "vps"
+    | "group"
+    | string;
+  host?: string;
+  group?: string;
+  online: boolean;
+  standby?: boolean;
+  latencyMs?: number;
+  tempC?: number;
+  load1?: number;
+  memPct?: number;
+  interfaceCount?: number;
+  interfaces?: HomeTopoInterface[];
+  machineId?: string;
+  hasTerminal?: boolean;
+  children?: HomeTopoNode[];
+}
+
+export interface HomeTopologyResponse {
+  ok?: boolean;
+  generatedAt?: number;
+  wanUpMbps?: number;
+  wanDownMbps?: number;
+  root?: HomeTopoNode;
+  tree?: HomeTopoNode;
+}
+
+export function fetchComputeCapacity(
+  params?: { os?: string; minMemGb?: number },
+  signal?: AbortSignal,
+): Promise<ComputeCapacityResponse> {
+  const qs = new URLSearchParams();
+  if (params?.os && params.os !== "all") qs.set("os", params.os);
+  if (typeof params?.minMemGb === "number" && params.minMemGb > 0) qs.set("minMemGb", String(params.minMemGb));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return httpGet<ComputeCapacityResponse>(`/api/v2/compute/capacity${suffix}`, {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}
+
+export function fetchManagedJobs(signal?: AbortSignal): Promise<ManagedJobsResponse> {
+  return httpGet<ManagedJobsResponse>("/api/v2/jobs", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 8000,
+  });
+}
+
+export function runManagedJob(payload: {
+  host: string;
+  cmd: string;
+  label?: string;
+  cwd?: string;
+}): Promise<{ ok: boolean; job: ManagedJob }> {
+  return httpPost<{ ok: boolean; job: ManagedJob }>("/api/v2/jobs/run", payload, {
+    credentials: "same-origin",
+    timeoutMs: 15000,
+  });
+}
+
+export function cancelManagedJob(id: string): Promise<{ ok: boolean; job?: ManagedJob }> {
+  return httpPost<{ ok: boolean; job?: ManagedJob }>(
+    "/api/v2/jobs/cancel",
+    { id },
+    { credentials: "same-origin", timeoutMs: 8000 },
+  );
+}
+
+export function fetchHomeTopology(signal?: AbortSignal): Promise<HomeTopologyResponse> {
+  return httpGet<HomeTopologyResponse>("/api/v2/topology/home", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}

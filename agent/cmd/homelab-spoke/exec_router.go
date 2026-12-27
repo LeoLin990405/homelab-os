@@ -4,10 +4,14 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	cp "homelab-agent/internal/controlplane"
+	"homelab-agent/internal/model"
 )
 
 type routerInterfaceInfo struct {
@@ -321,5 +325,161 @@ func parseRouterServices(lines []string) []routerServiceInfo {
 			Enabled: f[2] == "1",
 		})
 	}
+	return out
+}
+
+const secondaryRouterClientsScript = `cat /tmp/dhcp.leases 2>/dev/null || true
+echo "===ARP==="
+ip -4 neigh show dev br-lan 2>/dev/null || ip -4 neigh show 2>/dev/null || true
+`
+
+var (
+	routerClientsMu   sync.Mutex
+	routerClientsLast time.Time
+	routerClientsData map[string][]model.SpokeRouterClient
+)
+
+const routerClientsCacheTTL = 2 * time.Minute
+
+func collectSecondaryRouterClients(ctx context.Context, routers []string) map[string][]model.SpokeRouterClient {
+	if len(routers) == 0 {
+		return nil
+	}
+	routerClientsMu.Lock()
+	if len(routerClientsData) > 0 && time.Since(routerClientsLast) < routerClientsCacheTTL {
+		cached := cloneRouterClientsMap(routerClientsData)
+		routerClientsMu.Unlock()
+		return cached
+	}
+	routerClientsMu.Unlock()
+
+	out := make(map[string][]model.SpokeRouterClient, len(routers))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, rawID := range routers {
+		routerID := strings.ToLower(strings.TrimSpace(rawID))
+		if routerID == "" || spokePolicy.isBlocked(routerID) {
+			continue
+		}
+		sshTarget, _ := spokePolicy.hostTarget(routerID)
+		wg.Add(1)
+		go func(id, target string) {
+			defer recoverTask("router.clients." + id)
+			defer wg.Done()
+			rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			raw, err := nativeSSHRunner(rctx, target, "sh -s", secondaryRouterClientsScript)
+			if err != nil {
+				return
+			}
+			clients := parseSecondaryRouterClients(string(raw))
+			mu.Lock()
+			out[id] = clients
+			mu.Unlock()
+		}(routerID, sshTarget)
+	}
+	wg.Wait()
+
+	if len(out) > 0 {
+		routerClientsMu.Lock()
+		routerClientsData = cloneRouterClientsMap(out)
+		routerClientsLast = time.Now()
+		routerClientsMu.Unlock()
+	}
+	return out
+}
+
+func cloneRouterClientsMap(in map[string][]model.SpokeRouterClient) map[string][]model.SpokeRouterClient {
+	cpMap := make(map[string][]model.SpokeRouterClient, len(in))
+	for k, v := range in {
+		cpMap[k] = append([]model.SpokeRouterClient(nil), v...)
+	}
+	return cpMap
+}
+
+func parseSecondaryRouterClients(raw string) []model.SpokeRouterClient {
+	dhcpPart, arpPart, _ := strings.Cut(strings.ReplaceAll(raw, "\r", ""), "===ARP===")
+	hostByMAC := make(map[string]string)
+	hostByIP := make(map[string]string)
+	dhcpByIP := make(map[string]model.SpokeRouterClient)
+
+	for _, line := range strings.Split(dhcpPart, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 {
+			continue
+		}
+		mac := strings.ToLower(strings.TrimSpace(f[1]))
+		ip := strings.TrimSpace(f[2])
+		host := strings.TrimSpace(f[3])
+		if host == "*" {
+			host = ""
+		}
+		if mac != "" && host != "" {
+			hostByMAC[mac] = host
+		}
+		if ip != "" && host != "" {
+			hostByIP[ip] = host
+		}
+		if ip != "" {
+			dhcpByIP[ip] = model.SpokeRouterClient{
+				IP:       ip,
+				MAC:      mac,
+				Hostname: host,
+				Online:   false,
+				Source:   "dhcp",
+			}
+		}
+	}
+
+	byIP := make(map[string]model.SpokeRouterClient)
+	for _, line := range strings.Split(arpPart, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 2 {
+			continue
+		}
+		ip := strings.TrimSpace(f[0])
+		state := strings.ToUpper(strings.TrimSpace(f[len(f)-1]))
+		if state == "FAILED" || state == "INCOMPLETE" {
+			continue
+		}
+		mac := ""
+		for i := 0; i < len(f)-1; i++ {
+			if f[i] == "lladdr" {
+				mac = strings.ToLower(strings.TrimSpace(f[i+1]))
+				break
+			}
+		}
+		if mac == "" {
+			continue
+		}
+		host := hostByMAC[mac]
+		if host == "" {
+			host = hostByIP[ip]
+		}
+		byIP[ip] = model.SpokeRouterClient{
+			IP:       ip,
+			MAC:      mac,
+			Hostname: host,
+			Online:   state != "FAILED" && state != "INCOMPLETE",
+			Source:   "arp",
+		}
+	}
+
+	for ip, c := range dhcpByIP {
+		if _, exists := byIP[ip]; !exists {
+			byIP[ip] = c
+		}
+	}
+
+	out := make([]model.SpokeRouterClient, 0, len(byIP))
+	for _, c := range byIP {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Online != out[j].Online {
+			return out[i].Online
+		}
+		return out[i].IP < out[j].IP
+	})
 	return out
 }

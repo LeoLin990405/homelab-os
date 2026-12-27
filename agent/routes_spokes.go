@@ -150,6 +150,7 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 		}
 		snap.Ops = mergeOpsSnapshots(prev.Ops, snap.Ops)
 		snap.Hosts = mergeHostDetails(prev.Hosts, snap.Hosts)
+		snap.RouterClients = mergeRouterClients(prev.RouterClients, snap.RouterClients)
 		snap.Knowledge = mergeKnowledgeSnapshot(prev.Knowledge, snap.Knowledge)
 	}
 	h.a.cache.spoke = &snap
@@ -214,6 +215,9 @@ func buildSpokePolicy(site *config.SiteConfig) model.SpokePolicy {
 		}
 		alias := strings.TrimSpace(fn.SSHAlias)
 		osName := strings.ToLower(strings.TrimSpace(fn.OS))
+		if isSecondaryOpenWrtRouter(site, fn, osName, alias) && !slices.Contains(pol.SecondaryRouters, id) {
+			pol.SecondaryRouters = append(pol.SecondaryRouters, id)
+		}
 		if alias != "" || osName != "" {
 			if alias == "" {
 				alias = id

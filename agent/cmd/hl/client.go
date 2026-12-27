@@ -195,6 +195,92 @@ type AITriageResponse struct {
 	Storage         json.RawMessage          `json:"storage,omitempty"`
 }
 
+// ComputeCapacitySummary mirrors summary counters from GET /api/v2/compute/capacity.
+type ComputeCapacitySummary struct {
+	Total   int `json:"total"`
+	Online  int `json:"online"`
+	Idle    int `json:"idle"`
+	Busy    int `json:"busy"`
+	Hot     int `json:"hot"`
+	Standby int `json:"standby"`
+}
+
+// ComputeActiveProc mirrors a detected active workload process on a compute node.
+type ComputeActiveProc struct {
+	HostID   string   `json:"hostId,omitempty"`
+	HostName string   `json:"hostName,omitempty"`
+	PID      int      `json:"pid"`
+	Name     string   `json:"name"`
+	Category string   `json:"category,omitempty"`
+	CPUPct   float64  `json:"cpuPct"`
+	MemPct   float64  `json:"memPct"`
+	TempC    *float64 `json:"tempC,omitempty"`
+}
+
+// ComputeCapacityNode mirrors one node row from GET /api/v2/compute/capacity.
+type ComputeCapacityNode struct {
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Role        string              `json:"role,omitempty"`
+	Group       string              `json:"group,omitempty"`
+	OS          string              `json:"os,omitempty"`
+	Online      bool                `json:"online"`
+	PowerMode   string              `json:"powerMode,omitempty"`
+	Cores       int                 `json:"cores,omitempty"`
+	Load1       float64             `json:"load1,omitempty"`
+	LoadRatio   float64             `json:"loadRatio,omitempty"`
+	MemTotalGB  float64             `json:"memTotalGb,omitempty"`
+	MemUsedGB   float64             `json:"memUsedGb,omitempty"`
+	MemAvailGB  float64             `json:"memAvailGb,omitempty"`
+	TempC       float64             `json:"tempC,omitempty"`
+	MaxTempC    float64             `json:"maxTempC,omitempty"`
+	Locked      *bool               `json:"locked,omitempty"`
+	Status      string              `json:"status"`
+	IdleScore   int                 `json:"idleScore"`
+	Reasons     []string            `json:"reasons,omitempty"`
+	ActiveProcs []ComputeActiveProc `json:"activeProcs,omitempty"`
+}
+
+// ManagedJob mirrors one managed remote job from /api/v2/jobs*.
+type ManagedJob struct {
+	ID         string `json:"id"`
+	Host       string `json:"host"`
+	Label      string `json:"label,omitempty"`
+	Cmd        string `json:"cmd"`
+	Cwd        string `json:"cwd,omitempty"`
+	Status     string `json:"status"`
+	Actor      string `json:"actor,omitempty"`
+	ExitCode   int    `json:"exitCode,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+	StartedAt  int64  `json:"startedAt,omitempty"`
+	FinishedAt int64  `json:"finishedAt,omitempty"`
+	Stdout     string `json:"stdout,omitempty"`
+	Stderr     string `json:"stderr,omitempty"`
+}
+
+// ComputeCapacityResponse mirrors GET /api/v2/compute/capacity.
+type ComputeCapacityResponse struct {
+	OK          bool                   `json:"ok"`
+	GeneratedAt int64                  `json:"generatedAt"`
+	Summary     ComputeCapacitySummary `json:"summary"`
+	Recommended []ComputeCapacityNode  `json:"recommended,omitempty"`
+	Nodes       []ComputeCapacityNode  `json:"nodes"`
+	ActiveJobs  []ComputeActiveProc    `json:"activeJobs,omitempty"`
+	ManagedJobs []ManagedJob           `json:"managedJobs,omitempty"`
+}
+
+// JobsListResponse mirrors GET /api/v2/jobs.
+type JobsListResponse struct {
+	OK   bool         `json:"ok"`
+	Jobs []ManagedJob `json:"jobs"`
+}
+
+// JobActionResponse mirrors POST /api/v2/jobs/run and /api/v2/jobs/cancel.
+type JobActionResponse struct {
+	OK  bool       `json:"ok"`
+	Job ManagedJob `json:"job"`
+}
+
 func defaultEnvFilePath() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -436,5 +522,47 @@ func (c *Client) PostAITriage(ctx context.Context, host, focus string) (AITriage
 	}
 	var res AITriageResponse
 	raw, err := c.doJSON(ctx, http.MethodPost, "/api/v2/ai/triage", body, &res)
+	return res, raw, err
+}
+
+func (c *Client) GetComputeCapacity(ctx context.Context, osFilter string, minMemGB float64) (ComputeCapacityResponse, json.RawMessage, error) {
+	params := url.Values{}
+	if v := strings.TrimSpace(osFilter); v != "" {
+		params.Set("os", v)
+	}
+	if minMemGB > 0 {
+		params.Set("minMemGb", fmt.Sprintf("%g", minMemGB))
+	}
+	path := "/api/v2/compute/capacity"
+	if enc := params.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	var res ComputeCapacityResponse
+	raw, err := c.doJSON(ctx, http.MethodGet, path, nil, &res)
+	return res, raw, err
+}
+
+func (c *Client) GetJobs(ctx context.Context) (JobsListResponse, json.RawMessage, error) {
+	var res JobsListResponse
+	raw, err := c.doJSON(ctx, http.MethodGet, "/api/v2/jobs", nil, &res)
+	return res, raw, err
+}
+
+func (c *Client) RunJob(ctx context.Context, host, cmd, label, cwd string) (JobActionResponse, json.RawMessage, error) {
+	body := map[string]any{"host": host, "cmd": cmd}
+	if strings.TrimSpace(label) != "" {
+		body["label"] = strings.TrimSpace(label)
+	}
+	if strings.TrimSpace(cwd) != "" {
+		body["cwd"] = strings.TrimSpace(cwd)
+	}
+	var res JobActionResponse
+	raw, err := c.doJSON(ctx, http.MethodPost, "/api/v2/jobs/run", body, &res)
+	return res, raw, err
+}
+
+func (c *Client) CancelJob(ctx context.Context, id string) (JobActionResponse, json.RawMessage, error) {
+	var res JobActionResponse
+	raw, err := c.doJSON(ctx, http.MethodPost, "/api/v2/jobs/cancel", map[string]any{"id": strings.TrimSpace(id)}, &res)
 	return res, raw, err
 }
