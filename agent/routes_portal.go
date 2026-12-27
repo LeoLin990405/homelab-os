@@ -323,6 +323,14 @@ func rewritePortalSetCookie(raw string, prefix string) string {
 	} else {
 		c += "; Path=" + prefix
 	}
+	// Persist internal router/AdGuard session cookies for 30 days so users stay logged in
+	// across browser restarts (never extend cookie deletion directives).
+	low := strings.ToLower(c)
+	isAuthCookie := strings.HasPrefix(low, "sysauth") || strings.HasPrefix(low, "agh_session=")
+	isClearing := strings.Contains(low, "=;") || strings.HasSuffix(low, "=") || strings.Contains(low, "max-age=0")
+	if isAuthCookie && !isClearing && !strings.Contains(low, "max-age=") && !strings.Contains(low, "expires=") {
+		c += "; Max-Age=2592000; SameSite=Lax"
+	}
 	return c
 }
 

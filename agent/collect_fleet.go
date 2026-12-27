@@ -18,6 +18,7 @@ import (
 
 	"homelab-agent/internal/config"
 	"homelab-agent/internal/model"
+	"homelab-agent/internal/sysx"
 )
 
 const (
@@ -392,6 +393,29 @@ func scrapeNodeExporterMetrics(ctx context.Context, rawURL string, volumes []str
 	return true
 }
 
+func probeICMPHost(ctx context.Context, target string, timeout time.Duration) (bool, float64) {
+	ip := net.ParseIP(strings.TrimSpace(target))
+	if ip == nil {
+		return false, 0
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out, err := sysx.Command(reqCtx, "ping", "-c", "1", "-W", "2", ip.String()).Output()
+	if err != nil {
+		return false, 0
+	}
+	s := string(out)
+	if idx := strings.Index(s, "time="); idx >= 0 {
+		rest := s[idx+5:]
+		if sp := strings.IndexAny(rest, " \t\r\n"); sp > 0 {
+			if ms, e := strconv.ParseFloat(rest[:sp], 64); e == nil && ms >= 0 {
+				return true, math.Round(ms*10) / 10
+			}
+		}
+	}
+	return true, 1.0
+}
+
 func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) FleetNodeTelemetry {
 	id := strings.TrimSpace(node.ID)
 	name := strings.TrimSpace(node.Name)
@@ -420,7 +444,24 @@ func probeSingleFleetNode(ctx context.Context, node config.FleetNodeConfig) Flee
 		CheckedAt: time.Now().UnixMilli(),
 	}
 
-	probeURL := sanitizeHTTPURL(node.URL)
+	rawNodeURL := strings.TrimSpace(node.URL)
+	if strings.HasPrefix(strings.ToLower(rawNodeURL), "icmp://") {
+		icmpHost := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(rawNodeURL, "icmp://"), "ICMP://"))
+		if icmpHost == "" {
+			icmpHost = host
+		}
+		timeout := 3 * time.Second
+		if out.PowerMode == "on-demand" {
+			timeout = 2 * time.Second
+		}
+		if ok, ms := probeICMPHost(ctx, icmpHost, timeout); ok {
+			out.Online = true
+			out.LatencyMs = &ms
+		}
+		return out
+	}
+
+	probeURL := sanitizeHTTPURL(rawNodeURL)
 	metricsURL := sanitizeHTTPURL(node.MetricsURL)
 	if probeURL != "" {
 		start := time.Now()

@@ -2944,4 +2944,9 @@ export const EN: Record<string, string> = {
   "按机器归队 ({0} 多网口)": "By Machine ({0} multi-NIC)",
   "按机器归队": "By Machine",
   "按网口平铺": "Flat by NIC",
+  "家庭终端与手机": "Home Devices & Phones",
+  "已开启新入网设备自动注册（含手机与新路由器）": "Auto-register enabled for newly joined home devices and phones",
+  "已关闭自动注册": "Auto-register disabled",
+  "新设备自动注册: 已开启": "Auto-Register: ON",
+  "新设备自动注册: 已关闭": "Auto-Register: OFF",
 };

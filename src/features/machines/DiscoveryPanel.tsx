@@ -3,11 +3,12 @@ import { tr } from "../../i18n/index.ts";
 import {
   adoptDiscoveredMachine,
   fetchDiscoveredMachines,
+  setDiscoveryAutoRegister,
   setDiscoveryIgnored,
   type DiscoveredMachineItem,
 } from "../../engine/api/controlPlaneApi";
 
-type GroupId = "desktop" | "nas" | "router" | "k3s" | "vps" | "other";
+type GroupId = "desktop" | "nas" | "router" | "k3s" | "vps" | "family" | "other";
 
 interface AdoptFormState {
   key: string;
@@ -28,6 +29,7 @@ function guessGroupId(suggestedGroup: string): GroupId {
 
 export function DiscoveryPanel() {
   const [items, setItems] = useState<DiscoveredMachineItem[]>([]);
+  const [autoReg, setAutoReg] = useState(false);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -41,6 +43,7 @@ export function DiscoveryPanel() {
     { id: "router", label: tr("路由与网络") },
     { id: "k3s", label: tr("K3s 集群") },
     { id: "vps", label: tr("云端 VPS") },
+    { id: "family", label: tr("家庭终端与手机") },
     { id: "other", label: tr("其他节点") },
   ];
 
@@ -49,6 +52,7 @@ export function DiscoveryPanel() {
     try {
       const res = await fetchDiscoveredMachines();
       setItems(res.items ?? []);
+      setAutoReg(Boolean(res.autoRegisterClients));
     } catch (err) {
       console.warn("Failed to load discovered machines", err);
     } finally {
@@ -128,6 +132,21 @@ export function DiscoveryPanel() {
     }
   };
 
+  const toggleAutoReg = async () => {
+    setBusyKey("autoreg");
+    setMsg(null);
+    try {
+      const next = !autoReg;
+      const res = await setDiscoveryAutoRegister(next);
+      setAutoReg(Boolean(res.autoRegisterClients));
+      setMsg(next ? tr("已开启新入网设备自动注册（含手机与新路由器）") : tr("已关闭自动注册"));
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : tr("操作失败"));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   return (
     <section className="flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -151,7 +170,19 @@ export function DiscoveryPanel() {
           </span>
         </button>
 
-        <div className="flex items-center gap-2 text-[length:var(--u5-fs-xs)]">
+        <div className="flex flex-wrap items-center gap-2.5 text-[length:var(--u5-fs-xs)]">
+          <button
+            type="button"
+            disabled={busyKey !== null}
+            onClick={() => void toggleAutoReg()}
+            className={`u5-badge u5-tactile ${
+              autoReg
+                ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+            }`}
+          >
+            {autoReg ? tr("新设备自动注册: 已开启") : tr("新设备自动注册: 已关闭")}
+          </button>
           {expanded && (
             <button
               type="button"

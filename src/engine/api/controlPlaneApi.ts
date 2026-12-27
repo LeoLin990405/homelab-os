@@ -399,6 +399,7 @@ export interface DiscoveredMachinesResponse {
   ok: boolean;
   recommended: number;
   total: number;
+  autoRegisterClients?: boolean;
   items: DiscoveredMachineItem[];
 }
 
@@ -432,6 +433,14 @@ export function setDiscoveryIgnored(key: string, ignored: boolean): Promise<{ ok
   return httpPost<{ ok: boolean }>(
     "/api/v2/fleet/ignore",
     { key, ignored },
+    { credentials: "same-origin", timeoutMs: 8000 },
+  );
+}
+
+export function setDiscoveryAutoRegister(enabled: boolean): Promise<{ ok: boolean; autoRegisterClients: boolean }> {
+  return httpPost<{ ok: boolean; autoRegisterClients: boolean }>(
+    "/api/v2/fleet/auto-register",
+    { enabled },
     { credentials: "same-origin", timeoutMs: 8000 },
   );
 }

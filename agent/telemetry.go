@@ -450,6 +450,7 @@ func (a *Agent) refreshAsyncMetrics() {
 	}()
 
 	if needFleetCheck {
+		maybeAutoRegisterClients(a)
 		fleetCfg := append([]config.FleetNodeConfig(nil), a.siteConfig().FleetNodes...)
 		a.cache.mu.RLock()
 		prevFleet := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)

@@ -144,6 +144,7 @@ type SiteConfig struct {
 	HostServices         []HostServiceDef       `json:"hostServices,omitempty"`
 	FleetNodes           []FleetNodeConfig      `json:"fleetNodes,omitempty"`
 	PortalApps           []PortalAppConfig      `json:"portalApps,omitempty"`
+	AutoRegisterClients  bool                   `json:"autoRegisterClients,omitempty"`
 	ControlPlane         *ControlPlaneConfig    `json:"controlPlane,omitempty"`
 	AI                   *AIConfig              `json:"ai,omitempty"`
 	KernelDirectTracking bool                   `json:"kernelDirectTracking,omitempty"`

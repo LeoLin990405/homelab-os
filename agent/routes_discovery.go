@@ -393,10 +393,11 @@ func (h servicesRoutes) handleV2FleetDiscovered(w http.ResponseWriter, r *http.R
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
-		"ok":          true,
-		"recommended": recommended,
-		"total":       len(items),
-		"items":       items,
+		"ok":                  true,
+		"recommended":         recommended,
+		"total":               len(items),
+		"autoRegisterClients": site != nil && site.AutoRegisterClients,
+		"items":               items,
 	})
 }
 
@@ -559,6 +560,9 @@ func normalizeAdoptGroup(raw string) string {
 	}
 	if low == "vps" {
 		return "云端 VPS"
+	}
+	if low == "family" {
+		return "家庭终端与手机"
 	}
 	if low == "other" {
 		return "其他节点"

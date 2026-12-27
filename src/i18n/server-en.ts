@@ -982,4 +982,7 @@ export const SERVER_EN: Record<string, string> = {
   "更新自动发现忽略状态": "Updated auto-discovery ignore state",
   "纳管自动发现主机": "Adopted discovered host",
   "其他节点": "Other Nodes",
+  "家庭终端与手机": "Home Devices & Phones",
+  "切换新入网设备自动注册开关": "Toggled auto-register for new home devices",
+  "自动注册新入网家庭设备": "Auto-registered newly joined home device",
 };

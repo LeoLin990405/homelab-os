@@ -96,7 +96,7 @@ func TokenRouteAllowed(method, p string, tok *TokenInfo) bool {
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
 	case method == http.MethodPost && p == "/api/v2/actions/run":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
-	case method == http.MethodPost && (p == "/api/v2/ai/triage" || p == "/api/v2/fleet/adopt" || p == "/api/v2/fleet/ignore"):
+	case method == http.MethodPost && (p == "/api/v2/ai/triage" || p == "/api/v2/fleet/adopt" || p == "/api/v2/fleet/ignore" || p == "/api/v2/fleet/auto-register"):
 		return tok.HasScope(ScopeOps)
 	case method == http.MethodGet && (p == "/api/v2/spokes/poll" || p == "/api/v2/spokes/heartbeat"):
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
