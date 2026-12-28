@@ -3755,4 +3755,11 @@ export const EN: Record<string, string> = {
   "分身未启动": "Browser Idle",
   "桌面已锁屏": "Desktop Locked",
   "分身就绪": "Browser Ready",
+  "本机直连": "Local Host",
+  "响应 {0} 毫秒": "RTT {0} ms",
+  "纯命令行路由模式": "SSH-Only Router",
+  "虚拟桌面服务就绪": "Virtual Desktop Ready",
+  "桌面端口开放": "Desktop Port Open",
+  "浏览器运行中": "Browser Active",
+  "浏览器待命": "Browser Standby",
 };

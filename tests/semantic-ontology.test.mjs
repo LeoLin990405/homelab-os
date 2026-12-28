@@ -63,6 +63,8 @@ test("system ontology filters probe noise and translates services, mounts, and p
   assert.equal(resolveThermalGuardStatus({ hardGuard: "clear", hasReading: true }).label, "正常");
   assert.equal(resolveThermalGuardStatus({ hardGuard: "clear", isStandby: true, hasReading: false }).label, "按需休眠");
   assert.equal(resolveOpsDetailText("CrossDesk DUP!"), "检测到重复远程桌面实例");
+  assert.equal(resolveOpsDetailText("local · UP (52888=OPEN) · RUN/CLI"), "本机直连 · 桌面端口开放 · 浏览器运行中");
+  assert.equal(resolveOpsDetailText("OK (249ms, load=0.79) · N/A (SSH-only) · N/A (SSH-only)"), "响应 249 毫秒 · 纯命令行路由模式");
 });
 
 test("compute and field ontologies translate job statuses, categories, and telemetry keys cleanly", () => {

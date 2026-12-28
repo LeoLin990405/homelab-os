@@ -255,5 +255,32 @@ export function resolveOpsDetailText(detail?: string): string {
   }
   if (low.includes("locked")) return tr("桌面处于锁屏状态");
   if (low.includes("standby") || low.includes("sleep")) return tr("设备处于休眠节能状态");
+
+  // Parse structured tri-layer probe summaries like:
+  // "local · UP (52888=OPEN) · RUN/CLI"
+  // "OK (219ms) · UP (bin=2,xvfb=1) · N/A (Linux)"
+  // "OK (249ms, load=0.79) · N/A (SSH-only) · N/A (SSH-only)"
+  if (raw.includes("·")) {
+    const parts: string[] = [];
+    const msMatch = raw.match(/(\d+)\s*ms/i);
+    if (low.startsWith("local")) {
+      parts.push(tr("本机直连"));
+    } else if (msMatch) {
+      parts.push(tr("响应 {0} 毫秒", msMatch[1]));
+    }
+    if (low.includes("ssh-only")) {
+      parts.push(tr("纯命令行路由模式"));
+    } else if (low.includes("xvfb")) {
+      parts.push(tr("虚拟桌面服务就绪"));
+    } else if (low.includes("52888=open")) {
+      parts.push(tr("桌面端口开放"));
+    }
+    if (low.includes("run/cli")) {
+      parts.push(tr("浏览器运行中"));
+    } else if (low.includes("idle/cli")) {
+      parts.push(tr("浏览器待命"));
+    }
+    if (parts.length > 0) return parts.join(" · ");
+  }
   return raw;
 }

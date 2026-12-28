@@ -17,8 +17,11 @@ const BROWSER_ROLES: Array<{ id: string; fallbackName: string; getRole: () => st
   { id: "nucbox", fallbackName: "Omarchy NucBox (N100)", getRole: () => tr("独立浏览器分身与插件环境") },
 ];
 
-function selectFleetNodes(state: TelemetryState) {
-  return { fleetNodes: state.snap.fleetNodes ?? [] };
+function selectFleetContext(state: TelemetryState) {
+  return {
+    fleetNodes: state.snap.fleetNodes ?? [],
+    routerModel: state.snap.router?.model ?? "",
+  };
 }
 
 function buildFleetLookup(nodes: FleetNode[]): Map<string, FleetNode> {
@@ -42,13 +45,23 @@ export function SpokeHealthStrip({
   spoke?: SpokeSnapshot;
   compact?: boolean;
 }) {
-  const { fleetNodes } = useTelemetrySlice(selectFleetNodes, shallowEqual);
+  const { fleetNodes, routerModel } = useTelemetrySlice(selectFleetContext, shallowEqual);
   const [pane, setPane] = useState<"thermal" | "ops" | "browser">("thermal");
   const thermal = spoke?.thermal ?? [];
   const ops = spoke?.ops ?? [];
 
   const fleetLookup = useMemo(() => buildFleetLookup(fleetNodes), [fleetNodes]);
   const opsByHost = useMemo(() => new Map(ops.map((o) => [o.host.toLowerCase(), o])), [ops]);
+
+  const resolveHostName = (host: string, fallback?: string): string => {
+    const node = findFleetNode(fleetLookup, host);
+    if (node?.name) return node.name;
+    const k = (host || "").trim().toLowerCase();
+    if (routerModel && k && routerModel.toLowerCase().includes(k)) {
+      return routerModel;
+    }
+    return fallback || host;
+  };
 
   if (thermal.length === 0 && ops.length === 0) return null;
 
@@ -80,7 +93,7 @@ export function SpokeHealthStrip({
         <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-hairline)] sm:grid-cols-2 lg:grid-cols-4">
           {thermal.map((t) => {
             const node = findFleetNode(fleetLookup, t.host);
-            const displayName = node?.name || t.host;
+            const displayName = resolveHostName(t.host);
             const hasReading =
               typeof t.cpuMaxC === "number" ||
               typeof t.gpuMaxC === "number" ||
@@ -140,8 +153,8 @@ export function SpokeHealthStrip({
         <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-hairline)] sm:grid-cols-2 lg:grid-cols-4">
           {ops.map((o) => {
             const node = findFleetNode(fleetLookup, o.host);
-            const displayName = node?.name || o.host;
-            const isStandby = Boolean(node && !node.online && node.powerMode === "on-demand" && !o.sshOk);
+            const displayName = resolveHostName(o.host);
+            const isStandby = Boolean(node && !node.online && node.powerMode === "on-demand");
             const hasDup = Boolean(o.detail && o.detail.includes("DUP!"));
             const detailText = resolveOpsDetailText(o.detail);
             const dotCls = isStandby
@@ -198,22 +211,24 @@ export function SpokeHealthStrip({
         <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
           {BROWSER_ROLES.map((b, idx) => {
             const node = findFleetNode(fleetLookup, b.id);
-            const displayName = node?.name || b.fallbackName;
+            const displayName = resolveHostName(b.id, b.fallbackName);
             const o = opsByHost.get(b.id);
             const isStandby = Boolean(node && !node.online && node.powerMode === "on-demand");
-            const ready = Boolean(o?.sshOk && o?.egoOk && !o?.locked);
-            const statusText = o?.locked
-              ? tr("桌面已锁屏")
-              : ready
-                ? tr("分身就绪")
-                : isStandby
-                  ? tr("按需休眠")
+            const ready = !isStandby && Boolean(o?.sshOk && o?.egoOk && !o?.locked);
+            const statusText = isStandby
+              ? tr("按需休眠")
+              : o?.locked
+                ? tr("桌面已锁屏")
+                : ready
+                  ? tr("分身就绪")
                   : tr("未连接");
-            const statusCls = o?.locked
-              ? "text-[var(--u5-warn)]"
-              : ready
-                ? "text-[var(--u5-ok)]"
-                : "text-[var(--u5-ink-3)]";
+            const statusCls = isStandby
+              ? "text-[var(--u5-ink-3)]"
+              : o?.locked
+                ? "text-[var(--u5-warn)]"
+                : ready
+                  ? "text-[var(--u5-ok)]"
+                  : "text-[var(--u5-ink-3)]";
 
             return (
               <div
