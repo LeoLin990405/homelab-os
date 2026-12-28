@@ -59,6 +59,7 @@ type computeNodeCapacity struct {
 	TempC          *float64               `json:"tempC,omitempty"`
 	MaxTempC       *float64               `json:"maxTempC,omitempty"`
 	BatteryPct     *int                   `json:"batteryPct,omitempty"`
+	SpinningHDDs   bool                   `json:"spinningHdds,omitempty"`
 	Locked         *bool                  `json:"locked,omitempty"`
 	Status         string                 `json:"status"` // "idle" | "busy" | "hot" | "standby" | "offline"
 	IdleScore      int                    `json:"idleScore"`
@@ -504,13 +505,23 @@ func buildComputeNodeItem(
 	if powerMode == "" && strings.TrimSpace(fn.SleepMethod) != "" {
 		powerMode = "on-demand"
 	}
+	hasHDDs := false
+	for _, d := range hd.Disks {
+		if strings.EqualFold(strings.TrimSpace(d.Kind), "hdd") {
+			hasHDDs = true
+			break
+		}
+	}
+	if !hasHDDs && (nodeHasTag(fn.Tags, "cold-backup") || (nodeHasTag(fn.Tags, "nas") && !nodeHasTag(fn.Tags, "all-flash"))) {
+		hasHDDs = true
+	}
 	item := computeNodeCapacity{
 		ID: id, Name: name, Role: strings.TrimSpace(fn.Role), Group: strings.TrimSpace(fn.Group),
 		OS: osName, Online: online,
 		PowerMode: powerMode,
 		Cores: cores, Load1: load1, LoadRatio: loadRatio,
 		MemTotalGB: memTot, MemUsedGB: memUsed, MemAvailGB: memAvail,
-		TempC: tempC, MaxTempC: maxTempC, BatteryPct: hd.BatteryPct, Locked: locked,
+		TempC: tempC, MaxTempC: maxTempC, BatteryPct: hd.BatteryPct, SpinningHDDs: hasHDDs, Locked: locked,
 		Tools: normalizeToolList(hd.Tools), ActiveProcs: procs,
 	}
 	scoreComputeNode(&item, isMac)
@@ -605,7 +616,7 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64, ne
 
 	recommended := make([]computeNodeCapacity, 0, 3)
 	for _, n := range nodes {
-		if n.Status == "idle" && n.FreeSlots > 0 && n.RemainingMemGB >= 4.0 && n.BatteryPct == nil {
+		if n.Status == "idle" && n.FreeSlots > 0 && n.RemainingMemGB >= 4.0 && n.BatteryPct == nil && !n.SpinningHDDs {
 			recommended = append(recommended, n)
 			if len(recommended) >= 3 {
 				break

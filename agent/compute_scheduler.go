@@ -502,10 +502,13 @@ func pickBestNodeForTask(t ScheduledTask, nodes []computeNodeCapacity, hrMap map
 		if hr.RemainingMemGB < t.NeedMemGB {
 			continue
 		}
-		// Rank favors idle score, free slots, remaining memory, and non-battery always-on servers.
+		// Rank favors idle score, free slots, remaining memory, and non-battery all-flash/server hosts.
 		rank := n.IdleScore*10 + hr.FreeSlots*25 + int(hr.RemainingMemGB)
 		if n.BatteryPct != nil {
 			rank -= 120
+		}
+		if n.SpinningHDDs {
+			rank -= 150
 		}
 		if best == nil || rank > bestRank {
 			cand := n

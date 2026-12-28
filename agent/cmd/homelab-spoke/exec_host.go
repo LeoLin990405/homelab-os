@@ -674,7 +674,7 @@ func (c spokeConfig) execMachineServices(ctx context.Context, args map[string]an
 
 	probeScript := `python3 - <<'PY'
 import json, os, platform, re, shutil, socket, subprocess
-out = {"hostname": socket.gethostname(), "os": platform.platform(), "arch": platform.machine(), "services": [], "ports": [], "topProcs": [], "disks": [], "diskIo": {}}
+out = {"hostname": socket.gethostname(), "os": platform.platform(), "arch": platform.machine(), "cores": os.cpu_count() or 0, "services": [], "ports": [], "topProcs": [], "disks": [], "diskIo": {}}
 if platform.system() == "Darwin":
     r = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=5)
     kws = ("homelab","crossdesk","ego.lite","memfw","ollama","codex","conductor","orca","tailscale","qmd","gitea","redis","postgres")
