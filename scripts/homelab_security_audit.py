@@ -65,7 +65,7 @@ echo "ISOLATE=$(uci -q get firewall.isolate_family_net.target)"
 echo "EGRESS=$(uci -q get firewall.ai_egress_guard.target)"
 echo "FORCEDNS=$(uci -q get firewall.force_lan_dns.target)"
 echo "SAFEBROWSE=$(grep -E '^  safebrowsing_enabled:' /etc/adguardhome.yaml 2>/dev/null | awk '{print $2}')"
-echo "EXPOSED=$((ss -tlnp 2>/dev/null || netstat -tlnp 2>/dev/null) | grep -E ':7681 |:445 |:139 |:2049 ' | wc -l)"
+echo "EXPOSED=$( (ss -tlnp 2>/dev/null || netstat -tlnp 2>/dev/null) | grep -E ':7681 |:445 |:139 |:2049 ' | wc -l)"
 '''
     rc, out = ssh_run(host, cmd)
     if rc != 0:
@@ -104,6 +104,7 @@ echo "EXPOSED=$((ss -tlnp 2>/dev/null || netstat -tlnp 2>/dev/null) | grep -E ':
 
 def audit_vps(host: str) -> dict[str, Any]:
     cmd = r'''
+export PATH="/usr/sbin:/sbin:$PATH"
 SUDO=""; [ "$(id -u)" != "0" ] && SUDO="sudo -n"
 if command -v firewall-cmd >/dev/null 2>&1 && $SUDO firewall-cmd --state >/dev/null 2>&1; then
   echo "FW_TYPE=firewalld"
