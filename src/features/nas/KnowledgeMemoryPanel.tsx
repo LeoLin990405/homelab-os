@@ -24,9 +24,20 @@ function humanHealthWord(raw?: string, fallbackOk?: boolean): string {
   const s = (raw || "").trim().toLowerCase();
   if (!s) return fallbackOk ? tr("正常在线") : tr("离线");
   if (s === "green" || s === "ok" || s === "healthy" || s === "ready" || s === "active") return tr("健康在线");
-  if (s === "yellow" || s === "degraded" || s === "warn") return tr("轻度降级");
+  if (s === "yellow" || s === "degraded" || s === "warn") return tr("在线（待校验）");
   if (s === "red" || s === "error" || s === "failed" || s === "offline") return tr("异常离线");
   return raw!;
+}
+
+function healthTone(raw?: string, fallbackOk?: boolean): { dot: string; text: string } {
+  const s = (raw || "").trim().toLowerCase();
+  if (s === "red" || s === "error" || s === "failed" || s === "offline" || (!s && !fallbackOk)) {
+    return { dot: "bg-[var(--u5-bad)]", text: "text-[var(--u5-bad)]" };
+  }
+  if (s === "yellow" || s === "degraded" || s === "warn") {
+    return { dot: "bg-[var(--u5-warn)]", text: "text-[var(--u5-warn)]" };
+  }
+  return { dot: "bg-[var(--u5-ok)]", text: "text-[var(--u5-ok)]" };
 }
 
 function CoverageRing({ pct }: { pct: number }) {
@@ -189,6 +200,7 @@ export function KnowledgeMemoryPanel({
   if (!data) return null;
 
   const mem = data.memfw;
+  const memTone = healthTone(mem?.state, mem?.available);
   const qmd = data.qmd;
   const qdrant = data.qdrant;
   const lance = data.lancedb;
@@ -236,15 +248,21 @@ export function KnowledgeMemoryPanel({
         <div className="u5-knowledge-col flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <span className={`h-2 w-2 shrink-0 rounded-full ${mem?.available ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"}`} />
+              <span className={`h-2 w-2 shrink-0 rounded-full ${memTone.dot}`} />
               <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                 {tr("AI 长期记忆库")}
               </span>
             </div>
-            <span className="shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ok)]">
+            <span className={`shrink-0 text-[length:var(--u5-fs-xs)] ${memTone.text}`}>
               {humanHealthWord(mem?.state, mem?.available)}
             </span>
           </div>
+
+          {mem?.error && (
+            <div className="rounded-[var(--u5-r-xs)] bg-[var(--u5-warn-soft)] px-2.5 py-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-warn)]">
+              {mem.error}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
             <div>

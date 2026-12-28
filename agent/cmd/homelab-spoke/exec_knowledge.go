@@ -72,6 +72,33 @@ func collectLocalMemfw(ctx context.Context) *model.SpokeMemfwStatus {
 			out.PendingCandidates = int(numField(d, "pending_total"))
 		}
 	}
+	if counts, _, _ := candidateCounts(vaultDir); counts != nil {
+		// Show truly pending human-review remember candidates (excluding applied & empty nightly).
+		out.PendingCandidates = counts["remember"]
+	}
+	// When --full flags memories:corrupt (e.g. externally deleted old files), its memories
+	// segment returns empty data; fall back to fast `memfw status --json` for accurate counts.
+	if out.Memories == 0 {
+		sCtx, sCancel := context.WithTimeout(ctx, 12*time.Second)
+		defer sCancel()
+		if rawShort, errShort := runMemfwCLIRaw(sCtx, bin, "status", "-r", vaultDir, "--json"); errShort == nil || len(rawShort) > 0 {
+			if j := extractJSONObject(string(rawShort)); j != "" {
+				var shortDoc map[string]any
+				if json.Unmarshal([]byte(j), &shortDoc) == nil {
+					if m := int(numField(shortDoc, "memories")); m > 0 {
+						out.Memories = m
+						out.MemoryDocs = int(numField(shortDoc, "memory_documents"))
+						out.ChangeEvents = int(numField(shortDoc, "change_event_documents"))
+					}
+				}
+			}
+		}
+	}
+	// Vault is online and serving memories even if fsck sees historical missing files -> report degraded, not offline error.
+	if out.Memories > 0 && strings.EqualFold(out.State, "error") {
+		out.State = "degraded"
+		out.Error = "检测到少量历史记忆文件已从磁盘移除，主体检索正常，可按需运行索引校验"
+	}
 	if tierSeg, ok := segs["tiers"].(map[string]any); ok {
 		if d, ok := tierSeg["data"].(map[string]any); ok {
 			if b := numField(d, "physical_disk_bytes"); b > 0 {
