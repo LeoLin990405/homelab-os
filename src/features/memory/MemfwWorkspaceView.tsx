@@ -75,6 +75,22 @@ export function MemfwWorkspaceView({
     0;
   const sessions = overview?.status?.sessions ?? knowledge?.memfw?.sessions ?? 0;
   const turns = overview?.status?.turns ?? knowledge?.memfw?.turns ?? 0;
+  const mergedKnowledge = knowledge
+    ? {
+        ...knowledge,
+        memfw:
+          overview?.status && (overview.status.memories ?? 0) > 0
+            ? {
+                ...(knowledge.memfw ?? { available: true, memories: 0, pendingCandidates: 0, conflictsOpen: 0 }),
+                ...overview.status,
+                memories: overview.status.memories ?? knowledge.memfw?.memories ?? 0,
+                pendingCandidates: overview.candidates?.remember ?? overview.status.pendingCandidates ?? 0,
+                conflictsOpen: overview.status.conflictsOpen ?? knowledge.memfw?.conflictsOpen ?? 0,
+                authoritativeRows: knowledge.memfw?.authoritativeRows,
+              }
+            : knowledge.memfw,
+      }
+    : undefined;
 
   return (
     <div className="u5-pane-scroll flex-1">
@@ -212,7 +228,7 @@ export function MemfwWorkspaceView({
         {activeTab === "vault" && <MemfwVaultTab onMutated={loadOverview} />}
         {activeTab === "pipeline" && (
           <div className="flex flex-col gap-4">
-            <KnowledgeMemoryPanel initial={knowledge} />
+            <KnowledgeMemoryPanel initial={mergedKnowledge} />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--u5-hairline)] pt-4 text-[length:var(--u5-fs-xs)]">
               <span className="text-[var(--u5-ink-3)]">
                 {tr("过期候选维护：仅标记超过 30 天的未审阅候选，绝不删除任何原始文件")}
