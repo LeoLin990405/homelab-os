@@ -605,3 +605,37 @@ func TestTopologyHomeDeduplicatesVXLANBridgedPrimarySubnetClients(t *testing.T) 
 		}
 	}
 }
+
+func TestComputeSchedulerProtectsSpinningHDDNAS(t *testing.T) {
+	nodes := []computeNodeCapacity{
+		{ID: "flash", Name: "All-Flash NAS", OS: "linux", Online: true, Status: "idle", Cores: 8, MemTotalGB: 32, MemAvailGB: 24, IdleScore: 95, SpinningHDDs: false, Tools: []string{"go", "python3"}},
+		{ID: "ha500", Name: "HDD NAS HA500", OS: "linux", Online: true, Status: "idle", Cores: 4, MemTotalGB: 32, MemAvailGB: 28, IdleScore: 98, SpinningHDDs: true, Tools: []string{"go", "python3"}},
+		{ID: "leo-01", Name: "K3s Standby", OS: "linux", Online: false, Status: "standby", PowerMode: "on-demand"},
+	}
+	sched := &ComputeScheduler{}
+	hrMap := sched.headroomMapLocked(nodes)
+
+	if hrMap["ha500"].MaxSlots != 0 || hrMap["ha500"].FreeSlots != 0 {
+		t.Fatalf("spinning HDD NAS must get 0 compute slots, got %+v", hrMap["ha500"])
+	}
+	if len(hrMap["ha500"].CanAccept) != 1 || hrMap["ha500"].CanAccept[0] != "hdd_sleep_protected" {
+		t.Fatalf("spinning HDD NAS must report hdd_sleep_protected, got %v", hrMap["ha500"].CanAccept)
+	}
+	if hrMap["flash"].MaxSlots != 4 {
+		t.Fatalf("all-flash NAS should retain 4 slots, got %d", hrMap["flash"].MaxSlots)
+	}
+
+	// Fill flash's 4 slots with 2 heavy tasks (2 slots each); a 3rd task must NOT fall back to ha500
+	sched.tasks = []ScheduledTask{
+		{ID: "t1", Status: "claimed", AssignedHost: "flash", NeedSlots: 2, NeedMemGB: 6},
+		{ID: "t2", Status: "claimed", AssignedHost: "flash", NeedSlots: 2, NeedMemGB: 6},
+	}
+	hrFull := sched.headroomMapLocked(nodes)
+	picked, reason := pickBestNodeForTask(ScheduledTask{NeedOS: "linux", NeedSlots: 1, NeedMemGB: 1}, nodes, hrFull)
+	if picked.ID != "" {
+		t.Fatalf("must not schedule onto spinning HDD NAS when flash is full; picked=%s", picked.ID)
+	}
+	if !strings.Contains(reason, "leo-01") {
+		t.Fatalf("expected wait reason to suggest wakeable standby leo-01, got: %s", reason)
+	}
+}

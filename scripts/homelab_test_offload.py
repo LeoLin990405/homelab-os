@@ -440,6 +440,108 @@ def host_to_ssh_alias(host: str) -> str:
     return host
 
 
+def is_windows_target(host: str, explicit_os: str, task: dict[str, Any]) -> bool:
+    if explicit_os.lower() == "windows":
+        return True
+    if str(task.get("assignedOs") or task.get("needOs") or "").lower() == "windows":
+        return True
+    return host.lower() in ("n305",)
+
+
+def sleep_elastic_host(host: str, is_win: bool) -> None:
+    alias = host_to_ssh_alias(host)
+    try:
+        if is_win:
+            # Windows S3 sleep via scheduled task / rundll32 fallback (non-blocking)
+            ps = (
+                "if (Get-ScheduledTask -TaskName 'HomelabSleepS3' -ErrorAction SilentlyContinue) { "
+                "Start-ScheduledTask -TaskName 'HomelabSleepS3' "
+                "} else { "
+                "Start-Process -WindowStyle Hidden powershell -ArgumentList '-NoProfile -Command \"Start-Sleep 2; rundll32.exe powrprof.dll,SetSuspendState 0,1,0\"' "
+                "}"
+            )
+            subprocess.run(
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", alias, f"powershell -NoProfile -NonInteractive -Command {shlex.quote(ps)}"],
+                capture_output=True,
+                timeout=15,
+            )
+            print(f"[OFFLOAD] Requested Windows S3 sleep on {host}", file=sys.stderr)
+        elif host.lower() in ("leo-01", "leo-02", "leo-03", "nucbox"):
+            subprocess.run(
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", alias, "nohup sh -c 'sleep 2 && sudo -n systemctl poweroff' >/dev/null 2>&1 &"],
+                capture_output=True,
+                timeout=10,
+            )
+            print(f"[OFFLOAD] Requested Linux poweroff on elastic host {host}", file=sys.stderr)
+    except Exception as exc:
+        print(f"[OFFLOAD] WARN: sleep-after on {host} failed: {exc}", file=sys.stderr)
+
+
+def run_on_windows(
+    ssh_alias: str,
+    repo_root: Path,
+    repo_name: str,
+    task_id: str,
+    run_cmd: str,
+    include_git: bool,
+    keep_remote: bool,
+    timeout_sec: int,
+) -> tuple[int, str, str]:
+    """Sync workspace via tar-over-SSH to Windows OpenSSH and run command via PowerShell."""
+    safe_repo = re.sub(r"[^a-zA-Z0-9._-]", "_", repo_name)
+    safe_task = re.sub(r"[^a-zA-Z0-9._-]", "_", task_id)
+    win_dir = f"C:/homelab-ci/runs/{safe_repo}/{safe_task}"
+
+    # 1. Create isolated run dir on Windows
+    mk_ps = f"New-Item -ItemType Directory -Force -Path '{win_dir}' | Out-Null"
+    subprocess.check_call(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", ssh_alias, f"powershell -NoProfile -NonInteractive -Command {shlex.quote(mk_ps)}"],
+        timeout=25,
+    )
+
+    # 2. Stream gzipped tar from macOS (COPYFILE_DISABLE=1) directly into Windows built-in tar.exe
+    tar_cmd = ["tar", "-czf", "-"]
+    for ex in RSYNC_EXCLUDES:
+        if ex == ".git/" and include_git:
+            continue
+        tar_cmd.extend(["--exclude", ex.rstrip("/")])
+    tar_cmd.extend(["-C", str(repo_root), "."])
+
+    env = dict(os.environ)
+    env["COPYFILE_DISABLE"] = "1"
+    ssh_untar = [
+        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", ssh_alias,
+        f"tar -xzf - -C {win_dir}",
+    ]
+    p_tar = subprocess.Popen(tar_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    p_ssh = subprocess.Popen(ssh_untar, stdin=p_tar.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert p_tar.stdout is not None
+    p_tar.stdout.close()
+    _out, ssh_err = p_ssh.communicate(timeout=180)
+    tar_err = p_tar.stderr.read() if p_tar.stderr else b""
+    p_tar.wait(timeout=30)
+    if p_ssh.returncode != 0:
+        raise RuntimeError(f"Windows tar-over-ssh sync failed (rc={p_ssh.returncode}): {ssh_err.decode(errors='replace')[:300]} {tar_err.decode(errors='replace')[:200]}")
+
+    # 3. Execute test command via PowerShell inside win_dir
+    exec_ps = f"Set-Location '{win_dir}'; $ErrorActionPreference = 'Continue'; {run_cmd}; exit $LASTEXITCODE"
+    proc = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", ssh_alias, f"powershell -NoProfile -NonInteractive -Command {shlex.quote(exec_ps)}"],
+        capture_output=True,
+        text=True,
+        timeout=timeout_sec,
+    )
+
+    if not keep_remote:
+        rm_ps = f"Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '{win_dir}'"
+        subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_alias, f"powershell -NoProfile -NonInteractive -Command {shlex.quote(rm_ps)}"],
+            capture_output=True,
+            timeout=20,
+        )
+    return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+
 def append_local_evidence(record: dict[str, Any], path: Path = DEFAULT_EVIDENCE_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:
@@ -569,6 +671,26 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
     task_id = task["id"]
     lease_id = task.get("leaseId", "")
     assigned_host = task.get("assignedHost", "")
+    woke_host = ""
+
+    if task["status"] != "claimed" and args.wake:
+        # Check wakeable standby pool for matching OS/host and send WoL
+        cap_q: dict[str, Any] = {}
+        if args.os:
+            cap_q["os"] = args.os
+        cap = client.call_tool("homelab_compute_capacity", cap_q)
+        wake_candidates = [
+            w for w in (cap.get("scheduler", {}).get("wakeableNodes") or [])
+            if (not args.host or w.get("id", "").lower() == args.host.lower())
+            and (not args.os or w.get("os", "").lower() == args.os.lower())
+        ]
+        if wake_candidates:
+            woke_host = wake_candidates[0]["id"]
+            print(f"[OFFLOAD] Waking standby host '{woke_host}' via homelab_wake_device...", file=sys.stderr)
+            try:
+                client.call_tool("homelab_wake_device", {"id": woke_host})
+            except Exception as exc:
+                print(f"[OFFLOAD] WARN: wake call failed for {woke_host}: {exc}", file=sys.stderr)
 
     if task["status"] != "claimed":
         if not args.wait:
@@ -645,124 +767,173 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
     prev_int = signal.signal(signal.SIGINT, handle_sig)
     prev_term = signal.signal(signal.SIGTERM, handle_sig)
 
+    is_win = is_windows_target(assigned_host, args.os, task)
     try:
-        # Resolve exact remote work path (expanding $HOME if needed) and create dirs.
-        resolved = subprocess.check_output(
-            [
-                "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_alias,
-                f"mkdir -p {remote_work_expr} {remote_cache_expr}/uv {remote_cache_expr}/go {remote_cache_expr}/npm && "
-                f"eval echo {remote_work_expr} && eval echo {remote_cache_expr}",
-            ],
-            text=True,
-            timeout=20,
-        ).strip().splitlines()
-        remote_work = resolved[0].strip()
-        remote_cache = resolved[1].strip() if len(resolved) > 1 else f"{remote_work}/../_cache"
-
-        # 3. Incremental rsync mirror of local working tree to isolated remote workspace.
-        rsync_cmd = ["rsync", "-az", "--delete"]
-        for ex in RSYNC_EXCLUDES:
-            if ex == ".git/" and args.include_git:
-                continue
-            rsync_cmd.extend(["--exclude", ex])
-        rsync_cmd.extend([f"{str(repo_root).rstrip('/')}/", f"{ssh_alias}:{remote_work}/"])
-        subprocess.check_call(rsync_cmd, timeout=180)
-
-        # 4. Run command remotely with warm cache envs and heartbeat update.
-        progress_state["text"] = f"running on {assigned_host}"
-        try:
-            client.call_tool("homelab_task_heartbeat", {
-                "taskId": task_id,
-                "leaseId": lease_id,
-                "progress": progress_state["text"],
-                "extendSec": args.ttl,
-            })
-        except Exception:
-            pass
-
-        run_cmd = args.cmd
-        remote_junit = ""
-        if fmt == "pytest" and "--junitxml" not in run_cmd:
-            remote_junit = f"{remote_work}/.homelab-junit.xml"
-            run_cmd = f"{run_cmd} --junitxml={shlex.quote(remote_junit)}"
-        elif fmt == "go" and "-json" not in run_cmd:
-            run_cmd = run_cmd.replace("go test", "go test -json", 1)
-
-        remote_script = (
-            'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin:$HOME/.cargo/bin:$PATH"; '
-            f'export UV_CACHE_DIR={shlex.quote(remote_cache + "/uv")}; '
-            f'export GOMODCACHE={shlex.quote(remote_cache + "/go")}; '
-            f'export npm_config_cache={shlex.quote(remote_cache + "/npm")}; '
-            f'cd {shlex.quote(remote_work)} && {run_cmd}'
-        )
-        proc = subprocess.run(
-            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_alias, remote_script],
-            capture_output=True,
-            text=True,
-            timeout=args.timeout,
-        )
-        exit_code = proc.returncode
-        combined_out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
-
-        # Print concise output for caller visibility (skip noisy raw go-json unless requested).
-        if fmt == "go" and not args.raw_output:
-            for ln in (proc.stdout or "").splitlines():
-                if ln.startswith("{"):
-                    try:
-                        ev = json.loads(ln)
-                        if ev.get("Action") in ("fail", "output") and ("FAIL" in ev.get("Output", "") or ev.get("Action") == "fail"):
-                            sys.stdout.write(ev.get("Output", ""))
-                    except Exception:
-                        pass
-            if proc.stderr:
-                sys.stderr.write(proc.stderr)
-        else:
-            if proc.stdout:
-                sys.stdout.write(proc.stdout)
-            if proc.stderr:
-                sys.stderr.write(proc.stderr)
-
-        # 5. Parse structured test output.
-        junit_xml = ""
-        if remote_junit:
+        if is_win:
+            progress_state["text"] = f"syncing & running on Windows ({assigned_host})"
             try:
-                junit_xml = subprocess.check_output(
-                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ssh_alias, f"cat {shlex.quote(remote_junit)} 2>/dev/null || true"],
-                    text=True,
+                client.call_tool("homelab_task_heartbeat", {
+                    "taskId": task_id,
+                    "leaseId": lease_id,
+                    "progress": progress_state["text"],
+                    "extendSec": args.ttl,
+                })
+            except Exception:
+                pass
+            run_cmd = args.cmd
+            if fmt == "go" and "-json" not in run_cmd:
+                run_cmd = run_cmd.replace("go test", "go test -json", 1)
+            exit_code, win_stdout, win_stderr = run_on_windows(
+                ssh_alias=ssh_alias,
+                repo_root=repo_root,
+                repo_name=repo_name,
+                task_id=task_id,
+                run_cmd=run_cmd,
+                include_git=args.include_git,
+                keep_remote=args.keep_remote,
+                timeout_sec=args.timeout,
+            )
+            combined_out = win_stdout + ("\n" + win_stderr if win_stderr else "")
+            if win_stdout:
+                sys.stdout.write(win_stdout)
+            if win_stderr:
+                sys.stderr.write(win_stderr)
+            if fmt == "go":
+                parsed = parse_go_test_json(win_stdout)
+            elif fmt == "node":
+                parsed = parse_node_test_output(combined_out)
+            elif fmt == "cargo":
+                parsed = parse_cargo_test_output(combined_out)
+            elif fmt == "pytest":
+                parsed = parse_pytest_text_output(combined_out)
+            else:
+                parsed = ParsedTestResult(passed=1 if exit_code == 0 else 0, failed=0 if exit_code == 0 else 1)
+            parsed.commit = commit
+            parsed = classify_results(parsed, exit_code, combined_out, manifest_status=mf.status, known_flaky=known_flaky)
+            final_status = "done" if (exit_code == 0 and parsed.failed == 0) else "failed"
+            dur_s = round(time.time() - started, 1)
+            summary = (
+                f"{assigned_host} (Windows) 执行完成 ({dur_s}s): 过 {parsed.passed} / 败 {parsed.failed} / 跳 {parsed.skipped} "
+                f"[{parsed.category}]"
+            )
+        else:
+            # Resolve exact remote work path (expanding $HOME if needed) and create dirs.
+            resolved = subprocess.check_output(
+                [
+                    "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_alias,
+                    f"mkdir -p {remote_work_expr} {remote_cache_expr}/uv {remote_cache_expr}/go {remote_cache_expr}/npm && "
+                    f"eval echo {remote_work_expr} && eval echo {remote_cache_expr}",
+                ],
+                text=True,
+                timeout=20,
+            ).strip().splitlines()
+            remote_work = resolved[0].strip()
+            remote_cache = resolved[1].strip() if len(resolved) > 1 else f"{remote_work}/../_cache"
+
+            # 3. Incremental rsync mirror of local working tree to isolated remote workspace.
+            rsync_cmd = ["rsync", "-az", "--delete"]
+            for ex in RSYNC_EXCLUDES:
+                if ex == ".git/" and args.include_git:
+                    continue
+                rsync_cmd.extend(["--exclude", ex])
+            rsync_cmd.extend([f"{str(repo_root).rstrip('/')}/", f"{ssh_alias}:{remote_work}/"])
+            subprocess.check_call(rsync_cmd, timeout=180)
+
+            # 4. Run command remotely with warm cache envs and heartbeat update.
+            progress_state["text"] = f"running on {assigned_host}"
+            try:
+                client.call_tool("homelab_task_heartbeat", {
+                    "taskId": task_id,
+                    "leaseId": lease_id,
+                    "progress": progress_state["text"],
+                    "extendSec": args.ttl,
+                })
+            except Exception:
+                pass
+
+            run_cmd = args.cmd
+            remote_junit = ""
+            if fmt == "pytest" and "--junitxml" not in run_cmd:
+                remote_junit = f"{remote_work}/.homelab-junit.xml"
+                run_cmd = f"{run_cmd} --junitxml={shlex.quote(remote_junit)}"
+            elif fmt == "go" and "-json" not in run_cmd:
+                run_cmd = run_cmd.replace("go test", "go test -json", 1)
+
+            remote_script = (
+                'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin:$HOME/.cargo/bin:$PATH"; '
+                f'export UV_CACHE_DIR={shlex.quote(remote_cache + "/uv")}; '
+                f'export GOMODCACHE={shlex.quote(remote_cache + "/go")}; '
+                f'export npm_config_cache={shlex.quote(remote_cache + "/npm")}; '
+                f'cd {shlex.quote(remote_work)} && {run_cmd}'
+            )
+            proc = subprocess.run(
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_alias, remote_script],
+                capture_output=True,
+                text=True,
+                timeout=args.timeout,
+            )
+            exit_code = proc.returncode
+            combined_out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
+
+            # Print concise output for caller visibility (skip noisy raw go-json unless requested).
+            if fmt == "go" and not args.raw_output:
+                for ln in (proc.stdout or "").splitlines():
+                    if ln.startswith("{"):
+                        try:
+                            ev = json.loads(ln)
+                            if ev.get("Action") in ("fail", "output") and ("FAIL" in ev.get("Output", "") or ev.get("Action") == "fail"):
+                                sys.stdout.write(ev.get("Output", ""))
+                        except Exception:
+                            pass
+                if proc.stderr:
+                    sys.stderr.write(proc.stderr)
+            else:
+                if proc.stdout:
+                    sys.stdout.write(proc.stdout)
+                if proc.stderr:
+                    sys.stderr.write(proc.stderr)
+
+            # 5. Parse structured test output.
+            junit_xml = ""
+            if remote_junit:
+                try:
+                    junit_xml = subprocess.check_output(
+                        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ssh_alias, f"cat {shlex.quote(remote_junit)} 2>/dev/null || true"],
+                        text=True,
+                        timeout=15,
+                    )
+                except Exception:
+                    junit_xml = ""
+
+            if junit_xml.strip().startswith("<"):
+                parsed = parse_junit_xml(junit_xml)
+            elif fmt == "go":
+                parsed = parse_go_test_json(proc.stdout or "")
+            elif fmt == "node":
+                parsed = parse_node_test_output(combined_out)
+            elif fmt == "cargo":
+                parsed = parse_cargo_test_output(combined_out)
+            elif fmt == "pytest":
+                parsed = parse_pytest_text_output(combined_out)
+            else:
+                parsed = ParsedTestResult(passed=1 if exit_code == 0 else 0, failed=0 if exit_code == 0 else 1)
+
+            parsed.commit = commit
+            parsed = classify_results(parsed, exit_code, combined_out, manifest_status=mf.status, known_flaky=known_flaky)
+            final_status = "done" if (exit_code == 0 and parsed.failed == 0) else "failed"
+            dur_s = round(time.time() - started, 1)
+            summary = (
+                f"{assigned_host} 执行完成 ({dur_s}s): 过 {parsed.passed} / 败 {parsed.failed} / 跳 {parsed.skipped} "
+                f"[{parsed.category}]"
+            )
+
+            # Clean up isolated run workspace while preserving shared warm caches.
+            if not args.keep_remote:
+                subprocess.run(
+                    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ssh_alias, f"rm -rf {shlex.quote(remote_work)}"],
+                    capture_output=True,
                     timeout=15,
                 )
-            except Exception:
-                junit_xml = ""
-
-        if junit_xml.strip().startswith("<"):
-            parsed = parse_junit_xml(junit_xml)
-        elif fmt == "go":
-            parsed = parse_go_test_json(proc.stdout or "")
-        elif fmt == "node":
-            parsed = parse_node_test_output(combined_out)
-        elif fmt == "cargo":
-            parsed = parse_cargo_test_output(combined_out)
-        elif fmt == "pytest":
-            parsed = parse_pytest_text_output(combined_out)
-        else:
-            parsed = ParsedTestResult(passed=1 if exit_code == 0 else 0, failed=0 if exit_code == 0 else 1)
-
-        parsed.commit = commit
-        parsed = classify_results(parsed, exit_code, combined_out, manifest_status=mf.status, known_flaky=known_flaky)
-        final_status = "done" if (exit_code == 0 and parsed.failed == 0) else "failed"
-        dur_s = round(time.time() - started, 1)
-        summary = (
-            f"{assigned_host} 执行完成 ({dur_s}s): 过 {parsed.passed} / 败 {parsed.failed} / 跳 {parsed.skipped} "
-            f"[{parsed.category}]"
-        )
-
-        # Clean up isolated run workspace while preserving shared warm caches.
-        if not args.keep_remote:
-            subprocess.run(
-                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ssh_alias, f"rm -rf {shlex.quote(remote_work)}"],
-                capture_output=True,
-                timeout=15,
-            )
     except KeyboardInterrupt:
         final_status = "cancelled"
         exit_code = 130
@@ -813,6 +984,8 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
             })
         except Exception as exc:
             print(f"[OFFLOAD] WARN: failed to complete task {task_id} in Hub: {exc}", file=sys.stderr)
+        if args.sleep_after and (woke_host == assigned_host or is_win or assigned_host.lower() in ("leo-01", "leo-02", "leo-03", "nucbox")):
+            sleep_elastic_host(assigned_host, is_win)
 
     print(f"[OFFLOAD] {summary}", file=sys.stderr)
     return 0 if final_status == "done" else (exit_code or 1)
@@ -846,6 +1019,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_run.add_argument("--wait", action="store_true", default=True, help="Wait in queue if slots are full")
     sp_run.add_argument("--no-wait", dest="wait", action="store_false")
     sp_run.add_argument("--wait-timeout", type=int, default=600)
+    sp_run.add_argument("--wake", action="store_true", help="Auto-wake matching standby elastic host (e.g. n305 / leo-01) via WoL when no online slot fits")
+    sp_run.add_argument("--sleep-after", action="store_true", help="Return elastic host (Windows n305 S3 / Linux K3s S5) to sleep after lease release")
     sp_run.add_argument("--flaky-file", default="", help="Optional path to known-flaky test names")
     sp_run.add_argument("--skip-manifest", action="store_true")
     sp_run.add_argument("--include-git", action="store_true", help="Include .git directory in rsync mirror")

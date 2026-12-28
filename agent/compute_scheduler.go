@@ -223,7 +223,7 @@ func newSchedulerID(prefix string) string {
 }
 
 func computeNodeMaxSlots(n computeNodeCapacity) int {
-	if !n.Online || n.Status == "hot" || n.Status == "offline" || n.Status == "standby" || n.Status == "unmonitored" {
+	if !n.Online || n.Status == "hot" || n.Status == "offline" || n.Status == "standby" || n.Status == "unmonitored" || n.SpinningHDDs {
 		return 0
 	}
 	var slots int
@@ -443,6 +443,9 @@ func deriveCanAccept(n computeNodeCapacity, hr *NodeHeadroom) []string {
 	}
 	if n.Status == "unmonitored" {
 		return []string{"unmonitored"}
+	}
+	if n.SpinningHDDs {
+		return []string{"hdd_sleep_protected"}
 	}
 	if hr.FreeSlots <= 0 {
 		return []string{"full"}
