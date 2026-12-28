@@ -33,8 +33,9 @@ function CandidateDetailPane({
   onApply: () => void;
   onReject: () => void;
 }) {
-  const canApply = item.category === "remember";
-  const canReject = item.category === "remember" || item.category === "nightly";
+  const isApplied = item.status === "applied" || Boolean(item.applied_memory_id);
+  const canApply = item.category === "remember" && !isApplied;
+  const canReject = (item.category === "remember" || item.category === "nightly") && !isApplied;
   const rawMd = typeof previewData?.rawMarkdown === "string" ? previewData.rawMarkdown : null;
   const fullBody = rawMd || (typeof previewData?.body === "string" ? previewData.body : item.body) || "";
 
@@ -42,7 +43,16 @@ function CandidateDetailPane({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--u5-hairline)] pb-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{item.title}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{item.title}</h2>
+            {isApplied && (
+              <span className="u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">
+                {item.applied_memory_id
+                  ? tr("已采纳入库 · {0}", item.applied_memory_id.slice(0, 13))
+                  : tr("已采纳入库")}
+              </span>
+            )}
+          </div>
           <span className="truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             {item.relativePath}
           </span>
@@ -296,8 +306,15 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
       </div>
 
       {uiState.err && (
-        <div className="rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
-          {uiState.err}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
+          <span>{uiState.err}</span>
+          <button
+            type="button"
+            onClick={() => loadList(category, query)}
+            className="u5-btn u5-btn-secondary h-[24px] px-2 text-[length:var(--u5-fs-xs)]"
+          >
+            {tr("重试")}
+          </button>
         </div>
       )}
       {uiState.notice && (

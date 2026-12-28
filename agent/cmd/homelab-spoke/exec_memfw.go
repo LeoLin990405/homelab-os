@@ -7,13 +7,44 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+var (
+	// memfwCLIMu serializes Python memfw CLI invocations on this Spoke so
+	// concurrent UI polls and background telemetry sweeps never contend on SQLite.
+	memfwCLIMu sync.Mutex
+
+	memfwOverviewMu      sync.Mutex
+	memfwOverviewCacheAt time.Time
+	memfwOverviewCache   map[string]any
+)
+
+func runMemfwCLI(ctx context.Context, bin string, args ...string) ([]byte, error) {
+	memfwCLIMu.Lock()
+	defer memfwCLIMu.Unlock()
+	return runCmd(ctx, bin, args...)
+}
+
+func runMemfwCLIRaw(ctx context.Context, bin string, args ...string) ([]byte, error) {
+	memfwCLIMu.Lock()
+	defer memfwCLIMu.Unlock()
+	return exec.CommandContext(ctx, bin, args...).Output()
+}
+
+func invalidateMemfwOverviewCache() {
+	memfwOverviewMu.Lock()
+	memfwOverviewCache = nil
+	memfwOverviewCacheAt = time.Time{}
+	memfwOverviewMu.Unlock()
+}
 
 func findMemfwVaultDir() string {
 	home, _ := os.UserHomeDir()
@@ -63,6 +94,212 @@ func countMarkdownFiles(dir string) int {
 		return nil
 	})
 	return n
+}
+
+func trimYAMLQuote(v string) string {
+	s := strings.TrimSpace(v)
+	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+// parseRememberCandidateFile reads a memfw staged remember candidate directly
+// from disk in ~1ms, avoiding Python CLI startup and SQLite lock contention.
+func parseRememberCandidateFile(absPath, relPath string) (map[string]any, bool) {
+	raw, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil, false
+	}
+	txt := string(raw)
+	title := strings.TrimSuffix(filepath.Base(absPath), ".md")
+	status := "pending"
+	applied := false
+	appliedMemID := ""
+	createdAt := ""
+	var tags []string
+	var related []string
+	var suggestions []map[string]any
+	body := txt
+
+	if strings.HasPrefix(txt, "---\n") || strings.HasPrefix(txt, "---\r\n") {
+		rest := txt[4:]
+		if idx := strings.Index(rest, "\n---\n"); idx >= 0 {
+			fm := rest[:idx]
+			body = strings.TrimSpace(rest[idx+5:])
+			section := ""
+			var curSug map[string]any
+			flushSug := func() {
+				if curSug != nil && strField(curSug, "memory_id") != "" {
+					suggestions = append(suggestions, curSug)
+				}
+				curSug = nil
+			}
+			for _, line := range strings.Split(fm, "\n") {
+				rawLine := strings.TrimRight(line, "\r")
+				trimmed := strings.TrimSpace(rawLine)
+				if trimmed == "" {
+					continue
+				}
+				indent := len(rawLine) - len(strings.TrimLeft(rawLine, " "))
+				if indent == 0 && !strings.HasPrefix(trimmed, "- ") {
+					flushSug()
+					section = ""
+					if k, v, ok := strings.Cut(trimmed, ":"); ok {
+						val := trimYAMLQuote(v)
+						switch k {
+						case "title":
+							if val != "" {
+								title = val
+							}
+						case "status":
+							if val != "" {
+								status = strings.ToLower(val)
+							}
+						case "applied":
+							if strings.EqualFold(val, "true") {
+								applied = true
+							}
+						case "applied_memory_id":
+							if val != "" && val != "null" && val != "~" {
+								appliedMemID = val
+							}
+						case "created_at":
+							if val != "" {
+								createdAt = val
+							}
+						case "tags", "related", "suggestions":
+							section = k
+						}
+					}
+					continue
+				}
+				// Top-level list items under tags / related / suggestions (ignore nested metadata copies)
+				switch section {
+				case "tags":
+					if strings.HasPrefix(trimmed, "- ") {
+						if t := trimYAMLQuote(strings.TrimPrefix(trimmed, "- ")); t != "" {
+							tags = append(tags, t)
+						}
+					}
+				case "related":
+					if strings.HasPrefix(trimmed, "- ") {
+						if r := trimYAMLQuote(strings.TrimPrefix(trimmed, "- ")); r != "" {
+							related = append(related, r)
+						}
+					}
+				case "suggestions":
+					if strings.HasPrefix(trimmed, "- ") {
+						flushSug()
+						curSug = map[string]any{}
+						itemRest := strings.TrimPrefix(trimmed, "- ")
+						if k, v, ok := strings.Cut(itemRest, ":"); ok {
+							curSug[strings.TrimSpace(k)] = trimYAMLQuote(v)
+						}
+					} else if curSug != nil {
+						if k, v, ok := strings.Cut(trimmed, ":"); ok {
+							key := strings.TrimSpace(k)
+							val := trimYAMLQuote(v)
+							if key == "score" {
+								if f, err := strconv.ParseFloat(val, 64); err == nil {
+									curSug[key] = f
+									continue
+								}
+							}
+							curSug[key] = val
+						}
+					}
+				}
+			}
+			flushSug()
+		}
+	}
+
+	isApplied := applied || status == "applied" || appliedMemID != ""
+	if isApplied {
+		status = "applied"
+	}
+
+	var updatedAt int64
+	if createdAt != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, createdAt); err == nil {
+			updatedAt = parsed.UnixMilli()
+		} else if parsed, err := time.Parse(time.RFC3339, createdAt); err == nil {
+			updatedAt = parsed.UnixMilli()
+		}
+	}
+	if updatedAt == 0 {
+		if st, err := os.Stat(absPath); err == nil {
+			updatedAt = st.ModTime().UnixMilli()
+		}
+	}
+
+	cat := "remember"
+	if isApplied {
+		cat = "approved"
+	}
+	item := map[string]any{
+		"relativePath":      relPath,
+		"path":              absPath,
+		"category":          cat,
+		"title":             title,
+		"body":              body,
+		"status":            status,
+		"applied_memory_id": nil,
+		"tags":              tags,
+		"related":           related,
+		"suggestions":       suggestions,
+		"updatedAt":         updatedAt,
+	}
+	if appliedMemID != "" {
+		item["applied_memory_id"] = appliedMemID
+	}
+	return item, isApplied
+}
+
+func scanRememberDir(vaultDir string) (pending []map[string]any, applied []map[string]any) {
+	remDir := filepath.Join(vaultDir, "_candidates", "remember")
+	_ = filepath.WalkDir(remDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
+			return nil
+		}
+		rel, err := filepath.Rel(vaultDir, path)
+		if err != nil {
+			return nil
+		}
+		item, isApplied := parseRememberCandidateFile(path, filepath.ToSlash(rel))
+		if item == nil {
+			return nil
+		}
+		if isApplied {
+			applied = append(applied, item)
+		} else {
+			pending = append(pending, item)
+		}
+		return nil
+	})
+	sortByUpdated := func(s []map[string]any) {
+		sort.Slice(s, func(i, j int) bool {
+			ti, _ := s[i]["updatedAt"].(int64)
+			tj, _ := s[j]["updatedAt"].(int64)
+			return ti > tj
+		})
+	}
+	sortByUpdated(pending)
+	sortByUpdated(applied)
+	return pending, applied
+}
+
+func candidateCounts(vaultDir string) (map[string]int, []map[string]any, []map[string]any) {
+	cRoot := filepath.Join(vaultDir, "_candidates")
+	pendingRem, appliedRem := scanRememberDir(vaultDir)
+	counts := map[string]int{
+		"remember": len(pendingRem),
+		"nightly":  countMarkdownFiles(filepath.Join(cRoot, "nightly")),
+		"approved": countMarkdownFiles(filepath.Join(cRoot, "approved")) + len(appliedRem),
+		"rejected": countMarkdownFiles(filepath.Join(cRoot, "rejected")),
+	}
+	return counts, pendingRem, appliedRem
 }
 
 var nightlySignalCountRe = regexp.MustCompile(`(?m)^##\s+.*\s+\((\d+)\)\s*$`)
@@ -150,7 +387,7 @@ func listVaultDirCandidates(vaultDir, category, query string, limit int) []map[s
 			for _, ln := range strings.Split(txt, "\n") {
 				s := strings.TrimSpace(ln)
 				if strings.HasPrefix(s, "title:") {
-					title = strings.Trim(strings.TrimSpace(strings.TrimPrefix(s, "title:")), `"'`)
+					title = trimYAMLQuote(strings.TrimPrefix(s, "title:"))
 					break
 				}
 				if strings.HasPrefix(s, "# ") {
@@ -191,7 +428,7 @@ func (c spokeConfig) execMemfwAction(ctx context.Context, action string, args ma
 	case "memfw.overview":
 		return execMemfwOverview(ctx, bin, vaultDir)
 	case "memfw.candidates_list":
-		return execMemfwCandidatesList(ctx, bin, vaultDir, args)
+		return execMemfwCandidatesList(vaultDir, args)
 	case "memfw.candidate_preview":
 		return execMemfwCandidatePreview(ctx, bin, vaultDir, args)
 	case "memfw.candidate_apply":
@@ -214,98 +451,63 @@ func (c spokeConfig) execMemfwAction(ctx context.Context, action string, args ma
 }
 
 func execMemfwOverview(ctx context.Context, bin, vaultDir string) (any, error) {
-	cRoot := filepath.Join(vaultDir, "_candidates")
-	counts := map[string]int{
-		"remember": countMarkdownFiles(filepath.Join(cRoot, "remember")),
-		"nightly":  countMarkdownFiles(filepath.Join(cRoot, "nightly")),
-		"approved": countMarkdownFiles(filepath.Join(cRoot, "approved")),
-		"rejected": countMarkdownFiles(filepath.Join(cRoot, "rejected")),
-	}
-	var (
-		st       any
-		statsDoc map[string]any
-		doneSt   = make(chan struct{})
-		doneStat = make(chan struct{})
-	)
-	go func() {
-		defer close(doneSt)
-		st = collectLocalMemfw(ctx)
-	}()
-	go func() {
-		defer close(doneStat)
-		sCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		if raw, err := runCmd(sCtx, bin, "stats", "-r", vaultDir); err == nil {
-			_ = json.Unmarshal(raw, &statsDoc)
+	counts, _, _ := candidateCounts(vaultDir)
+
+	memfwOverviewMu.Lock()
+	if memfwOverviewCache != nil && time.Since(memfwOverviewCacheAt) < 15*time.Second {
+		cached := make(map[string]any, len(memfwOverviewCache))
+		for k, v := range memfwOverviewCache {
+			cached[k] = v
 		}
-	}()
-	<-doneSt
-	<-doneStat
-	return map[string]any{
+		memfwOverviewMu.Unlock()
+		cached["candidates"] = counts
+		return cached, nil
+	}
+	memfwOverviewMu.Unlock()
+
+	// Serialized via memfwCLIMu inside collectLocalMemfw & runMemfwCLI so SQLite never contends.
+	st := collectLocalMemfw(ctx)
+	var statsDoc map[string]any
+	sCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	defer cancel()
+	if raw, err := runMemfwCLI(sCtx, bin, "stats", "-r", vaultDir); err == nil {
+		if j := extractJSONObject(string(raw)); j != "" {
+			_ = json.Unmarshal([]byte(j), &statsDoc)
+		}
+	}
+	res := map[string]any{
 		"ok":         true,
 		"vaultDir":   vaultDir,
 		"status":     st,
 		"stats":      statsDoc,
 		"candidates": counts,
 		"updatedAt":  time.Now().UnixMilli(),
-	}, nil
+	}
+	memfwOverviewMu.Lock()
+	memfwOverviewCache = res
+	memfwOverviewCacheAt = time.Now()
+	memfwOverviewMu.Unlock()
+	return res, nil
 }
 
-func execMemfwCandidatesList(ctx context.Context, bin, vaultDir string, args map[string]any) (any, error) {
+func execMemfwCandidatesList(vaultDir string, args map[string]any) (any, error) {
 	cat := strings.ToLower(strField(args, "category"))
 	if cat == "" {
 		cat = "remember"
 	}
-	query := strings.TrimSpace(strField(args, "query"))
+	query := strings.ToLower(strings.TrimSpace(strField(args, "query")))
 	limit := 50
 	if v, ok := args["limit"].(float64); ok && v >= 1 && v <= 200 {
 		limit = int(v)
 	}
-	cRoot := filepath.Join(vaultDir, "_candidates")
-	counts := map[string]int{
-		"remember": countMarkdownFiles(filepath.Join(cRoot, "remember")),
-		"nightly":  countMarkdownFiles(filepath.Join(cRoot, "nightly")),
-		"approved": countMarkdownFiles(filepath.Join(cRoot, "approved")),
-		"rejected": countMarkdownFiles(filepath.Join(cRoot, "rejected")),
-	}
+	counts, pendingRem, appliedRem := candidateCounts(vaultDir)
 
 	if cat == "remember" {
-		cmdArgs := []string{"candidates", "-r", vaultDir}
-		if inc, _ := args["includeExpired"].(bool); inc {
-			cmdArgs = append(cmdArgs, "--include-expired")
-		}
-		mCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-		defer cancel()
-		raw, err := runCmd(mCtx, bin, cmdArgs...)
-		if err != nil {
-			return nil, fmt.Errorf("memfw candidates failed: %w", err)
-		}
-		var doc struct {
-			Candidates []map[string]any `json:"candidates"`
-		}
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			return nil, errors.New("invalid memfw candidates JSON")
-		}
-		q := strings.ToLower(query)
-		items := make([]map[string]any, 0, len(doc.Candidates))
-		for _, item := range doc.Candidates {
-			p := strField(item, "path")
-			if rel, err := filepath.Rel(vaultDir, p); err == nil {
-				item["relativePath"] = filepath.ToSlash(rel)
-			}
-			if _, hasUp := item["updatedAt"]; !hasUp {
-				if tsStr := strField(item, "created_at"); tsStr != "" {
-					if parsed, err := time.Parse(time.RFC3339, tsStr); err == nil {
-						item["updatedAt"] = parsed.UnixMilli()
-					}
-				} else if fi, err := os.Stat(p); err == nil {
-					item["updatedAt"] = fi.ModTime().UnixMilli()
-				}
-			}
-			item["category"] = "remember"
-			if q != "" {
+		items := make([]map[string]any, 0, min(len(pendingRem), limit))
+		for _, item := range pendingRem {
+			if query != "" {
 				hay := strings.ToLower(strField(item, "title") + " " + strField(item, "body"))
-				if !strings.Contains(hay, q) {
+				if !strings.Contains(hay, query) {
 					continue
 				}
 			}
@@ -315,6 +517,25 @@ func execMemfwCandidatesList(ctx context.Context, bin, vaultDir string, args map
 			}
 		}
 		return map[string]any{"ok": true, "category": cat, "counts": counts, "items": items}, nil
+	}
+
+	if cat == "approved" {
+		dirItems := listVaultDirCandidates(vaultDir, "approved", query, limit)
+		combined := make([]map[string]any, 0, len(appliedRem)+len(dirItems))
+		for _, item := range appliedRem {
+			if query != "" {
+				hay := strings.ToLower(strField(item, "title") + " " + strField(item, "body"))
+				if !strings.Contains(hay, query) {
+					continue
+				}
+			}
+			combined = append(combined, item)
+		}
+		combined = append(combined, dirItems...)
+		if len(combined) > limit {
+			combined = combined[:limit]
+		}
+		return map[string]any{"ok": true, "category": cat, "counts": counts, "items": combined}, nil
 	}
 
 	items := listVaultDirCandidates(vaultDir, cat, query, limit)
@@ -327,9 +548,9 @@ func execMemfwCandidatePreview(ctx context.Context, bin, vaultDir string, args m
 		return nil, err
 	}
 	if strings.HasPrefix(rel, "_candidates/remember/") {
-		mCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		mCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		raw, err := runCmd(mCtx, bin, "candidate-apply", "-r", vaultDir, "--dry-run", abs)
+		raw, err := runMemfwCLI(mCtx, bin, "candidate-apply", "-r", vaultDir, "--dry-run", abs)
 		if err == nil {
 			var doc map[string]any
 			if json.Unmarshal(raw, &doc) == nil {
@@ -366,10 +587,28 @@ func execMemfwCandidateApply(ctx context.Context, bin, vaultDir string, args map
 		cmdArgs = append(cmdArgs, "--override-tombstone")
 	}
 	cmdArgs = append(cmdArgs, abs)
-	mCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	mCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	raw, err := runCmd(mCtx, bin, cmdArgs...)
+	raw, err := runMemfwCLI(mCtx, bin, cmdArgs...)
+	invalidateMemfwOverviewCache()
 	if err != nil {
+		var errDoc map[string]any
+		if j := extractJSONObject(string(raw)); j != "" && json.Unmarshal([]byte(j), &errDoc) == nil {
+			code := strField(errDoc, "error")
+			memID := strField(errDoc, "applied_memory_id")
+			if memID == "" {
+				memID = strField(errDoc, "memory_id")
+			}
+			if code == "already_applied" {
+				if memID != "" {
+					return nil, fmt.Errorf("该候选已采纳入库（编号 %s），无需重复写入", memID)
+				}
+				return nil, errors.New("该候选已采纳入库，无需重复写入")
+			}
+			if code != "" {
+				return nil, fmt.Errorf("采纳入库被拒绝：%s", code)
+			}
+		}
 		return nil, fmt.Errorf("candidate-apply failed: %s", strings.TrimSpace(string(raw)))
 	}
 	var doc map[string]any
@@ -382,6 +621,7 @@ func execMemfwCandidateApply(ctx context.Context, bin, vaultDir string, args map
 }
 
 func execMemfwCandidateReject(vaultDir string, args map[string]any) (any, error) {
+	invalidateMemfwOverviewCache()
 	if bulk, _ := args["bulkEmptyNightly"].(bool); bulk {
 		nightlyDir := filepath.Join(vaultDir, "_candidates", "nightly")
 		dstDir := filepath.Join(vaultDir, "_candidates", "rejected", "nightly")
@@ -423,10 +663,10 @@ func execMemfwCandidateReject(vaultDir string, args map[string]any) (any, error)
 	}
 	dstRel, _ := filepath.Rel(vaultDir, dst)
 	return map[string]any{
-		"ok":          true,
-		"from":        rel,
-		"archivedTo":  filepath.ToSlash(dstRel),
-		"reversible":  true,
+		"ok":         true,
+		"from":       rel,
+		"archivedTo": filepath.ToSlash(dstRel),
+		"reversible": true,
 	}, nil
 }
 
@@ -437,11 +677,11 @@ func execMemfwSearch(ctx context.Context, bin, vaultDir string, args map[string]
 	if v, ok := args["limit"].(float64); ok && v >= 1 && v <= 100 {
 		limit = int(v)
 	}
-	mCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	mCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	if query != "" {
-		raw, err := runCmd(mCtx, bin, "search", "-r", vaultDir, query, "--limit", strconv.Itoa(limit), "--json")
+		raw, err := runMemfwCLI(mCtx, bin, "search", "-r", vaultDir, query, "--limit", strconv.Itoa(limit), "--json")
 		if err != nil {
 			return nil, fmt.Errorf("memfw search failed: %w", err)
 		}
@@ -453,7 +693,7 @@ func execMemfwSearch(ctx context.Context, bin, vaultDir string, args map[string]
 		return doc, nil
 	}
 
-	raw, err := runCmd(mCtx, bin, "list", "-r", vaultDir, "--json")
+	raw, err := runMemfwCLI(mCtx, bin, "list", "-r", vaultDir, "--json")
 	if err != nil {
 		return nil, fmt.Errorf("memfw list failed: %w", err)
 	}
@@ -492,9 +732,9 @@ func execMemfwSearch(ctx context.Context, bin, vaultDir string, args map[string]
 
 func execMemfwShow(ctx context.Context, bin, vaultDir string, args map[string]any) (any, error) {
 	id := strings.TrimSpace(strField(args, "memoryId"))
-	mCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	mCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	raw, err := runCmd(mCtx, bin, "show", "-r", vaultDir, id, "--json")
+	raw, err := runMemfwCLI(mCtx, bin, "show", "-r", vaultDir, id, "--json")
 	if err != nil {
 		return nil, fmt.Errorf("memfw show failed: %w", err)
 	}
@@ -517,9 +757,10 @@ func execMemfwAdd(ctx context.Context, bin, vaultDir string, args map[string]any
 	if priv := strings.ToLower(strField(args, "privacy")); priv == "public" || priv == "shared" || priv == "local-private" {
 		cmdArgs = append(cmdArgs, "--privacy", priv)
 	}
-	mCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	mCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	raw, err := runCmd(mCtx, bin, cmdArgs...)
+	raw, err := runMemfwCLI(mCtx, bin, cmdArgs...)
+	invalidateMemfwOverviewCache()
 	if err != nil {
 		return nil, fmt.Errorf("memfw add failed: %s", strings.TrimSpace(string(raw)))
 	}
@@ -529,9 +770,10 @@ func execMemfwAdd(ctx context.Context, bin, vaultDir string, args map[string]any
 func execMemfwLayerSet(ctx context.Context, bin, vaultDir string, args map[string]any) (any, error) {
 	id := strings.TrimSpace(strField(args, "memoryId"))
 	layer := strings.ToLower(strField(args, "layer"))
-	mCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	mCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	raw, err := runCmd(mCtx, bin, "layer-set", "-r", vaultDir, "--apply", id, layer)
+	raw, err := runMemfwCLI(mCtx, bin, "layer-set", "-r", vaultDir, "--apply", id, layer)
+	invalidateMemfwOverviewCache()
 	if err != nil {
 		return nil, fmt.Errorf("memfw layer-set failed: %s", strings.TrimSpace(string(raw)))
 	}
@@ -543,15 +785,16 @@ func execMemfwDreamRun(ctx context.Context, bin, vaultDir string, args map[strin
 	if mode == "" {
 		mode = "dream"
 	}
-	mCtx, cancel := context.WithTimeout(ctx, 55*time.Second)
+	mCtx, cancel := context.WithTimeout(ctx, 80*time.Second)
 	defer cancel()
 	var raw []byte
 	var err error
 	if mode == "expire" {
-		raw, err = runCmd(mCtx, bin, "candidates-expire", "-r", vaultDir)
+		raw, err = runMemfwCLI(mCtx, bin, "candidates-expire", "-r", vaultDir)
 	} else {
-		raw, err = runCmd(mCtx, bin, "dream", "run", "-r", vaultDir)
+		raw, err = runMemfwCLI(mCtx, bin, "dream", "run", "-r", vaultDir)
 	}
+	invalidateMemfwOverviewCache()
 	if err != nil {
 		return nil, fmt.Errorf("memfw %s failed: %s", mode, strings.TrimSpace(string(raw)))
 	}

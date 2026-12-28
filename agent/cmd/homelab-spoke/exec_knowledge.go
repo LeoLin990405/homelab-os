@@ -38,10 +38,9 @@ func collectLocalMemfw(ctx context.Context) *model.SpokeMemfwStatus {
 			return nil
 		}
 	}
-	mCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	mCtx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(mCtx, bin, "status", "-r", vaultDir, "--json", "--full")
-	raw, err := cmd.Output()
+	raw, err := runMemfwCLIRaw(mCtx, bin, "status", "-r", vaultDir, "--json", "--full")
 	var doc map[string]any
 	if len(raw) > 0 {
 		if j := extractJSONObject(string(raw)); len(j) > 0 {

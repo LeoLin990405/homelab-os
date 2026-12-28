@@ -68,3 +68,66 @@ func TestMemfwCandidateRejectLosslessAndBulkEmptyNightly(t *testing.T) {
 		t.Fatalf("expected non-empty nightly to remain untouched: %v", err)
 	}
 }
+
+func TestRememberCandidateFastParserSeparatesApplied(t *testing.T) {
+	vault := t.TempDir()
+	remDir := filepath.Join(vault, "_candidates", "remember")
+	_ = os.MkdirAll(remDir, 0o755)
+
+	pendingMD := `---
+title: "Pending Candidate"
+tags:
+- "homelab"
+- "storage"
+created_at: "2026-12-27T15:00:00+00:00"
+suggestions:
+- memory_id: "abc123"
+  title: "existing doc"
+  kind: "conflicts"
+  score: 0.02
+---
+
+Pending body text.
+`
+	appliedMD := `---
+title: "Applied Candidate"
+tags:
+- "memfw"
+created_at: "2026-12-25T05:12:49+00:00"
+applied: true
+applied_memory_id: 7f31621a-8744-4631-b0b2-f264d8647155
+status: applied
+---
+
+Already applied body.
+`
+	_ = os.WriteFile(filepath.Join(remDir, "p1.md"), []byte(pendingMD), 0o644)
+	_ = os.WriteFile(filepath.Join(remDir, "a1.md"), []byte(appliedMD), 0o644)
+
+	remRes, err := execMemfwCandidatesList(vault, map[string]any{"category": "remember"})
+	if err != nil {
+		t.Fatalf("remember list failed: %v", err)
+	}
+	remMap := remRes.(map[string]any)
+	counts := remMap["counts"].(map[string]int)
+	if counts["remember"] != 1 || counts["approved"] != 1 {
+		t.Fatalf("expected counts remember=1 approved=1, got %+v", counts)
+	}
+	remItems := remMap["items"].([]map[string]any)
+	if len(remItems) != 1 || remItems[0]["title"] != "Pending Candidate" {
+		t.Fatalf("unexpected pending items: %+v", remItems)
+	}
+	sugs := remItems[0]["suggestions"].([]map[string]any)
+	if len(sugs) != 1 || sugs[0]["memory_id"] != "abc123" {
+		t.Fatalf("expected parsed suggestion, got %+v", sugs)
+	}
+
+	appRes, err := execMemfwCandidatesList(vault, map[string]any{"category": "approved"})
+	if err != nil {
+		t.Fatalf("approved list failed: %v", err)
+	}
+	appItems := appRes.(map[string]any)["items"].([]map[string]any)
+	if len(appItems) != 1 || appItems[0]["applied_memory_id"] != "7f31621a-8744-4631-b0b2-f264d8647155" {
+		t.Fatalf("expected applied candidate in approved list, got %+v", appItems)
+	}
+}

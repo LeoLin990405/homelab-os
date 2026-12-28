@@ -16,6 +16,8 @@ export interface MemfwCandidateItem {
   category: CandidateCategory;
   title: string;
   body?: string;
+  status?: string;
+  applied_memory_id?: string | null;
   tags?: string[];
   related?: string[];
   suggestions?: MemfwCandidateSuggestion[];

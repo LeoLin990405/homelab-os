@@ -349,7 +349,7 @@ export function runControlPlaneAction(
     { action, args },
     {
       credentials: "same-origin",
-      timeoutMs: 32000,
+      timeoutMs: 95000,
     },
   );
 }

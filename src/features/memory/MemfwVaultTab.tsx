@@ -205,8 +205,15 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
       )}
 
       {status.err && (
-        <div className="rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
-          {status.err}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
+          <span>{status.err}</span>
+          <button
+            type="button"
+            onClick={() => runSearch(query, layerFilter)}
+            className="u5-btn u5-btn-secondary h-[24px] px-2 text-[length:var(--u5-fs-xs)]"
+          >
+            {tr("重试")}
+          </button>
         </div>
       )}
       {status.notice && (
