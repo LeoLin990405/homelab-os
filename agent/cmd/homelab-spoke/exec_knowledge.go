@@ -33,117 +33,76 @@ var (
 
 func collectLocalMemfw(ctx context.Context) *model.SpokeMemfwStatus {
 	memfwStatusCacheMu.Lock()
-	if memfwStatusCache != nil && time.Since(memfwStatusCacheAt) < 30*time.Second {
+	if memfwStatusCache != nil && time.Since(memfwStatusCacheAt) < 15*time.Second {
 		cp := *memfwStatusCache
 		memfwStatusCacheMu.Unlock()
 		return &cp
 	}
 	memfwStatusCacheMu.Unlock()
 
-	bin := findMemfwBin()
-	if bin == "" {
+	vaultDir := findMemfwVaultDir()
+	if vaultDir == "" {
 		return nil
 	}
 	home, _ := os.UserHomeDir()
-	vaultDir := filepath.Join(home, ".local", "share", "memfw", "fleet-vault")
-	if _, err := os.Stat(vaultDir); err != nil {
-		vaultDir = filepath.Join(home, ".local", "share", "memfw", "vault")
-		if _, err := os.Stat(vaultDir); err != nil {
-			return nil
-		}
+	out := &model.SpokeMemfwStatus{
+		Available: true,
+		State:     "ok",
 	}
-	mCtx, cancel := context.WithTimeout(ctx, 22*time.Second)
-	defer cancel()
-	raw, err := runMemfwCLIRaw(mCtx, bin, "status", "-r", vaultDir, "--json", "--full")
-	var doc map[string]any
-	if len(raw) > 0 {
-		if j := extractJSONObject(string(raw)); len(j) > 0 {
-			_ = json.Unmarshal([]byte(j), &doc)
-		}
-	}
-	if len(doc) == 0 {
-		msg := "invalid memfw status JSON"
-		if err != nil {
-			msg = err.Error()
-		}
-		return &model.SpokeMemfwStatus{Available: false, Error: msg}
-	}
-	out := &model.SpokeMemfwStatus{Available: true}
-	if ov, ok := doc["overall"].(map[string]any); ok {
-		out.State = strField(ov, "state")
-	}
-	segs, _ := doc["segments"].(map[string]any)
-	if memSeg, ok := segs["memories"].(map[string]any); ok {
-		if d, ok := memSeg["data"].(map[string]any); ok {
-			out.Memories = int(numField(d, "memories"))
-			out.MemoryDocs = int(numField(d, "memory_documents"))
-			out.ChangeEvents = int(numField(d, "change_event_documents"))
-			out.ConflictsOpen = int(numField(d, "conflicts_open"))
-		}
-	}
-	if candSeg, ok := segs["candidates"].(map[string]any); ok {
-		if d, ok := candSeg["data"].(map[string]any); ok {
-			out.PendingCandidates = int(numField(d, "pending_total"))
-		}
-	}
+
+	// 1. Exact candidate queue count in ~1ms (pure Go, lock-free).
 	if counts, _, _ := candidateCounts(vaultDir); counts != nil {
-		// Show truly pending human-review remember candidates (excluding applied & empty nightly).
 		out.PendingCandidates = counts["remember"]
 	}
-	// When --full flags memories:corrupt (e.g. externally deleted old files), its memories
-	// segment returns empty data; fall back to fast `memfw status --json` for accurate counts.
-	if out.Memories == 0 {
-		sCtx, sCancel := context.WithTimeout(ctx, 12*time.Second)
-		defer sCancel()
-		if rawShort, errShort := runMemfwCLIRaw(sCtx, bin, "status", "-r", vaultDir, "--json"); errShort == nil || len(rawShort) > 0 {
-			if j := extractJSONObject(string(rawShort)); j != "" {
-				var shortDoc map[string]any
-				if json.Unmarshal([]byte(j), &shortDoc) == nil {
-					if m := int(numField(shortDoc, "memories")); m > 0 {
-						out.Memories = m
-						out.MemoryDocs = int(numField(shortDoc, "memory_documents"))
-						out.ChangeEvents = int(numField(shortDoc, "change_event_documents"))
-					}
+
+	// 2. Fast read-only SQLite query against index.sqlite3 (~15ms, zero .memfw.lock contention).
+	idxPath := filepath.Join(vaultDir, "index.sqlite3")
+	if fi, err := os.Stat(idxPath); err == nil {
+		out.VaultDiskMB = round1(float64(fi.Size()) / (1024 * 1024))
+		if py, err := exec.LookPath("python3"); err == nil {
+			qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+			defer cancel()
+			script := `import json,sqlite3,sys; c=sqlite3.connect(f"file:{sys.argv[1]}?mode=ro",uri=True,timeout=2); tot,ce=c.execute("SELECT count(*), COALESCE(sum(CASE WHEN title LIKE 'feedback-change-event-%' THEN 1 ELSE 0 END),0) FROM memory_rows").fetchone(); print(json.dumps({"m":tot,"ce":ce}))`
+			if raw, err := runCmd(qCtx, py, "-c", script, idxPath); err == nil {
+				var q struct {
+					M  int `json:"m"`
+					CE int `json:"ce"`
+				}
+				if json.Unmarshal(raw, &q) == nil && q.M > 0 {
+					out.Memories = q.M
+					out.ChangeEvents = q.CE
+					out.MemoryDocs = max(0, q.M-q.CE)
 				}
 			}
 		}
-	}
-	// Vault is online and serving memories even if fsck sees historical missing files -> report degraded, not offline error.
-	if out.Memories > 0 && strings.EqualFold(out.State, "error") {
+	} else {
 		out.State = "degraded"
-		out.Error = "检测到少量历史记忆文件已从磁盘移除，主体检索正常，可按需运行索引校验"
+		out.Error = "记忆索引尚未建立，可按需运行索引同步"
 	}
-	if tierSeg, ok := segs["tiers"].(map[string]any); ok {
-		if d, ok := tierSeg["data"].(map[string]any); ok {
-			if b := numField(d, "physical_disk_bytes"); b > 0 {
-				out.VaultDiskMB = round1(b / (1024 * 1024))
-			}
-		}
-	}
-	if convSeg, ok := segs["conversations"].(map[string]any); ok {
-		if d, ok := convSeg["data"].(map[string]any); ok {
-			if ep, ok := d["episodes"].(map[string]any); ok {
-				out.EpisodesDone = int(numField(ep, "done"))
-				out.EpisodesPending = int(numField(ep, "pending"))
-			}
-			if lr, ok := d["last_run"].(map[string]any); ok {
-				out.LastRunStatus = strField(lr, "status")
-			}
-			if s24, ok := d["summaries_24h"].(map[string]any); ok {
-				for _, v := range s24 {
-					if f, ok := v.(float64); ok {
-						out.Summaries24h += int(f)
-					}
+
+	// Fallback to direct directory count if index.sqlite3 query returned 0.
+	if out.Memories == 0 {
+		if entries, err := os.ReadDir(filepath.Join(vaultDir, "memories")); err == nil {
+			n := 0
+			for _, e := range entries {
+				if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
+					n++
 				}
 			}
+			out.Memories = n
 		}
 	}
+
+	// 3. Fast read-only conversation store counts (~100ms).
 	enrichConversationCounts(ctx, home, out)
-	memfwStatusCacheMu.Lock()
-	cp := *out
-	memfwStatusCache = &cp
-	memfwStatusCacheAt = time.Now()
-	memfwStatusCacheMu.Unlock()
+
+	if out.Available && out.Memories > 0 {
+		memfwStatusCacheMu.Lock()
+		cp := *out
+		memfwStatusCache = &cp
+		memfwStatusCacheAt = time.Now()
+		memfwStatusCacheMu.Unlock()
+	}
 	return out
 }
 
