@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import {
+  humanizeCandidateCategory,
+  humanizeMemoryTag,
+  humanizeMemoryTitle,
+  humanizeSuggestionKind,
+  summarizeCandidateBody,
+} from "../../semantic/index.ts";
+import {
   applyMemfwCandidate,
   fetchMemfwCandidates,
   previewMemfwCandidate,
@@ -12,6 +19,12 @@ import {
 function fmtTime(ms?: number): string {
   if (!ms) return "";
   return new Date(ms).toLocaleDateString([], { month: "2-digit", day: "2-digit" });
+}
+
+function fmtFullDate(ms?: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function CandidateDetailPane({
@@ -38,24 +51,41 @@ function CandidateDetailPane({
   const canReject = (item.category === "remember" || item.category === "nightly") && !isApplied;
   const rawMd = typeof previewData?.rawMarkdown === "string" ? previewData.rawMarkdown : null;
   const fullBody = rawMd || (typeof previewData?.body === "string" ? previewData.body : item.body) || "";
+  const humanTitle = humanizeMemoryTitle(item.title);
+  const conflictCount = (item.suggestions ?? []).filter((s) => s.kind === "conflicts").length;
+  const summary = summarizeCandidateBody(fullBody, {
+    category: item.category,
+    signalCount: item.signalCount,
+    conflictCount,
+  });
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--u5-hairline)] pb-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{item.title}</h2>
+            {humanTitle.kindLabel && (
+              <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">{humanTitle.kindLabel}</span>
+            )}
+            <h2
+              title={humanTitle.raw || item.title}
+              className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]"
+            >
+              {humanTitle.displayTitle}
+            </h2>
             {isApplied && (
               <span className="u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">
-                {item.applied_memory_id
-                  ? tr("已采纳入库 · {0}", item.applied_memory_id.slice(0, 13))
-                  : tr("已采纳入库")}
+                {tr("已采纳入库")}
               </span>
             )}
           </div>
-          <span className="truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {item.relativePath}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            <span>{humanizeCandidateCategory(item.category)}</span>
+            {item.updatedAt && <span>· {fmtFullDate(item.updatedAt)}</span>}
+            {typeof item.signalCount === "number" && (
+              <span>· {item.signalCount > 0 ? tr("发现 {0} 条新线索", item.signalCount) : tr("无新增线索")}</span>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -64,7 +94,7 @@ function CandidateDetailPane({
             onClick={onPreview}
             className="u5-btn u5-btn-secondary h-[28px] px-2.5 text-[length:var(--u5-fs-xs)]"
           >
-            {busyAction === "preview" ? tr("预检中…") : tr("预检全文")}
+            {busyAction === "preview" ? tr("核对中…") : tr("核对全文")}
           </button>
           {canReject && (
             <button
@@ -94,7 +124,7 @@ function CandidateDetailPane({
                 onClick={onApply}
                 className="u5-btn u5-btn-primary h-[28px] px-3 text-[length:var(--u5-fs-xs)]"
               >
-                {busyAction === "apply" ? tr("写入中…") : tr("确认写入权威库")}
+                {busyAction === "apply" ? tr("写入中…") : tr("确认写入记忆库")}
               </button>
               <button
                 type="button"
@@ -111,45 +141,77 @@ function CandidateDetailPane({
       {(item.tags?.length ?? 0) > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {item.tags!.map((tag) => (
-            <span key={tag} className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
-              #{tag}
+            <span key={tag} title={tag} className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+              {humanizeMemoryTag(tag)}
             </span>
           ))}
         </div>
       )}
 
-      <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] p-3.5">
-        <pre className="max-h-[340px] overflow-auto whitespace-pre-wrap break-words u5-mono text-[length:var(--u5-fs-xs)] leading-relaxed text-[var(--u5-ink)]">
-          {fullBody || tr("暂无正文预览，点击上方「预检全文」读取完整内容")}
-        </pre>
+      {summary.bullets.length > 0 && (
+        <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3.5 text-[length:var(--u5-fs-xs)]">
+          <span className="font-semibold text-[var(--u5-ink)]">{tr("要点解读")}</span>
+          {summary.bullets.map((b) => (
+            <div key={`${b.label}-${b.text}`} className="flex gap-2 leading-relaxed">
+              <span className="shrink-0 text-[var(--u5-ink-3)]">{b.label}：</span>
+              <span className="text-[var(--u5-ink-2)]">{b.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
+          {summary.isTechnicalLog ? tr("原始英文任务记录") : tr("完整记录正文")}
+        </span>
+        <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] p-3.5">
+          <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap break-words u5-mono text-[length:var(--u5-fs-xs)] leading-relaxed text-[var(--u5-ink)]">
+            {fullBody || tr("暂无正文预览，点击上方「核对全文」读取完整内容")}
+          </pre>
+        </div>
       </div>
 
       {(item.suggestions?.length ?? 0) > 0 && (
         <div className="flex flex-col gap-2">
           <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-            {tr("关联与潜在冲突提示")} ({item.suggestions!.length})
+            {tr("关联与可能冲突的旧记忆")} ({item.suggestions!.length})
           </span>
           <div className="divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
-            {item.suggestions!.slice(0, 6).map((s) => (
-              <div key={`${s.memory_id}-${s.kind}`} className="flex items-center justify-between gap-2 py-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={`u5-badge shrink-0 ${
-                      s.kind === "conflicts"
-                        ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                        : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]"
-                    }`}
-                  >
-                    {s.kind === "conflicts" ? tr("可能冲突") : tr("相关记忆")}
-                  </span>
-                  <span className="truncate text-[var(--u5-ink)]">{s.title}</span>
+            {item.suggestions!.slice(0, 6).map((s) => {
+              const sHuman = humanizeMemoryTitle(s.title);
+              return (
+                <div key={`${s.memory_id}-${s.kind}`} className="flex items-center justify-between gap-2 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`u5-badge shrink-0 ${
+                        s.kind === "conflicts"
+                          ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                          : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]"
+                      }`}
+                    >
+                      {humanizeSuggestionKind(s.kind)}
+                    </span>
+                    {sHuman.kindLabel && (
+                      <span className="shrink-0 text-[var(--u5-ink-3)]">{sHuman.kindLabel}</span>
+                    )}
+                    <span title={s.title} className="truncate text-[var(--u5-ink)]">
+                      {sHuman.displayTitle}
+                    </span>
+                  </div>
                 </div>
-                <span className="u5-mono shrink-0 text-[var(--u5-ink-3)]">{s.memory_id}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
+
+      <details className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+        <summary className="cursor-pointer hover:text-[var(--u5-ink-2)]">{tr("查看原始文件路径与编号")}</summary>
+        <div className="mt-1.5 flex flex-col gap-1 u5-mono">
+          <span>{item.relativePath}</span>
+          {item.applied_memory_id && <span>{tr("入库编号：{0}", item.applied_memory_id)}</span>}
+        </div>
+      </details>
     </div>
   );
 }
@@ -334,6 +396,7 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
               {items.map((it) => {
                 const active = it.relativePath === selected?.relativePath;
                 const conflicts = (it.suggestions ?? []).filter((s) => s.kind === "conflicts").length;
+                const itemTitle = humanizeMemoryTitle(it.title);
                 return (
                   <button
                     key={it.relativePath}
@@ -348,8 +411,11 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">
-                        {it.title}
+                      <span
+                        title={itemTitle.raw || it.title}
+                        className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]"
+                      >
+                        {itemTitle.displayTitle}
                       </span>
                       <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                         {fmtTime(it.updatedAt)}
@@ -369,12 +435,12 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
                               : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
                           }`}
                         >
-                          {it.signalCount > 0 ? tr("{0} 条信号", it.signalCount) : tr("空白摘要")}
+                          {it.signalCount > 0 ? tr("{0} 条新线索", it.signalCount) : tr("无新增线索")}
                         </span>
                       )}
                       {(it.tags ?? []).slice(0, 2).map((tag) => (
-                        <span key={tag} className="truncate">
-                          #{tag}
+                        <span key={tag} title={tag} className="truncate">
+                          {humanizeMemoryTag(tag)}
                         </span>
                       ))}
                     </div>

@@ -10,3 +10,4 @@ export * from "./network.ts";
 export * from "./system.ts";
 export * from "./compute.ts";
 export * from "./fields.ts";
+export * from "./memory.ts";

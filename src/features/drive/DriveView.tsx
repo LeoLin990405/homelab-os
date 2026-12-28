@@ -196,7 +196,7 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
                 onClick={() => onOpenMemory("candidates")}
                 className="u5-side-item !-mx-2.5 !w-[calc(100%+20px)] !px-2.5 text-[var(--u5-blue)]"
               >
-                <span>{tr("前往 memfw 记忆工作台 →")}</span>
+                <span>{tr("前往长期记忆工作台 →")}</span>
               </button>
             </div>
           )}
@@ -268,7 +268,7 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
           {section === "knowledge" && (
             <section className="flex flex-col items-start gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-5">
               <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-                {tr("memfw 记忆与向量库已独立升级为「记忆工作台」")}
+                {tr("长期记忆与向量库已独立升级为「记忆工作台」")}
               </div>
               <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
                 {tr("可在独立工作台中直接审阅候选记忆、浏览检索权威库、调整记忆层级并触发 Dream 与全闪向量化流水线。")}

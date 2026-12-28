@@ -47,7 +47,7 @@ export function MemfwWorkspaceView({
       setOpState((s) => ({
         ...s,
         busy: "",
-        notice: mode === "dream" ? tr("离线整理（Dream）已完成，新候选已进入待审队列") : tr("已标记超过 30 天的过期候选"),
+        notice: mode === "dream" ? tr("离线记忆整理已完成，新候选已进入待审队列") : tr("已标记超过 30 天未审阅的过期候选"),
       }));
       loadOverview();
     } catch (e) {
@@ -82,10 +82,10 @@ export function MemfwWorkspaceView({
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
-              {tr("memfw 记忆与候选审阅工作台")}
+              {tr("长期记忆与候选审阅")}
             </h1>
             <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-              {tr("独立管理 AI 长期记忆库、人工审阅与采纳候选记录、触发离线整理与全闪向量化流水线")}
+              {tr("集中管理 AI 长期记忆库，由你直接审阅候选记忆去留，并按需触发离线整理与索引同步")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -95,7 +95,7 @@ export function MemfwWorkspaceView({
               onClick={() => void handleDream("dream")}
               className="u5-btn u5-btn-secondary h-[30px] px-2.5 text-[length:var(--u5-fs-xs)]"
             >
-              {opState.busy === "dream" ? tr("整理中…") : tr("运行 Dream 整理")}
+              {opState.busy === "dream" ? tr("整理中…") : tr("运行离线整理")}
             </button>
             <button
               type="button"
@@ -103,7 +103,7 @@ export function MemfwWorkspaceView({
               onClick={() => void handleVectorRun()}
               className="u5-btn u5-btn-secondary h-[30px] px-2.5 text-[length:var(--u5-fs-xs)]"
             >
-              {opState.busy === "vector" ? tr("同步中…") : tr("触发向量化")}
+              {opState.busy === "vector" ? tr("同步中…") : tr("同步向量索引")}
             </button>
             <button
               type="button"
@@ -159,17 +159,17 @@ export function MemfwWorkspaceView({
           </div>
 
           <div className="flex flex-col gap-1 py-3.5 lg:pl-5">
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("全闪检索底座")}</span>
+            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("全闪检索服务")}</span>
             <div className="flex items-baseline gap-2">
               <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
                 {knowledge?.lancedb?.online ? tr("在线") : tr("待检")}
               </span>
               <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                {knowledge?.lancedb?.chunks ? tr("{0} 切片", knowledge.lancedb.chunks.toLocaleString("en-US")) : ""}
+                {knowledge?.lancedb?.chunks ? tr("已索引 {0} 段", knowledge.lancedb.chunks.toLocaleString("en-US")) : ""}
               </span>
             </div>
             <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {tr("Qdrant {0} 向量点", (knowledge?.qdrant?.points ?? 0).toLocaleString("en-US"))}
+              {tr("记忆语义索引 {0} 条", (knowledge?.qdrant?.points ?? 0).toLocaleString("en-US"))}
             </div>
           </div>
         </section>

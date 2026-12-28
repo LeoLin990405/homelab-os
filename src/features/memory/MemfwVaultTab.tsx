@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import {
+  humanizeMemoryLayer,
+  humanizeMemoryPrivacy,
+  humanizeMemoryTag,
+  humanizeMemoryTier,
+  humanizeMemoryTitle,
+  summarizeCandidateBody,
+} from "../../semantic/index.ts";
+import {
   addMemfwMemory,
   searchMemfwMemories,
   setMemfwMemoryLayer,
@@ -9,17 +17,6 @@ import {
   type MemfwMemoryDetail,
   type MemfwMemoryListItem,
 } from "./memfwApi";
-
-function layerLabel(layer?: string): string {
-  switch (layer) {
-    case "anchor":
-      return tr("核心锚点");
-    case "consolidated":
-      return tr("已沉淀");
-    default:
-      return tr("当前活跃");
-  }
-}
 
 export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
   const [query, setQuery] = useState("");
@@ -68,7 +65,7 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
       await setMemfwMemoryLayer(detail.id, nextLayer);
       setDetail((prev) => (prev ? { ...prev, layer: nextLayer } : prev));
       setResults((prev) => prev.map((r) => (r.id === detail.id ? { ...r, layer: nextLayer } : r)));
-      setStatus((s) => ({ ...s, busy: "", notice: tr("已将该记忆调整至「{0}」层", layerLabel(nextLayer)) }));
+      setStatus((s) => ({ ...s, busy: "", notice: tr("已将该记忆调整至「{0}」层", humanizeMemoryLayer(nextLayer)) }));
       onMutated();
     } catch (e) {
       setStatus((s) => ({ ...s, busy: "", err: e instanceof Error ? e.message : tr("调整层级失败") }));
@@ -106,7 +103,7 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={tr("全文检索权威记忆库（BM25）…")}
+              placeholder={tr("搜索已确认的长期记忆…")}
               className="h-[30px] w-[240px] rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none focus:border-[var(--u5-blue)]"
             />
             <button type="submit" className="u5-btn u5-btn-secondary h-[30px] px-3 text-[length:var(--u5-fs-xs)]">
@@ -117,7 +114,7 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
           <div className="flex items-center gap-1">
             {[
               { id: "all", label: tr("全部层级") },
-              { id: "current", label: tr("当前活跃") },
+              { id: "current", label: tr("近期活跃") },
               { id: "consolidated", label: tr("已沉淀") },
               { id: "anchor", label: tr("核心锚点") },
             ].map((item) => (
@@ -172,7 +169,7 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
                       : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]"
                   }`}
                 >
-                  {layerLabel(lv)}
+                  {humanizeMemoryLayer(lv)}
                 </button>
               ))}
             </div>
@@ -232,6 +229,8 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
             <div className="max-h-[540px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-y border-[var(--u5-hairline)]">
               {results.map((m) => {
                 const active = m.id === selectedId;
+                const mTitle = humanizeMemoryTitle(m.title);
+                const tierText = humanizeMemoryTier(m.tier);
                 return (
                   <button
                     key={m.id}
@@ -242,16 +241,21 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">
-                        {m.title}
+                      <span
+                        title={mTitle.raw || m.title}
+                        className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]"
+                      >
+                        {mTitle.displayTitle}
                       </span>
                       <span className="u5-badge shrink-0 bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
-                        {layerLabel(m.layer)}
+                        {humanizeMemoryLayer(m.layer)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                      <span>{m.id}</span>
-                      {typeof m.score === "number" && <span>{tr("相关度 {0}", m.score.toFixed(2))}</span>}
+                    <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                      <span>{[mTitle.kindLabel, tierText].filter(Boolean).join(" · ") || tr("长期记忆")}</span>
+                      {typeof m.score === "number" && (
+                        <span className="u5-mono">{tr("匹配度 {0}%", Math.min(100, Math.round(m.score * 100)))}</span>
+                      )}
                     </div>
                   </button>
                 );
@@ -261,43 +265,87 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
         </div>
 
         <div className="lg:col-span-7 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-6">
-          {detail ? (
-            <div className="flex flex-col gap-3.5">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--u5-hairline)] pb-3">
-                <div className="min-w-0">
-                  <h2 className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{detail.title}</h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                    <span>{detail.id}</span>
-                    {detail.tier && <span>· {detail.tier === "hot" ? tr("热层") : tr("冷层")}</span>}
-                    {detail.privacy && <span>· {detail.privacy}</span>}
+          {detail ? (() => {
+            const dTitle = humanizeMemoryTitle(detail.title);
+            const dSummary = summarizeCandidateBody(detail.body || "");
+            const metaLine = [
+              dTitle.kindLabel,
+              humanizeMemoryTier(detail.tier),
+              humanizeMemoryPrivacy(detail.privacy),
+            ].filter(Boolean);
+            return (
+              <div className="flex flex-col gap-3.5">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--u5-hairline)] pb-3">
+                  <div className="min-w-0">
+                    <h2
+                      title={dTitle.raw || detail.title}
+                      className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]"
+                    >
+                      {dTitle.displayTitle}
+                    </h2>
+                    {metaLine.length > 0 && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                        <span>{metaLine.join(" · ")}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {(["current", "consolidated", "anchor"] as const).map((lv) => (
+                      <button
+                        key={lv}
+                        type="button"
+                        disabled={status.busy === "layer" || detail.layer === lv}
+                        onClick={() => void handleLayerChange(lv)}
+                        className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 text-[length:var(--u5-fs-xs)] ${
+                          detail.layer === lv
+                            ? "bg-[var(--u5-selected)] font-medium text-[var(--u5-blue)]"
+                            : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
+                        }`}
+                      >
+                        {humanizeMemoryLayer(lv)}
+                      </button>
+                    ))}
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  {(["current", "consolidated", "anchor"] as const).map((lv) => (
-                    <button
-                      key={lv}
-                      type="button"
-                      disabled={status.busy === "layer" || detail.layer === lv}
-                      onClick={() => void handleLayerChange(lv)}
-                      className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 text-[length:var(--u5-fs-xs)] ${
-                        detail.layer === lv
-                          ? "bg-[var(--u5-selected)] font-medium text-[var(--u5-blue)]"
-                          : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
-                      }`}
-                    >
-                      {layerLabel(lv)}
-                    </button>
-                  ))}
-                </div>
-              </div>
 
-              <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] p-3.5">
-                <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap break-words u5-mono text-[length:var(--u5-fs-xs)] leading-relaxed text-[var(--u5-ink)]">
-                  {detail.body || tr("无正文内容")}
-                </pre>
+                {(detail.tags?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {detail.tags!.map((tag) => (
+                      <span key={tag} title={tag} className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+                        {humanizeMemoryTag(tag)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {dSummary.bullets.length > 0 && (
+                  <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3 text-[length:var(--u5-fs-xs)]">
+                    <span className="font-semibold text-[var(--u5-ink)]">{tr("要点解读")}</span>
+                    {dSummary.bullets.map((b) => (
+                      <div key={`${b.label}-${b.text}`} className="flex gap-2 leading-relaxed">
+                        <span className="shrink-0 text-[var(--u5-ink-3)]">{b.label}：</span>
+                        <span className="text-[var(--u5-ink-2)]">{b.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] p-3.5">
+                  <pre className="max-h-[380px] overflow-auto whitespace-pre-wrap break-words u5-mono text-[length:var(--u5-fs-xs)] leading-relaxed text-[var(--u5-ink)]">
+                    {detail.body || tr("无正文内容")}
+                  </pre>
+                </div>
+
+                <details className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                  <summary className="cursor-pointer hover:text-[var(--u5-ink-2)]">{tr("查看技术编号与原始名称")}</summary>
+                  <div className="mt-1.5 flex flex-col gap-1 u5-mono">
+                    <span>{tr("记忆编号：{0}", detail.id)}</span>
+                    {dTitle.raw && <span>{tr("原始名称：{0}", dTitle.raw)}</span>}
+                  </div>
+                </details>
               </div>
-            </div>
-          ) : (
+            );
+          })() : (
             <div className="py-8 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
               {tr("在左侧选择一条记忆查看完整正文并管理层级")}
             </div>
