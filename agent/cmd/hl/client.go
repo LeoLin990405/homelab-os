@@ -405,16 +405,21 @@ type EnergySummary struct {
 	EstMonthlyKwh  float64 `json:"estMonthlyKwh"`
 	EstDailyCost   float64 `json:"estDailyCost"`
 	EstMonthlyCost float64 `json:"estMonthlyCost"`
-	PeakPower24hW  float64 `json:"peakPower24hW"`
-	PlugCount      int     `json:"plugCount"`
-	OnlinePlugs    int     `json:"onlinePlugs"`
+	PeakPower24hW     float64 `json:"peakPower24hW"`
+	PlugCount         int     `json:"plugCount"`
+	OnlinePlugs       int     `json:"onlinePlugs"`
+	RootPlugCount     int     `json:"rootPlugCount,omitempty"`
+	ExcludedPlugCount int     `json:"excludedPlugCount,omitempty"`
 }
 
 // EnergyPlugItem mirrors one smart plug row in GET /api/v2/energy.
 type EnergyPlugItem struct {
-	ID           string   `json:"id"`
-	Alias        string   `json:"alias"`
-	IEEEAddr     string   `json:"ieeeAddr,omitempty"`
+	ID                string   `json:"id"`
+	Alias             string   `json:"alias"`
+	ParentID          string   `json:"parentId,omitempty"`
+	ParentAlias       string   `json:"parentAlias,omitempty"`
+	ExcludedFromTotal bool     `json:"excludedFromTotal,omitempty"`
+	IEEEAddr          string   `json:"ieeeAddr,omitempty"`
 	Model        string   `json:"model,omitempty"`
 	Vendor       string   `json:"vendor,omitempty"`
 	State        string   `json:"state"`

@@ -39,6 +39,14 @@ test("sortPlugsByPower and buildPlugShareSegments rank plugs and compute shares"
   assert.equal(segs[0].sharePct, 75);
   assert.equal(segs[1].id, "p2");
   assert.equal(segs[1].sharePct, 25);
+
+  const cascaded = [
+    { id: "root", alias: "Master", state: "ON", powerW: 260, voltageV: 230, currentA: 1.1, energyKwh: 500, todayKwh: 2, estDailyKwh: 6.24, estDailyCost: 4.24, sharePct: 100 },
+    { id: "sub1", alias: "Sub 1", parentId: "root", parentAlias: "Master", excludedFromTotal: true, state: "ON", powerW: 220, voltageV: 230, currentA: 0.9, energyKwh: 400, todayKwh: 1.8, estDailyKwh: 5.28, estDailyCost: 3.59, sharePct: 84.6 },
+  ];
+  const dedupSegs = helpers.buildPlugShareSegments(cascaded);
+  assert.deepEqual(dedupSegs.map((s) => s.id), ["root"]);
+  assert.equal(dedupSegs[0].sharePct, 100);
 });
 
 test("buildPowerTrendGeometry handles empty, single-point, and multi-point histories", () => {

@@ -318,3 +318,57 @@ func TestEnergyHistoryCap500Downsample(t *testing.T) {
 		t.Fatal("most recent sample must be preserved after downsampling")
 	}
 }
+
+func TestEnergyCascadedPlugDeduplication(t *testing.T) {
+	frames := [][]byte{
+		[]byte(`{"topic":"bridge/state","payload":{"state":"online"}}`),
+		[]byte(`{"topic":"tiny_plug_02","payload":{"state":"ON","power":260.0,"voltage":232,"current":1.15,"energy":400.0}}`),
+		[]byte(`{"topic":"smart_plug_04","payload":{"state":"ON","power":228.0,"voltage":232,"current":1.00,"energy":350.0}}`),
+		[]byte(`{"topic":"smart_plug_05","payload":{"state":"ON","power":102.0,"voltage":232,"current":0.45,"energy":150.0}}`),
+		[]byte(`{"topic":"orphan_child","payload":{"state":"ON","power":20.0,"voltage":232,"current":0.10,"energy":10.0}}`),
+	}
+	var hits atomic.Int32
+	wsSrv := startFakeZ2MWSServer(t, frames, &hits)
+	wsURL := "ws" + strings.TrimPrefix(wsSrv.URL, "http") + "/api"
+	a, h := buildEnergyTestAgent(t, wsURL)
+	a.life.site.Energy.PlugAliases["tiny_plug_02"] = "Rack Root #02"
+	a.life.site.Energy.PlugParents = map[string]string{
+		"smart_plug_04": "tiny_plug_02",
+		"smart_plug_05": "smart_plug_04",
+		"orphan_child":  "missing_parent",
+	}
+
+	rec := httptest.NewRecorder()
+	h.handleV2Energy(rec, withReadAuth(httptest.NewRequest(http.MethodGet, "/api/v2/energy?refresh=1", nil)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v2/energy want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp energy.FleetResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode energy response: %v", err)
+	}
+	// Total must sum only root plugs (tiny_plug_02=260W + orphan_child=20W = 280W);
+	// smart_plug_04 and smart_plug_05 are cascaded children and excluded from totals.
+	if resp.Summary.TotalPowerW != 280.0 || resp.Summary.TotalEnergyKwh != 410.0 || resp.Summary.TotalCurrentA != 1.25 {
+		t.Fatalf("deduplicated totals mismatch: %+v", resp.Summary)
+	}
+	if resp.Summary.RootPlugCount != 2 || resp.Summary.ExcludedPlugCount != 2 || resp.Summary.PlugCount != 4 {
+		t.Fatalf("root/excluded plug counts mismatch: %+v", resp.Summary)
+	}
+	byID := make(map[string]energy.PlugItem, len(resp.Plugs))
+	for _, p := range resp.Plugs {
+		byID[p.ID] = p
+	}
+	if byID["tiny_plug_02"].ExcludedFromTotal {
+		t.Fatal("root plug tiny_plug_02 must not be excluded")
+	}
+	if !byID["smart_plug_04"].ExcludedFromTotal || byID["smart_plug_04"].ParentAlias != "Rack Root #02" {
+		t.Fatalf("smart_plug_04 cascade metadata mismatch: %+v", byID["smart_plug_04"])
+	}
+	if !byID["smart_plug_05"].ExcludedFromTotal || byID["smart_plug_05"].ParentID != "smart_plug_04" {
+		t.Fatalf("smart_plug_05 cascade metadata mismatch: %+v", byID["smart_plug_05"])
+	}
+	if byID["orphan_child"].ExcludedFromTotal {
+		t.Fatal("orphan_child whose parent is absent must safely fall back to included")
+	}
+}

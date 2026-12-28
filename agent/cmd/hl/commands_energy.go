@@ -65,8 +65,12 @@ func renderFleetEnergy(w io.Writer, res FleetEnergyResponse) error {
 		}
 	}
 
-	fmt.Fprintf(w, "Total Power:          %.1f W (avg %.1f V, %.2f A, %d/%d plugs online)\n",
-		s.TotalPowerW, s.AvgVoltageV, s.TotalCurrentA, s.OnlinePlugs, s.PlugCount)
+	dedupNote := ""
+	if s.ExcludedPlugCount > 0 {
+		dedupNote = fmt.Sprintf(", %d root + %d sub-plugs deduped", s.RootPlugCount, s.ExcludedPlugCount)
+	}
+	fmt.Fprintf(w, "Total Power:          %.1f W (avg %.1f V, %.2f A, %d/%d plugs online%s)\n",
+		s.TotalPowerW, s.AvgVoltageV, s.TotalCurrentA, s.OnlinePlugs, s.PlugCount, dedupNote)
 	fmt.Fprintf(w, "Today / Est Daily:    %.2f / %.2f kWh (est %s%.2f/day @ %s%.2f/kWh)\n",
 		s.TodayKwh, s.EstDailyKwh, cur, s.EstDailyCost, cur, res.TariffRmbPerKwh)
 	fmt.Fprintf(w, "Est Monthly:          %.1f kWh (%s%.2f/mo)\n",
@@ -101,6 +105,9 @@ func renderFleetEnergy(w io.Writer, res FleetEnergyResponse) error {
 			lqi = fmt.Sprintf("%d", *p.LQI)
 		}
 		alias := orDash(oneLine(p.Alias))
+		if p.ExcludedFromTotal {
+			alias = "↳ " + alias
+		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%.1fW\t%.1f%%\t%.2fkWh\t%s\t%s\t%s\t%s\n",
 			p.ID, trunc(alias, 24), strings.ToUpper(orDash(p.State)),
 			p.PowerW, p.SharePct, p.EnergyKwh, volt, curr, temp, lqi)

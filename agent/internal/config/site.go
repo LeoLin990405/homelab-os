@@ -126,6 +126,7 @@ type NASSpindownConfig struct {
 	LowPowerIdleMinutes int      `json:"lowPowerIdleMinutes,omitempty"` // default 10
 	FullIdleMinutes     int      `json:"fullIdleMinutes,omitempty"`     // default 30
 	LowPowerStopDockers []string `json:"lowPowerStopDockers,omitempty"` // paused in low-power mode, resumed in full mode
+	LowPowerPauseTimers []string `json:"lowPowerPauseTimers,omitempty"` // systemd timers paused in low-power, resumed in full
 }
 
 // PowerProfilesConfig defines site-level full vs low-power sleep orchestration policies.
@@ -140,6 +141,7 @@ type EnergyConfig struct {
 	TariffRmbPerKwh float64           `json:"tariffRmbPerKwh,omitempty"` // default 0.68
 	Currency        string            `json:"currency,omitempty"`        // default "¥"
 	PlugAliases     map[string]string `json:"plugAliases,omitempty"`
+	PlugParents     map[string]string `json:"plugParents,omitempty"` // childPlugId -> parentPlugId for series cascade dedup
 }
 
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.

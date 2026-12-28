@@ -46,8 +46,10 @@ export interface PlugShareSegment {
 
 export function buildPlugShareSegments(plugs: EnergyPlugItem[]): PlugShareSegment[] {
   const sorted = sortPlugsByPower(plugs);
-  const sumW = sorted.reduce((acc, p) => acc + Math.max(0, p.powerW || 0), 0);
-  return sorted.map((p, idx) => {
+  const roots = sorted.filter((p) => !p.excludedFromTotal);
+  const active = roots.length > 0 ? roots : sorted;
+  const sumW = active.reduce((acc, p) => acc + Math.max(0, p.powerW || 0), 0);
+  return active.map((p, idx) => {
     const powerW = Math.max(0, p.powerW || 0);
     const computedPct = sumW > 0 ? (powerW / sumW) * 100 : 0;
     const sharePct =

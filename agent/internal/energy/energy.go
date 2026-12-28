@@ -35,15 +35,20 @@ type Summary struct {
 	EstMonthlyKwh  float64 `json:"estMonthlyKwh"`
 	EstDailyCost   float64 `json:"estDailyCost"`
 	EstMonthlyCost float64 `json:"estMonthlyCost"`
-	PeakPower24hW  float64 `json:"peakPower24hW"`
-	PlugCount      int     `json:"plugCount"`
-	OnlinePlugs    int     `json:"onlinePlugs"`
+	PeakPower24hW     float64 `json:"peakPower24hW"`
+	PlugCount         int     `json:"plugCount"`
+	OnlinePlugs       int     `json:"onlinePlugs"`
+	RootPlugCount     int     `json:"rootPlugCount,omitempty"`
+	ExcludedPlugCount int     `json:"excludedPlugCount,omitempty"`
 }
 
 type PlugItem struct {
-	ID           string   `json:"id"`
-	Alias        string   `json:"alias"`
-	IEEEAddr     string   `json:"ieeeAddr,omitempty"`
+	ID                string   `json:"id"`
+	Alias             string   `json:"alias"`
+	ParentID          string   `json:"parentId,omitempty"`
+	ParentAlias       string   `json:"parentAlias,omitempty"`
+	ExcludedFromTotal bool     `json:"excludedFromTotal,omitempty"`
+	IEEEAddr          string   `json:"ieeeAddr,omitempty"`
 	Model        string   `json:"model,omitempty"`
 	Vendor       string   `json:"vendor,omitempty"`
 	State        string   `json:"state"`
@@ -122,6 +127,20 @@ func EffectiveConfig(site *config.SiteConfig) (wsURL string, tariff float64, cur
 		}
 	}
 	return wsURL, tariff, currency, aliases
+}
+
+func EffectivePlugParents(site *config.SiteConfig) map[string]string {
+	parents := make(map[string]string)
+	if site == nil || site.Energy == nil {
+		return parents
+	}
+	for child, parent := range site.Energy.PlugParents {
+		c, p := strings.TrimSpace(child), strings.TrimSpace(parent)
+		if c != "" && p != "" && c != p {
+			parents[c] = p
+		}
+	}
+	return parents
 }
 
 func (s *Store) Reset() {
@@ -286,11 +305,27 @@ func computeDeltas(samples []PersistedSample, now time.Time, curPowerW, curEnerg
 	return todayKwh, last24hKwh, round2(peak24hW), plugBase
 }
 
-func (s *Store) assemble(dataDir string, now time.Time, tariff float64, currency string, aliases map[string]string, burst BurstResult) FleetResponse {
+func hasAncestorCycle(id string, parents map[string]string) bool {
+	seen := map[string]bool{id: true}
+	cur := id
+	for {
+		p, ok := parents[cur]
+		if !ok || p == "" {
+			return false
+		}
+		if seen[p] {
+			return true
+		}
+		seen[p] = true
+		cur = p
+	}
+}
+
+func (s *Store) assemble(dataDir string, now time.Time, tariff float64, currency string, aliases, parents map[string]string, burst BurstResult) FleetResponse {
 	plugs := make([]PlugItem, 0, len(burst.PlugTopics))
 	plugEnergy := make(map[string]float64, len(burst.PlugTopics))
 	var totalPowerW, totalCurrentA, totalEnergyKwh, voltSum float64
-	voltCnt, onlinePlugs := 0, 0
+	voltCnt, onlinePlugs, rootPlugs, excludedPlugs := 0, 0, 0, 0
 
 	for id, fields := range burst.PlugTopics {
 		meta := burst.Devices[id]
@@ -326,16 +361,34 @@ func (s *Store) assemble(dataDir string, now time.Time, tariff float64, currency
 		if state == "ON" || powerW > 0 || lqiPtr != nil {
 			onlinePlugs++
 		}
-		totalPowerW += powerW
-		totalCurrentA += currentA
-		totalEnergyKwh += energyKwh
+		parentID := strings.TrimSpace(parents[id])
+		parentAlias := ""
+		excluded := false
+		if parentID != "" && parentID != id && !hasAncestorCycle(id, parents) {
+			if _, parentPresent := burst.PlugTopics[parentID]; parentPresent {
+				excluded = true
+				parentAlias = aliases[parentID]
+				if parentAlias == "" {
+					parentAlias = parentID
+				}
+			}
+		}
+		if excluded {
+			excludedPlugs++
+		} else {
+			rootPlugs++
+			totalPowerW += powerW
+			totalCurrentA += currentA
+			totalEnergyKwh += energyKwh
+		}
 		if voltageV >= 50 && voltageV <= 300 {
 			voltSum += voltageV
 			voltCnt++
 		}
 		plugEnergy[id] = round2(energyKwh)
 		plugs = append(plugs, PlugItem{
-			ID: id, Alias: alias, IEEEAddr: meta.IEEEAddr, Model: meta.Model, Vendor: meta.Vendor,
+			ID: id, Alias: alias, ParentID: parentID, ParentAlias: parentAlias, ExcludedFromTotal: excluded,
+			IEEEAddr: meta.IEEEAddr, Model: meta.Model, Vendor: meta.Vendor,
 			State: state, PowerW: round2(powerW), VoltageV: round1(voltageV), CurrentA: round2(currentA),
 			EnergyKwh: round2(energyKwh), EstDailyKwh: estDailyKwh, EstDailyCost: estDailyCost,
 			TempC: tempPtr, LQI: lqiPtr, OutageCount: outagePtr,
@@ -382,9 +435,11 @@ func (s *Store) assemble(dataDir string, now time.Time, tariff float64, currency
 			EstMonthlyKwh:  estMonthlyKwh,
 			EstDailyCost:   round2(estDailyKwh * tariff),
 			EstMonthlyCost: round2(estMonthlyKwh * tariff),
-			PeakPower24hW:  peak24hW,
-			PlugCount:      len(plugs),
-			OnlinePlugs:    onlinePlugs,
+			PeakPower24hW:     peak24hW,
+			PlugCount:         len(plugs),
+			OnlinePlugs:       onlinePlugs,
+			RootPlugCount:     rootPlugs,
+			ExcludedPlugCount: excludedPlugs,
 		},
 		Plugs:   plugs,
 		History: toPublicHistory(samples),
@@ -393,6 +448,7 @@ func (s *Store) assemble(dataDir string, now time.Time, tariff float64, currency
 
 func (s *Store) Fetch(ctx context.Context, site *config.SiteConfig, dataDir string, refresh bool) FleetResponse {
 	wsURL, tariff, currency, aliases := EffectiveConfig(site)
+	parents := EffectivePlugParents(site)
 	now := time.Now()
 	if wsURL == "" {
 		return FleetResponse{
@@ -420,7 +476,7 @@ func (s *Store) Fetch(ctx context.Context, site *config.SiteConfig, dataDir stri
 			Error: err.Error(), Plugs: []PlugItem{}, History: s.snapshotHistory(dataDir),
 		}
 	}
-	resp := s.assemble(dataDir, now, tariff, currency, aliases, burst)
+	resp := s.assemble(dataDir, now, tariff, currency, aliases, parents, burst)
 	s.mu.Lock()
 	cpResp := resp
 	cpResp.Plugs = append([]PlugItem{}, resp.Plugs...)

@@ -783,6 +783,9 @@ export function triggerFleetUpgrade(req: UpgradeTriggerRequest): Promise<Upgrade
 export interface EnergyPlugItem {
   id: string;
   alias: string;
+  parentId?: string;
+  parentAlias?: string;
+  excludedFromTotal?: boolean;
   ieeeAddr?: string;
   model?: string;
   vendor?: string;
@@ -820,6 +823,8 @@ export interface EnergySummary {
   peakPower24hW: number;
   plugCount: number;
   onlinePlugs: number;
+  rootPlugCount?: number;
+  excludedPlugCount?: number;
 }
 
 export interface FleetEnergyResponse {

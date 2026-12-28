@@ -88,16 +88,18 @@ function EnergyPowerChart({
 
 function PlugSharePanel({
   segments,
+  subPlugs,
   totalPowerW,
 }: {
   segments: PlugShareSegment[];
+  subPlugs: EnergyPlugItem[];
   totalPowerW: number;
 }) {
   return (
     <div className="flex flex-col justify-between gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-          {tr("各插座功耗占比")}
+          {subPlugs.length > 0 ? tr("主进线功耗与串联支路") : tr("各插座功耗占比")}
         </span>
         <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
           {formatPowerW(totalPowerW)}
@@ -133,7 +135,7 @@ function PlugSharePanel({
                     className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
                     style={{ backgroundColor: seg.colorVar }}
                   />
-                  <span className="truncate text-[var(--u5-ink)]">{seg.label}</span>
+                  <span className="truncate font-medium text-[var(--u5-ink)]">{seg.label}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2.5 u5-mono">
                   <span className="text-[var(--u5-ink-2)]">{formatPowerW(seg.powerW)}</span>
@@ -144,6 +146,29 @@ function PlugSharePanel({
               </div>
             ))}
           </div>
+          {subPlugs.length > 0 && (
+            <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-2">
+              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                {tr("串联子路参考（已去重，不重复计总）")}
+              </span>
+              {subPlugs.map((plug) => (
+                <div
+                  key={plug.id}
+                  className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]"
+                >
+                  <span className="truncate pl-2">
+                    ↳ {plug.alias || plug.id}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-2.5 u5-mono">
+                    <span>{formatPowerW(plug.powerW)}</span>
+                    <span className="w-[44px] text-right text-[var(--u5-ink-3)]">
+                      {plug.sharePct.toFixed(1)}%
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -153,12 +178,14 @@ function PlugSharePanel({
 function EnergyPlugRow({
   plug,
   colorVar,
+  hasCascade,
   currency,
   saving,
   onSaveAlias,
 }: {
   plug: EnergyPlugItem;
   colorVar: string;
+  hasCascade: boolean;
   currency: string;
   saving: boolean;
   onSaveAlias: (plugId: string, alias: string) => Promise<void>;
@@ -231,6 +258,18 @@ function EnergyPlugRow({
                 >
                   {isOn ? "ON" : plug.state || "OFF"}
                 </span>
+                {plug.excludedFromTotal ? (
+                  <span
+                    title={tr("串联在父级插座下游，不重复计入机房总功耗")}
+                    className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+                  >
+                    {tr("子路 · 归属 {0}", plug.parentAlias || plug.parentId || "-")}
+                  </span>
+                ) : hasCascade ? (
+                  <span className="u5-badge bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]">
+                    {tr("主进线")}
+                  </span>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => {
@@ -346,6 +385,7 @@ export function EnergyView({
   }, [loadEnergy]);
 
   const sortedPlugs = useMemo(() => sortPlugsByPower(data?.plugs ?? []), [data?.plugs]);
+  const subPlugs = useMemo(() => sortedPlugs.filter((p) => p.excludedFromTotal), [sortedPlugs]);
   const segments = useMemo(() => buildPlugShareSegments(sortedPlugs), [sortedPlugs]);
   const colorByPlug = useMemo(() => new Map(segments.map((s) => [s.id, s.colorVar])), [segments]);
   const portalTargets = useMemo(() => resolveSmartHomePortalTargets(portalApps), [portalApps]);
@@ -504,7 +544,9 @@ export function EnergyView({
                   {formatPowerW(sum.totalPowerW)}
                 </span>
                 <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                  {tr("{0}/{1} 插座在线", sum.onlinePlugs, sum.plugCount)}
+                  {(sum.excludedPlugCount ?? 0) > 0
+                    ? tr("{0} 主路 · 已去重 {1} 串联子路", sum.rootPlugCount ?? 1, sum.excludedPlugCount ?? 0)
+                    : tr("{0}/{1} 插座在线", sum.onlinePlugs, sum.plugCount)}
                 </span>
               </div>
               <div className="flex flex-col gap-1 bg-[var(--u5-surface)] px-4 py-3">
@@ -551,7 +593,7 @@ export function EnergyView({
                 <EnergyPowerChart data={data} />
               </div>
               <div className="lg:col-span-5">
-                <PlugSharePanel segments={segments} totalPowerW={sum.totalPowerW} />
+                <PlugSharePanel segments={segments} subPlugs={subPlugs} totalPowerW={sum.totalPowerW} />
               </div>
             </section>
 
@@ -574,7 +616,12 @@ export function EnergyView({
                     <EnergyPlugRow
                       key={plug.id}
                       plug={plug}
-                      colorVar={colorByPlug.get(plug.id) ?? "var(--u5-blue)"}
+                      colorVar={
+                        plug.excludedFromTotal
+                          ? "var(--u5-ink-3)"
+                          : (colorByPlug.get(plug.id) ?? "var(--u5-blue)")
+                      }
+                      hasCascade={subPlugs.length > 0}
                       currency={currency}
                       saving={saving}
                       onSaveAlias={handleSaveAlias}

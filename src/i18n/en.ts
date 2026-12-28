@@ -3208,4 +3208,10 @@ export const EN: Record<string, string> = {
   "已休眠": "Asleep",
   "最近切换步骤": "Last Switch Steps",
   "活动": "Active",
+  "主进线功耗与串联支路": "Root Power & Sub-Circuits",
+  "串联子路参考（已去重，不重复计总）": "Cascaded Sub-Circuits (Excluded from Total)",
+  "串联在父级插座下游，不重复计入机房总功耗": "Cascaded downstream of parent plug; excluded from rack total",
+  "子路 · 归属 {0}": "Sub-Circuit of {0}",
+  "主进线": "Root",
+  "{0} 主路 · 已去重 {1} 串联子路": "{0} Root / {1} Sub Deduped",
 };

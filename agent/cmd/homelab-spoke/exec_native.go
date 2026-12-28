@@ -591,6 +591,7 @@ Write-Output 'win-s3-scheduled'
 }
 
 var safeDockerNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+var safeTimerNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9@_.-]{0,120}\.timer$`)
 
 func stringSliceField(args map[string]any, key string) []string {
 	if args == nil {
@@ -642,6 +643,14 @@ func (c spokeConfig) execNASSpindown(ctx context.Context, args map[string]any) (
 		}
 		validContainers = append(validContainers, cname)
 	}
+	timers := stringSliceField(args, "timers")
+	var validTimers []string
+	for _, tname := range timers {
+		if !safeTimerNameRe.MatchString(tname) {
+			return nil, fmt.Errorf("invalid timer name: %q", tname)
+		}
+		validTimers = append(validTimers, tname)
+	}
 
 	var b strings.Builder
 	b.WriteString("set -e\nSUDO=\"\"; [ \"$(id -u)\" -ne 0 ] && SUDO=\"sudo -n\"\n")
@@ -653,6 +662,13 @@ func (c spokeConfig) execNASSpindown(ctx context.Context, args map[string]any) (
 		b.WriteString("sleep 1\n")
 		b.WriteString("$SUDO /usr/local/sbin/fleet-hdd-spindown status\n")
 	case "low-power":
+		if len(validTimers) > 0 {
+			b.WriteString("$SUDO systemctl stop")
+			for _, tname := range validTimers {
+				b.WriteString(" '" + tname + "'")
+			}
+			b.WriteString(" >/dev/null 2>&1 || true\n")
+		}
 		if len(validContainers) > 0 {
 			b.WriteString("$SUDO docker stop -t 8")
 			for _, cname := range validContainers {
@@ -670,6 +686,13 @@ func (c spokeConfig) execNASSpindown(ctx context.Context, args map[string]any) (
 			b.WriteString("$SUDO docker start")
 			for _, cname := range validContainers {
 				b.WriteString(" '" + cname + "'")
+			}
+			b.WriteString(" >/dev/null 2>&1 || true\n")
+		}
+		if len(validTimers) > 0 {
+			b.WriteString("$SUDO systemctl start")
+			for _, tname := range validTimers {
+				b.WriteString(" '" + tname + "'")
 			}
 			b.WriteString(" >/dev/null 2>&1 || true\n")
 		}

@@ -453,6 +453,7 @@ func applyPowerMode(ctx context.Context, a *Agent, req PowerModeApplyRequest, ac
 					"action":      "low-power",
 					"idleMinutes": idleM,
 					"containers":  sc.LowPowerStopDockers,
+					"timers":      sc.LowPowerPauseTimers,
 				}, actor)
 				if err != nil {
 					steps = append(steps, PowerModeStep{
@@ -546,6 +547,7 @@ func applyPowerMode(ctx context.Context, a *Agent, req PowerModeApplyRequest, ac
 						"action":      "full",
 						"idleMinutes": idleM,
 						"containers":  sc.LowPowerStopDockers,
+						"timers":      sc.LowPowerPauseTimers,
 					}, actor)
 					if err != nil {
 						steps = append(steps, PowerModeStep{
