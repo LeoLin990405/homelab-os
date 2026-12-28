@@ -10,6 +10,29 @@ function safeUrl(raw?: string): string | undefined {
   return /^https?:\/\//i.test(first) ? first : undefined;
 }
 
+function humanK3sRoles(roles?: string[]): string {
+  if (!roles || roles.length === 0) return tr("工作节点");
+  return roles
+    .map((r) => {
+      const low = r.toLowerCase();
+      if (low.includes("control") || low.includes("master")) return tr("主控节点");
+      if (low.includes("etcd")) return tr("元数据节点");
+      if (low.includes("worker")) return tr("工作节点");
+      return r;
+    })
+    .filter((v, i, arr) => arr.indexOf(v) === i)
+    .join(" / ");
+}
+
+function humanContainerState(state?: string): { label: string; isRun: boolean } {
+  const s = (state || "").toLowerCase();
+  if (s === "running") return { label: tr("运行中"), isRun: true };
+  if (s === "exited" || s === "stopped") return { label: tr("已停止"), isRun: false };
+  if (s === "restarting") return { label: tr("重启中"), isRun: false };
+  if (s === "paused") return { label: tr("已暂停"), isRun: false };
+  return { label: state || tr("未知"), isRun: false };
+}
+
 function shortK3sNodeName(name: string): string {
   return name.replace(/^ubuntu-m720q-/i, "");
 }
@@ -101,10 +124,17 @@ export function K3sClusterPanel({
   const [selectedNs, setSelectedNs] = useState<string>("all");
   const [logPanel, setLogPanel] = useState<{ title: string; text: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [armedKey, setArmedKey] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string>("");
+  const [copiedCli, setCopiedCli] = useState(false);
 
   const k3s = spoke?.k3s;
+  const hostNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const n of fleetNodes ?? []) {
+      if (n.id && n.name) map[n.id.toLowerCase()] = n.name;
+    }
+    return map;
+  }, [fleetNodes]);
   const k3sFleetNodes = useMemo(
     () =>
       (fleetNodes ?? []).filter(
@@ -142,22 +172,16 @@ export function K3sClusterPanel({
     }
   };
 
-  const triggerNasDocker = async (profile: string, container: string, action: "start" | "stop" | "restart") => {
-    const key = `${profile}:${container}:${action}`;
-    if (armedKey !== key) {
-      setArmedKey(key);
-      return;
-    }
-    setArmedKey(null);
-    setBusyKey(key);
-    setActionMsg("");
-    try {
-      await runControlPlaneAction("nas.docker_action", { profile, container, action });
-      setActionMsg(tr("已通过 Spoke 执行 {0} ({1})", container, action));
-    } catch (err) {
-      setActionMsg(err instanceof Error ? err.message : tr("操作失败"));
-    } finally {
-      setBusyKey(null);
+  const copyNasDockerCli = () => {
+    const cmd = `hl action run nas.docker_action '{"profile":"ha500","container":"<name>","action":"restart"}'`;
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard
+        .writeText(cmd)
+        .then(() => {
+          setCopiedCli(true);
+          window.setTimeout(() => setCopiedCli(false), 1800);
+        })
+        .catch((err) => console.warn("Failed to copy docker CLI hint", err));
     }
   };
 
@@ -179,10 +203,10 @@ export function K3sClusterPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className={`h-2 w-2 rounded-full ${spoke.stale ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]"}`} />
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
             {spoke.stale
-              ? tr("Spoke 缓存陈旧 · {0} · {1}", spoke.source, formatAgeLabel(spoke.ageSec))
-              : tr("Spoke 实时同步 · {0} · {1}", spoke.source, formatAgeLabel(spoke.ageSec))}
+              ? tr("集群快照陈旧 · 来源 {0} · {1}", hostNameMap[(spoke.source || "").toLowerCase()] || spoke.source, formatAgeLabel(spoke.ageSec))
+              : tr("集群快照已同步 · 来源 {0} · {1}", hostNameMap[(spoke.source || "").toLowerCase()] || spoke.source, formatAgeLabel(spoke.ageSec))}
           </span>
         </div>
       </div>
@@ -228,8 +252,8 @@ export function K3sClusterPanel({
                       </div>
                       <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{n.version}</span>
                     </div>
-                    <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                      {n.ip} · {(n.roles ?? []).join(", ")}
+                    <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                      {humanK3sRoles(n.roles)} · <span className="u5-mono">{n.ip}</span>
                     </span>
                     {n.os && <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{n.os}</span>}
                   </div>
@@ -350,58 +374,40 @@ export function K3sClusterPanel({
             </div>
           ) : (
             dockerNasList.map((nas) => (
-              <section key={nas.profile} className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="u5-sec-title">{nas.name || nas.profile.toUpperCase()} · Docker</span>
-                  <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ok)]">
-                    {tr("{0}/{1} 运行中", nas.dockerRunning ?? 0, nas.dockerTotal ?? nas.containers?.length ?? 0)}
-                  </span>
+              <section key={nas.profile} className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span className="u5-sec-title">{nas.name || hostNameMap[nas.profile.toLowerCase()] || nas.profile.toUpperCase()}</span>
+                    <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ok)]">
+                      {tr("{0}/{1} 运行中", nas.dockerRunning ?? 0, nas.dockerTotal ?? nas.containers?.length ?? 0)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copyNasDockerCli}
+                    className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
+                  >
+                    {copiedCli ? tr("已复制容器运维指令") : tr("复制给 AI 运维容器")}
+                  </button>
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
                   {(nas.containers ?? []).map((c) => {
-                    const rKey = `${nas.profile}:${c.name}:restart`;
-                    const isRun = c.state === "running";
-                    const tAct: "stop" | "start" = isRun ? "stop" : "start";
-                    const tKey = `${nas.profile}:${c.name}:${tAct}`;
+                    const st = humanContainerState(c.state);
                     return (
-                      <div key={c.id || c.name} className="u5-m-card flex flex-col gap-2 p-3.5">
+                      <div key={c.id || c.name} className="u5-m-card flex flex-col gap-1.5 p-3.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className={`h-2 w-2 shrink-0 rounded-full ${isRun ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-ink-3)]"}`} />
-                            <span className="truncate text-[length:var(--u5-fs-md)] font-medium text-[var(--u5-ink)]">{c.name}</span>
+                            <span className={`h-2 w-2 shrink-0 rounded-full ${st.isRun ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-offline)]"}`} />
+                            <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{c.name}</span>
                           </div>
-                          <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{c.state}</span>
+                          <span className={`u5-badge shrink-0 ${st.isRun ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"}`}>
+                            {st.label}
+                          </span>
                         </div>
                         <span className="truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{c.image}</span>
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{c.status}</span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={busyKey !== null}
-                              onClick={() => void triggerNasDocker(nas.profile, c.name, "restart")}
-                              className={`u5-tactile u5-badge min-w-[64px] justify-center disabled:opacity-50 ${
-                                armedKey === rKey
-                                  ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                                  : "bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
-                              }`}
-                            >
-                              {armedKey === rKey ? tr("确认重启") : tr("重启")}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyKey !== null}
-                              onClick={() => void triggerNasDocker(nas.profile, c.name, tAct)}
-                              className={`u5-tactile u5-badge min-w-[64px] justify-center disabled:opacity-50 ${
-                                armedKey === tKey
-                                  ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                                  : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)]"
-                              }`}
-                            >
-                              {armedKey === tKey ? tr("确认执行") : isRun ? tr("停止") : tr("启动")}
-                            </button>
-                          </div>
-                        </div>
+                        {c.status && (
+                          <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{c.status}</span>
+                        )}
                       </div>
                     );
                   })}

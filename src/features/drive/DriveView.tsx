@@ -2,25 +2,24 @@ import { tr } from "../../i18n/index.ts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { NetworkSnapshot, StorageDrive } from "../../types/network";
 import { useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
-import { fmtGb, isValidNum } from "../../lib/format";
+import { isValidNum } from "../../lib/format";
 import { IconSearch as Search } from "../../components/v5/KubaiIcons";
 import { DriveFileBrowser } from "../../components/DriveFileBrowser";
 import { StorageDeepPanel } from "../../components/tools/StorageDeepPanel";
-import { getJSON } from "../../components/tools/toolsApi";
 import { MobileGlassHeader, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import {
-  DesktopDriveBayGrid,
   DesktopDriveSlimSwitcher,
   getDriveRootKey,
   isSystemOverlayDrive,
   MobileDriveSelector,
-  type HdIdleSummary,
 } from "./DriveOverviewSection";
 import { DualNasPanel } from "../nas/DualNasPanel";
+import { FleetDiskBayMatrix } from "../nas/FleetDiskBayMatrix";
 import { KnowledgeMemoryPanel } from "../nas/KnowledgeMemoryPanel";
 
 const selectStorage = (s: TelemetryState) => s.snap.storage;
 const selectGatewayIp = (s: TelemetryState) => s.snap.router.gatewayIp;
+const selectRouterModel = (s: TelemetryState) => s.snap.router.model;
 const selectDriveSpoke = (s: TelemetryState) => s.snap.spoke;
 const selectDriveFleet = (s: TelemetryState) => s.snap.fleetNodes;
 
@@ -51,20 +50,24 @@ function DriveFilesRootSwitcher({
   );
 }
 
-function DriveUsageTelemetrySection({
+function FleetDiskTelemetrySection({
   snap,
   usageRoot,
-  hdIdle,
   onSelectUsageRoot,
   onOpenDriveFiles,
 }: {
   snap?: NetworkSnapshot;
   usageRoot: "nvme" | "sata";
-  hdIdle: HdIdleSummary | null;
   onSelectUsageRoot: (root: "nvme" | "sata") => void;
   onOpenDriveFiles: (d: StorageDrive) => void;
 }) {
   const dataDrives = useDataDrives(snap);
+  const storeSpoke = useTelemetrySlice(selectDriveSpoke);
+  const storeFleet = useTelemetrySlice(selectDriveFleet);
+  const storeRouterModel = useTelemetrySlice(selectRouterModel);
+  const spoke = snap ? snap.spoke : storeSpoke;
+  const fleetNodes = snap ? snap.fleetNodes : storeFleet;
+  const routerModel = snap ? snap.router.model : storeRouterModel;
   const [diskIoHistory, setDiskIoHistory] = useState<
     Record<string, { r: Array<number | undefined>; w: Array<number | undefined> }>
   >({});
@@ -85,54 +88,17 @@ function DriveUsageTelemetrySection({
     });
   }, [dataDrives]);
 
-  const totalGb = dataDrives.reduce((s, d) => s + d.totalGb, 0);
-  const usedGb = dataDrives.reduce((s, d) => s + d.usedGb, 0);
-  const healthyCount = dataDrives.filter((d) => isValidNum(d.healthPct) && d.healthPct >= 80).length;
-  const warningCount = dataDrives.filter((d) => isValidNum(d.healthPct) && d.healthPct < 80).length;
-  const unknownHealthCount = dataDrives.filter((d) => !isValidNum(d.healthPct)).length;
-
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-2.5">
-          <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("物理盘位")}</span>
-          {healthyCount > 0 && (
-            <span className="u5-mono text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ok)]">
-              {tr("{0} 块健康", healthyCount)}
-            </span>
-          )}
-          {warningCount > 0 && (
-            <span className="u5-mono text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-warn)]">
-              {tr("{0} 块告警", warningCount)}
-            </span>
-          )}
-          {unknownHealthCount > 0 && (
-            <span className="u5-mono text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink-3)]">
-              {tr("{0} 块健康未知", unknownHealthCount)}
-            </span>
-          )}
-        </div>
-        <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-          {tr("总容量 {0} / 已用 {1}", fmtGb(totalGb), fmtGb(usedGb))}
-        </span>
-      </div>
-
-      <MobileDriveSelector
-        drives={dataDrives}
-        activeRoot={usageRoot}
-        onSelect={onSelectUsageRoot}
-        onDoubleOpen={onOpenDriveFiles}
-      />
-
-      <DesktopDriveBayGrid
-        drives={dataDrives}
-        usageRoot={usageRoot}
-        diskIoHistory={diskIoHistory}
-        hdIdle={hdIdle}
-        onSelectUsageRoot={onSelectUsageRoot}
-        onOpenDriveFiles={onOpenDriveFiles}
-      />
-    </section>
+    <FleetDiskBayMatrix
+      spoke={spoke}
+      fleetNodes={fleetNodes}
+      gatewayDrives={dataDrives}
+      gatewayLabel={routerModel}
+      diskIoHistory={diskIoHistory}
+      activeGatewayRoot={usageRoot}
+      onSelectGatewayRoot={onSelectUsageRoot}
+      onOpenGatewayFiles={onOpenDriveFiles}
+    />
   );
 }
 
@@ -189,19 +155,6 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
   const fleetNodes = snap ? snap.fleetNodes : storeFleet;
   const [usageRoot, setUsageRoot] = useState<"nvme" | "sata">("nvme");
   const [fileRoot, setFileRoot] = useState<"nvme" | "sata">("nvme");
-  const [hdIdle, setHdIdle] = useState<HdIdleSummary | null>(null);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    getJSON<HdIdleSummary>("/api/v1/system/hd-idle", ctrl.signal)
-      .then((res) => {
-        if (!ctrl.signal.aborted) setHdIdle(res);
-      })
-      .catch((err) => {
-        if (!ctrl.signal.aborted) console.warn("Failed to load hd-idle summary", err);
-      });
-    return () => ctrl.abort();
-  }, []);
 
   const syncFileRoot = useCallback((root: string) => {
     if (root === "nvme" || root === "sata") setFileRoot(root);
@@ -275,10 +228,9 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
             <>
               <DualNasPanel spoke={spoke} fleetNodes={fleetNodes} hideKnowledge />
 
-              <DriveUsageTelemetrySection
+              <FleetDiskTelemetrySection
                 snap={snap}
                 usageRoot={usageRoot}
-                hdIdle={hdIdle}
                 onSelectUsageRoot={setUsageRoot}
                 onOpenDriveFiles={openDriveFiles}
               />

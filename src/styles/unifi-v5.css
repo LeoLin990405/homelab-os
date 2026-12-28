@@ -1002,9 +1002,31 @@
   animation-delay: 0.35s;
 }
 
+@keyframes u5PlatterSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes u5NvmePulse {
+  0%, 100% { fill-opacity: 0.04; stroke-opacity: 0.45; }
+  50% { fill-opacity: 0.14; stroke-opacity: 0.85; }
+}
+
+.u5-hdd-platter-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: u5PlatterSpin 8s linear infinite;
+}
+
+.u5-nvme-die-active {
+  animation: u5NvmePulse 2.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .u5-led-read-active,
-  .u5-led-write-active {
+  .u5-led-write-active,
+  .u5-hdd-platter-spin,
+  .u5-nvme-die-active {
     animation: none;
     opacity: 1;
     transform: none;

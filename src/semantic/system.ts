@@ -284,3 +284,40 @@ export function resolveOpsDetailText(detail?: string): string {
   }
   return raw;
 }
+
+export function resolveStorageRoleLabel(role: string): string {
+  const r = (role || "").trim().toLowerCase();
+  if (r === "hot") return tr("热数据");
+  if (r === "vector") return tr("向量检索");
+  if (r === "rag") return tr("知识检索");
+  if (r === "memory") return tr("记忆存储");
+  if (r === "warm") return tr("温数据");
+  if (r === "archive") return tr("归档备份");
+  if (r === "cold") return tr("冷备归档");
+  if (r === "local") return tr("本机工作区");
+  if (r === "media") return tr("影音媒体");
+  return role;
+}
+
+export function resolveDiskHealthLabel(health?: string, sleeping?: boolean): { label: string; toneCls: string } {
+  const h = (health || "").trim().toUpperCase();
+  if (h === "PASSED" || h === "OK" || h === "HEALTHY") {
+    return { label: tr("健康"), toneCls: "text-[var(--u5-ok)]" };
+  }
+  if (h === "FAILED" || h === "BAD" || h === "WARN" || h === "WARNING") {
+    return { label: tr("健康告警"), toneCls: "text-[var(--u5-bad)]" };
+  }
+  if (sleeping) {
+    return { label: tr("休眠免检"), toneCls: "text-[var(--u5-ink-3)]" };
+  }
+  return { label: tr("未读取"), toneCls: "text-[var(--u5-ink-3)]" };
+}
+
+export function formatPowerOnHours(hours?: number): string {
+  if (typeof hours !== "number" || hours <= 0) return "";
+  if (hours < 48) return tr("通电 {0} 小时", Math.round(hours));
+  const days = Math.round(hours / 24);
+  if (days < 365) return tr("通电 {0} 天", days);
+  const years = (days / 365).toFixed(1);
+  return tr("通电 {0} 年", years);
+}

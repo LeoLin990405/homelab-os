@@ -17,7 +17,8 @@ import {
   type SpokePresence,
 } from "../../engine/api/controlPlaneApi";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
-import { resolveProxyMode } from "../../semantic";
+import { resolveEgressLane, resolveProxyMode } from "../../semantic/index.ts";
+import { compileAuditRecord, resolveMachineLabel } from "../ai/aiHumanize";
 import { mergeNasNodes } from "../nas/mergeNasNodes";
 import { PowerModePanel } from "../power/PowerModePanel";
 
@@ -101,7 +102,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
         source: o.host,
         nodeId: o.host,
         severity: "warn",
-        text: tr("CrossDesk 进程重复 (DUP!)"),
+        text: tr("远程桌面实例重复"),
         target: "machines",
       });
     }
@@ -111,7 +112,7 @@ function gatherAlerts(nodes: FleetNode[], wanOnline: boolean, unhealthyPods: num
         source: o.host,
         nodeId: o.host,
         severity: "warn",
-        text: tr("Windows 锁屏态 (Ego 不可用)"),
+        text: tr("桌面已锁屏（分身暂停）"),
         target: "machines",
       });
     }
@@ -390,7 +391,7 @@ function K3sKpiCell({
         {sleeping
           ? tr("低功耗休眠中")
           : k3s
-            ? `${k3s.runningPods}/${k3s.totalPods} Pod · ${k3s.longhorn?.length ?? 0} Longhorn`
+            ? tr("运行 {0}/{1} 实例 · {2} 块分布式卷", k3s.runningPods, k3s.totalPods, k3s.longhorn?.length ?? 0)
             : "-"}
       </span>
     </button>
@@ -399,22 +400,67 @@ function K3sKpiCell({
 
 function KnowledgeKpiCell({ knowledge, onClick }: { knowledge?: SpokeKnowledgeSnapshot; onClick: () => void }) {
   const primary = knowledge?.lancedb?.online
-    ? `${knowledge.lancedb.chunks.toLocaleString("en-US")} Lance`
+    ? tr("{0} 向量切片", knowledge.lancedb.chunks.toLocaleString("en-US"))
     : knowledge?.qmd
-      ? `${knowledge.qmd.activeDocs.toLocaleString("en-US")} QMD`
+      ? tr("{0} 篇知识文档", knowledge.qmd.activeDocs.toLocaleString("en-US"))
       : tr("待同步");
   const embs = knowledge?.vectorWorkflow?.embedders;
   const secondary = embs && embs.length > 0
-    ? `${embs.filter((e) => e.online).length}/${embs.length} ${tr("算力在线")} · memfw ${knowledge?.memfw?.memories.toLocaleString("en-US") ?? "-"}`
+    ? tr("{0}/{1} 算力在线 · 记忆 {2} 条", embs.filter((e) => e.online).length, embs.length, knowledge?.memfw?.memories.toLocaleString("en-US") ?? "-")
     : knowledge?.memfw
-      ? `memfw ${knowledge.memfw.memories.toLocaleString("en-US")} · ${knowledge.memfw.pendingCandidates} ${tr("待审候选")}`
+      ? tr("记忆 {0} 条 · {1} 条待审", knowledge.memfw.memories.toLocaleString("en-US"), knowledge.memfw.pendingCandidates)
       : "-";
   return (
     <button type="button" onClick={onClick} className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]">
       <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("知识库 / 向量流")}</span>
       <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">{primary}</span>
-      <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{secondary}</span>
+      <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{secondary}</span>
     </button>
+  );
+}
+
+function RecentActionsLedger({
+  recent,
+  hostNameMap,
+  onOpenAI,
+}: {
+  recent: ActionAuditRecord[];
+  hostNameMap: Record<string, string>;
+  onOpenAI: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2.5 lg:col-span-6 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-8">
+      <div className="flex items-center justify-between">
+        <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("最近控制面动作")}</span>
+        <button type="button" onClick={onOpenAI} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
+          {tr("查看全部审计")}
+        </button>
+      </div>
+      {recent.length === 0 ? (
+        <div className="border-t border-[var(--u5-hairline)] py-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+          {tr("暂无控制面执行记录，AI 通过 CLI 或 MCP 调用后会实时记录在此。")}
+        </div>
+      ) : (
+        <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
+          {recent.map((r) => {
+            const item = compileAuditRecord(r, hostNameMap);
+            return (
+              <div key={r.id} className="flex items-center justify-between gap-3 py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${item.statusInfo.dotCls}`} />
+                  <span className="truncate font-medium text-[var(--u5-ink)]" title={r.action}>
+                    {item.headline}{item.targetLabel ? ` · ${item.targetLabel}` : ""}
+                  </span>
+                </div>
+                <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-3)]">
+                  {item.actorLabel} · {item.durationLabel}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -516,6 +562,13 @@ export function CommandCenterView({
   };
 
   const nodes = useMemo(() => fleetNodes ?? [], [fleetNodes]);
+  const hostNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const n of nodes) {
+      if (n.id && n.name) map[n.id.toLowerCase()] = n.name;
+    }
+    return map;
+  }, [nodes]);
   const onlineMachines = useMemo(() => nodes.filter((n) => n.online).length, [nodes]);
   const standbyCount = useMemo(() => nodes.filter((n) => !n.online && n.powerMode === "on-demand").length, [nodes]);
   const k3s = spoke?.k3s;
@@ -629,10 +682,10 @@ export function CommandCenterView({
           <button type="button" onClick={onOpenEgress} className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]">
             <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("三路出口与 VPS")}</span>
             <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-              {vpsNodes.filter((v) => v.online).length}/{vpsNodes.length} VPS
+              {tr("{0}/{1} 台云节点", vpsNodes.filter((v) => v.online).length, vpsNodes.length)}
             </span>
-            <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {(egress?.lanes ?? []).map((l) => `${l.id === "direct" ? "CN" : l.id === "proxy" ? "VPS" : "Resi"} ${l.grade || "-"}`).join(" / ") || tr("探测中…")}
+            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+              {(egress?.lanes ?? []).map((l) => `${resolveEgressLane(l.id)} ${l.grade || "-"}`).join(" / ") || tr("探测中…")}
             </span>
           </button>
 
@@ -642,11 +695,13 @@ export function CommandCenterView({
 
           <button type="button" onClick={onOpenAI} className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]">
             <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("AI 控制面")}</span>
-            <span className={`u5-mono text-[length:var(--u5-fs-lg)] font-semibold ${onlineSpokes.length > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
-              {onlineSpokes.length > 0 ? onlineSpokes.map((s) => s.id).join(" + ") : tr("离线")}
+            <span className={`text-[length:var(--u5-fs-lg)] font-semibold ${onlineSpokes.length > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
+              {onlineSpokes.length > 0 ? tr("{0} 条执行通道在线", onlineSpokes.length) : tr("通道离线")}
             </span>
-            <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {onlineSpokes.length > 0 ? `${onlineSpokes.length} Spoke · MCP 62` : tr("等待双向 Spoke 接入")}
+            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+              {onlineSpokes.length > 0
+                ? onlineSpokes.map((s) => resolveMachineLabel(s.id, hostNameMap)).join(" / ")
+                : tr("等待执行节点接入")}
             </span>
           </button>
         </section>
@@ -660,7 +715,7 @@ export function CommandCenterView({
               <div className="flex items-center justify-between">
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("三路出口实时画像")}</span>
                 <button type="button" onClick={onOpenEgress} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
-                  {tr("打开 Coffee IP 面板")}
+                  {tr("查看出口详情")}
                 </button>
               </div>
               <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
@@ -669,13 +724,21 @@ export function CommandCenterView({
                       <div key={l.id} className="flex h-[38px] items-center justify-between gap-3 text-[length:var(--u5-fs-xs)]">
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span className={`h-2 w-2 shrink-0 rounded-full ${l.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                          <span className="shrink-0 whitespace-nowrap font-medium text-[var(--u5-ink)]">{l.label}</span>
+                          <span className="shrink-0 whitespace-nowrap font-medium text-[var(--u5-ink)]">
+                            {resolveEgressLane(l.id, l.label)}
+                          </span>
                           <span className="truncate u5-mono text-[var(--u5-ink-3)]">{l.ip || "-"}</span>
                         </div>
-                        <div className="flex shrink-0 items-center gap-3 u5-mono whitespace-nowrap">
-                          <span className="text-[var(--u5-ink-2)]">{l.ipType || "-"}</span>
+                        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
+                          <span className="text-[var(--u5-ink-2)]">
+                            {l.ipType?.toLowerCase().includes("res")
+                              ? tr("住宅线路")
+                              : l.ipType?.toLowerCase().includes("host") || l.ipType?.toLowerCase().includes("data")
+                                ? tr("机房线路")
+                                : l.ipType || "—"}
+                          </span>
                           {l.grade && (
-                            <span className={`font-semibold ${l.grade === "A" ? "text-[var(--u5-ok)]" : l.grade === "B" ? "text-[var(--u5-blue)]" : "text-[var(--u5-warn)]"}`}>
+                            <span className={`u5-mono font-semibold ${l.grade === "A" ? "text-[var(--u5-ok)]" : l.grade === "B" ? "text-[var(--u5-blue)]" : "text-[var(--u5-warn)]"}`}>
                               {l.grade}
                             </span>
                           )}
@@ -731,36 +794,7 @@ export function CommandCenterView({
             </div>
           </div>
 
-          <div className="flex flex-col gap-2.5 lg:col-span-6 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-8">
-            <div className="flex items-center justify-between">
-              <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("最近控制面动作")}</span>
-              <button type="button" onClick={onOpenAI} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
-                {tr("查看全部审计")}
-              </button>
-            </div>
-            {recent.length === 0 ? (
-              <div className="border-t border-[var(--u5-hairline)] py-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                {tr("暂无控制面执行记录，Web 按钮或 AI MCP 调用后会实时记录在此。")}
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
-                {recent.map((r) => (
-                  <div key={r.id} className="flex items-center justify-between gap-3 py-2.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${r.status === "ok" ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                      <span className="truncate u5-mono font-medium text-[var(--u5-ink)]">
-                        {r.action}{r.target ? ` · ${r.target}` : ""}
-                      </span>
-                      <span className="u5-mono shrink-0 text-[var(--u5-ink-3)]">{r.spokeId || "hub"}</span>
-                    </div>
-                    <span className="u5-mono shrink-0 text-[var(--u5-ink-3)]">
-                      {r.actor} · {r.durationMs}ms
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <RecentActionsLedger recent={recent} hostNameMap={hostNameMap} onOpenAI={onOpenAI} />
         </section>
       </div>
     </div>

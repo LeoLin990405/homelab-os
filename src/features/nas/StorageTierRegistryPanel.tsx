@@ -1,5 +1,6 @@
 import { tr } from "../../i18n/index.ts";
 import type { SpokeStorageTier } from "../../types/network";
+import { resolveStorageRoleLabel } from "../../semantic/index.ts";
 
 function fmtGB(gb?: number): string {
   if (typeof gb !== "number" || gb < 0) return "-";
@@ -29,14 +30,14 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5">
           <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-            {tr("动态分级存储注册表")}
+            {tr("分级存储与溢出路线")}
           </span>
           <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("按 Tier 升序与水位线自动路由（无定时盲同步 · 新 NAS 注册即纳管）")}
+            {tr("按优先级与容量水位自动分流落盘，由 AI 按需调度归档，不做盲目定时同步")}
           </span>
         </div>
-        <span className="u5-mono rounded bg-[var(--u5-subtle)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-          storage-registry.json · {tiers.length}
+        <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+          {tr("已纳管 {0} 级存储", tiers.length)}
         </span>
       </div>
 
@@ -52,6 +53,7 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
                 : t.state === "active_intake"
                   ? "bg-[var(--u5-ok)]"
                   : "bg-[var(--u5-blue)]";
+          const roleLabels = (t.roles ?? []).map(resolveStorageRoleLabel).join(" · ");
           return (
             <div
               key={t.id}
@@ -60,10 +62,14 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="u5-mono font-semibold text-[var(--u5-blue)]">T{t.tier}</span>
-                    <span className="truncate font-semibold text-[var(--u5-ink)]">{t.id}</span>
+                    <span className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">
+                      {tr("第 {0} 级", t.tier + 1)}
+                    </span>
+                    <span className="truncate font-semibold text-[var(--u5-ink)]">{t.name || t.id}</span>
                   </div>
-                  <div className="truncate text-[var(--u5-ink-3)]">{t.name || t.basePath}</div>
+                  {roleLabels && (
+                    <div className="mt-0.5 truncate text-[var(--u5-ink-3)]">{roleLabels}</div>
+                  )}
                 </div>
                 <span className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-medium ${badge.cls}`}>
                   {badge.label}
@@ -72,19 +78,12 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
 
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between u5-mono text-[var(--u5-ink-2)]">
-                  <span>{t.online ? `${pct}% / ${t.waterlinePct}%` : "-"}</span>
-                  <span>{t.online ? `${tr("余")} ${fmtGB(t.availGb)}` : "-"}</span>
+                  <span>{t.online ? tr("已用 {0}% · 水位线 {1}%", pct, t.waterlinePct) : tr("暂未在线")}</span>
+                  <span>{t.online ? tr("剩余 {0}", fmtGB(t.availGb)) : "—"}</span>
                 </div>
                 <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-hairline)]">
                   <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[var(--u5-hairline)] pt-1.5 u5-mono text-[var(--u5-ink-3)]">
-                <span className="truncate">{t.basePath || "-"}</span>
-                {t.roles && t.roles.length > 0 && (
-                  <span className="shrink-0 text-[var(--u5-ink-2)]">{t.roles.join(",")}</span>
-                )}
               </div>
             </div>
           );

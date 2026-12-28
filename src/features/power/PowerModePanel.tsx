@@ -166,20 +166,32 @@ export function PowerModePanel() {
       )}
 
       {(data.lastRun?.length ?? 0) > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--u5-hairline)] pt-2 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--u5-hairline)] pt-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
           <span>
             {tr("最近切换步骤")} ({data.lastRun!.length}
-            {stepErrors > 0 ? `, ${stepErrors} ${tr("异常")}` : ""}):
+            {stepErrors > 0 ? `, ${stepErrors} ${tr("异常")}` : ""})：
           </span>
-          {data.lastRun!.slice(0, 6).map((s, i) => (
-            <span
-              key={`${s.target}-${s.step}-${i}`}
-              className={s.status === "error" ? "text-[var(--u5-bad)]" : s.status === "ok" ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}
-              title={s.detail || s.step}
-            >
-              {s.target}:{s.status}
-            </span>
-          ))}
+          {data.lastRun!.slice(0, 6).map((s, i) => {
+            const matchNode = data.elasticNodes.find((en) => en.id.toLowerCase() === s.target.toLowerCase());
+            const targetName = matchNode?.name || s.target;
+            const stText =
+              s.status === "ok"
+                ? tr("已完成")
+                : s.status === "skipped"
+                  ? tr("已跳过")
+                  : s.status === "error"
+                    ? tr("异常")
+                    : s.status;
+            return (
+              <span
+                key={`${s.target}-${s.step}-${i}`}
+                className={s.status === "error" ? "text-[var(--u5-bad)]" : s.status === "ok" ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}
+                title={s.detail || s.step}
+              >
+                {targetName} {stText}
+              </span>
+            );
+          })}
         </div>
       )}
     </section>

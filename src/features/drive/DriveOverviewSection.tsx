@@ -150,7 +150,7 @@ export function DriveIoSparkline({
   );
 }
 
-export function NvmeM2CadWireframe() {
+export function NvmeM2CadWireframe({ active = true }: { active?: boolean } = {}) {
   const shortPins = [5.2, 7.6, 10.0, 12.4, 14.2];
   const longPins = Array.from({ length: 14 }, (_, i) => +(21.8 + i * 3.0).toFixed(1));
   return (
@@ -177,8 +177,32 @@ export function NvmeM2CadWireframe() {
         <rect x={47} y={20} width={26} height={26} rx={1.5} stroke="currentColor" strokeOpacity={0.3} strokeWidth={1} />
         <circle cx={46} cy={19} r={1.4} fill="currentColor" fillOpacity={0.52} />
         <rect x={88} y={18} width={24} height={30} rx={2} stroke="currentColor" strokeOpacity={0.34} strokeWidth={1.1} />
-        <rect x={122} y={8} width={46} height={50} rx={2.5} stroke="currentColor" strokeOpacity={0.46} strokeWidth={1.25} />
-        <rect x={176} y={8} width={46} height={50} rx={2.5} stroke="currentColor" strokeOpacity={0.46} strokeWidth={1.25} />
+        <rect
+          x={122}
+          y={8}
+          width={46}
+          height={50}
+          rx={2.5}
+          stroke="currentColor"
+          strokeOpacity={0.46}
+          strokeWidth={1.25}
+          fill="var(--u5-blue)"
+          fillOpacity={0.04}
+          className={active ? "u5-nvme-die-active" : undefined}
+        />
+        <rect
+          x={176}
+          y={8}
+          width={46}
+          height={50}
+          rx={2.5}
+          stroke="currentColor"
+          strokeOpacity={0.46}
+          strokeWidth={1.25}
+          fill="var(--u5-blue)"
+          fillOpacity={0.04}
+          className={active ? "u5-nvme-die-active" : undefined}
+        />
         <path d="M78 24 H88 M78 33 H88 M78 42 H88 M112 27 H122 M112 39 H122 M168 33 H176" stroke="currentColor" strokeOpacity={0.3} strokeWidth={1} />
         <path d="M240 24.5 A8.5 8.5 0 0 0 240 41.5" stroke="currentColor" strokeOpacity={0.48} strokeWidth={1.2} strokeDasharray="2 1.8" />
       </g>
@@ -188,7 +212,7 @@ export function NvmeM2CadWireframe() {
 
 export function Sata25HddCadWireframe({ awake }: { awake: boolean }) {
   return (
-    <svg viewBox="0 0 202 142" className="h-full w-full text-[var(--u5-ink-2)]" fill="none" aria-hidden="true">
+    <svg viewBox="0 0 202 142" className={`h-full w-full ${awake ? "text-[var(--u5-ink-2)]" : "text-[var(--u5-ink-3)] opacity-75"}`} fill="none" aria-hidden="true">
       <g transform="translate(1,1)">
         <rect
           x={1}
@@ -204,16 +228,18 @@ export function Sata25HddCadWireframe({ awake }: { awake: boolean }) {
         />
         <rect x={7} y={7} width={182} height={126} rx={5.5} stroke="currentColor" strokeOpacity={0.32} strokeWidth={1.05} />
         <circle cx={72} cy={70} r={56} stroke="currentColor" strokeOpacity={0.48} strokeWidth={1.35} />
-        <circle cx={72} cy={70} r={44} stroke="currentColor" strokeOpacity={0.32} strokeWidth={1} strokeDasharray={awake ? "10 6" : "3 4"} />
-        <circle cx={72} cy={70} r={31} stroke="currentColor" strokeOpacity={0.28} strokeWidth={0.95} />
+        <g className={awake ? "u5-hdd-platter-spin" : undefined}>
+          <circle cx={72} cy={70} r={44} stroke="currentColor" strokeOpacity={awake ? 0.52 : 0.3} strokeWidth={1.15} strokeDasharray={awake ? "12 7" : "3 4"} />
+          <circle cx={72} cy={70} r={31} stroke="currentColor" strokeOpacity={awake ? 0.42 : 0.25} strokeWidth={0.95} strokeDasharray={awake ? "8 6" : undefined} />
+          <circle cx={72} cy={59} r={1.5} fill="currentColor" fillOpacity={0.55} />
+          <circle cx={81.5} cy={64.5} r={1.5} fill="currentColor" fillOpacity={0.55} />
+          <circle cx={81.5} cy={75.5} r={1.5} fill="currentColor" fillOpacity={0.55} />
+          <circle cx={72} cy={81} r={1.5} fill="currentColor" fillOpacity={0.55} />
+          <circle cx={62.5} cy={75.5} r={1.5} fill="currentColor" fillOpacity={0.55} />
+          <circle cx={62.5} cy={64.5} r={1.5} fill="currentColor" fillOpacity={0.55} />
+        </g>
         <circle cx={72} cy={70} r={16} stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.25} />
         <circle cx={72} cy={70} r={6} stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.15} />
-        <circle cx={72} cy={59} r={1.5} fill="currentColor" fillOpacity={0.48} />
-        <circle cx={81.5} cy={64.5} r={1.5} fill="currentColor" fillOpacity={0.48} />
-        <circle cx={81.5} cy={75.5} r={1.5} fill="currentColor" fillOpacity={0.48} />
-        <circle cx={72} cy={81} r={1.5} fill="currentColor" fillOpacity={0.48} />
-        <circle cx={62.5} cy={75.5} r={1.5} fill="currentColor" fillOpacity={0.48} />
-        <circle cx={62.5} cy={64.5} r={1.5} fill="currentColor" fillOpacity={0.48} />
         <path d="M148 96 C156 106 168 112 178 108 C182 95 180 80 172 72 L159 82 Z" stroke="currentColor" strokeOpacity={0.34} strokeWidth={1.15} />
         <circle cx={150} cy={86} r={10.5} stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.3} />
         <circle cx={150} cy={86} r={4} stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.1} />
