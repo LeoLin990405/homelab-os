@@ -287,6 +287,7 @@ export function UniFiSelect<T extends string>({
   ariaLabel,
   className = "",
   pill = false,
+  size = "sm",
 }: {
   value: T;
   onChange: (next: T) => void;
@@ -295,6 +296,7 @@ export function UniFiSelect<T extends string>({
   ariaLabel?: string;
   className?: string;
   pill?: boolean;
+  size?: "sm" | "md";
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -309,24 +311,26 @@ export function UniFiSelect<T extends string>({
   }, [open]);
 
   const current = options.find((o) => o.value === value) ?? options[0];
+  const heightCls = size === "md" ? "h-[32px] min-h-[32px]" : "h-[36px] min-h-[36px] md:h-[28px] md:min-h-[28px]";
 
   return (
-    <div ref={rootRef} className={`relative inline-block ${className}`}>
+    <div ref={rootRef} className={`relative inline-block max-w-full ${className}`}>
       <button
         type="button"
         disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
+        title={current?.label ?? value}
         onClick={() => !disabled && setOpen((v) => !v)}
-        className={`inline-flex w-full items-center justify-between gap-2 h-[36px] min-h-[36px] md:h-[28px] md:min-h-[28px] rounded-[var(--u5-r-ctrl)] border border-[var(--u5-border)] bg-[var(--u5-surface)] text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)] transition hover:border-[var(--u5-blue)]/60 disabled:opacity-50 ${pill ? "px-3 md:px-2.5" : "px-2.5"}`}
+        className={`inline-flex w-full max-w-full min-w-0 items-center justify-between gap-2 ${heightCls} rounded-[var(--u5-r-ctrl)] border border-[var(--u5-border)] bg-[var(--u5-surface)] text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)] transition hover:border-[var(--u5-blue)]/60 disabled:opacity-50 ${pill ? "px-3 md:px-2.5" : "px-2.5"}`}
       >
         <span className="flex min-w-0 items-center gap-1.5">{current?.icon}<span className="truncate">{current?.label ?? value}</span></span>
         <ChevronDown size={13} className={`shrink-0 text-[var(--u5-ink-3)] transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
-        <div role="listbox" className="absolute left-0 top-full z-40 mt-1.5 max-h-[260px] min-w-full overflow-y-auto rounded-[var(--u5-r-panel)] border border-[var(--u5-border)] bg-[var(--u5-surface)] p-1 shadow-[0_10px_28px_rgba(15,23,42,0.12)]">
+        <div role="listbox" className="absolute left-0 top-full z-40 mt-1.5 max-h-[260px] min-w-full max-w-[320px] overflow-y-auto rounded-[var(--u5-r-panel)] border border-[var(--u5-border)] bg-[var(--u5-surface)] p-1 shadow-[0_10px_28px_rgba(15,23,42,0.12)]">
           {options.map((opt) => {
             const active = opt.value === value;
             return (

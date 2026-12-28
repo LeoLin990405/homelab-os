@@ -399,11 +399,13 @@ function ManagedJobsSection({
           {tr("远程受控作业派发与实时流")} ({jobs.length})
         </span>
         <form onSubmit={(e) => void launchJob(e)} className="flex flex-wrap items-center gap-2">
-          <div className="w-[180px]">
+          <div className="w-full shrink-0 sm:w-[220px]">
             <UniFiSelect
               value={targetHost}
               onChange={onTargetHostChange}
               ariaLabel={tr("选择目标算力主机")}
+              className="w-full"
+              size="md"
               options={hostOptions.length > 0 ? hostOptions : [{ value: "", label: tr("无在线主机") }]}
             />
           </div>
@@ -419,12 +421,12 @@ function ManagedJobsSection({
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder={tr("标签（可选）")}
-            className="h-[32px] w-[110px] rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none focus:border-[var(--u5-blue)]"
+            className="h-[32px] w-[110px] shrink-0 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none focus:border-[var(--u5-blue)]"
           />
           <button
             type="submit"
             disabled={submitting || !targetHost || !cmd.trim()}
-            className="u5-btn u5-btn-primary h-[32px] px-3 text-[length:var(--u5-fs-xs)]"
+            className="u5-btn u5-btn-primary h-[32px] shrink-0 px-3 text-[length:var(--u5-fs-xs)]"
           >
             {submitting ? tr("派发中…") : tr("派发运行")}
           </button>
