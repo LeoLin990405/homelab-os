@@ -22,6 +22,7 @@ import {
   sortHostUpdates,
   type UpdateFilterKey,
 } from "./updatesHelpers";
+import { resolveJobStatus } from "../../semantic";
 
 function permissionMeta(h: HostUpdateStatus): { label: string; cls: string; dotCls: string } {
   if (!h.online) {
@@ -206,7 +207,7 @@ function HostUpdateRow({
                 {host.error && <span className="text-[var(--u5-bad)]">{host.error}</span>}
                 {job && (
                   <span className="u5-mono">
-                    {tr("最近升级")}: {job.status} ({formatElapsedMs(job.durationMs, job.startedAt)})
+                    {tr("最近升级")}: {resolveJobStatus(job.status).label} ({formatElapsedMs(job.durationMs, job.startedAt)})
                   </span>
                 )}
               </div>
@@ -377,19 +378,12 @@ function UpgradeJobsPanel({
         {jobs.slice(0, 12).map((job) => {
           const isRunning = job.status === "running";
           const expanded = expandedId === job.id;
-          const badgeCls =
-            job.status === "ok"
-              ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-              : job.status === "running"
-                ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
-                : job.status === "cancelled"
-                  ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                  : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]";
+          const st = resolveJobStatus(job.status);
           return (
             <div key={job.id} className="flex flex-col gap-2 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className={`u5-mono u5-badge shrink-0 ${badgeCls}`}>{job.status}</span>
+                  <span className={`u5-badge shrink-0 ${st.badgeCls}`}>{st.label}</span>
                   <span className="u5-mono shrink-0 text-[var(--u5-blue)]">{job.hostName || job.host}</span>
                   <span className="truncate u5-mono text-[var(--u5-ink)]">{job.label || job.cmd}</span>
                 </div>
@@ -561,7 +555,7 @@ export function SystemUpdatesView({
               {tr("全网系统更新与一键升级")}
             </h1>
             <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-              {tr("跨平台检测 apt / dnf / pacman / Homebrew / winget / apk / opkg，分级执行非破坏性升级")}
+              {tr("自动巡检全网各系统可更新软件包，按安全分级一键执行或交由 AI 处理")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

@@ -322,15 +322,15 @@ export function PrivacyLeakLabPanel({
               <span className="font-semibold text-[var(--u5-bad)]">
                 {tr("检测到公网候选 IP")} {rtc.publicIps.join(", ")}
               </span>
-              <span className="text-[var(--u5-ink-3)]">{tr("建议检查网关 sing-box STUN Reject 与浏览器 WebRTC 策略")}</span>
+              <span className="text-[var(--u5-ink-3)]">{tr("建议检查网关防直连穿透拦截规则与浏览器 WebRTC 策略")}</span>
             </div>
           )}
         </div>
 
         <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
           {[
-            { label: tr("STUN / WebRTC 拦截"), ok: audit?.guardrails.stunReject },
-            { label: tr("住宅专线端口 :7899"), ok: audit?.guardrails.resiProxyListening },
+            { label: tr("WebRTC 防穿透拦截"), ok: audit?.guardrails.stunReject },
+            { label: tr("AI 住宅专线通道"), ok: audit?.guardrails.resiProxyListening },
             { label: tr("双路由热备互检"), ok: audit?.guardrails.peerWatchActive },
             { label: tr("每周自动网络审计"), ok: audit?.guardrails.weeklyAuditActive },
           ].map((item) => (

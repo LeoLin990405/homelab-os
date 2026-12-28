@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  dedupeHumanMounts,
+  isNoiseCacheItem,
+  isNoiseProcess,
+  isNoiseRouterIface,
+  resolveEgressLane,
+  resolveFieldLabel,
+  resolveJobStatus,
+  resolveMountLabel,
+  resolvePortPurpose,
+  resolveProxyGroup,
+  resolveProxyMode,
+  resolveRouterIface,
+  resolveServiceOrProcess,
+  resolveWorkloadCategory,
+  wanDisplayLabel,
+} from "../src/semantic/index.ts";
+
+test("network ontology maps WAN, interfaces, proxy modes, groups and egress lanes to plain Chinese", () => {
+  assert.equal(wanDisplayLabel(), "宽带外网");
+  assert.equal(isNoiseRouterIface("lo", "127.0.0.1/8"), true);
+  assert.equal(resolveRouterIface("eth0").label, "上级宽带口 (WAN)");
+  assert.equal(resolveRouterIface("br-lan").label, "局域网桥接 (LAN)");
+  assert.equal(resolveRouterIface("singtun0").label, "智能分流虚拟口");
+  assert.equal(resolveProxyMode("rule", true), "智能分流");
+  assert.equal(resolveProxyMode("global", true), "全局代理");
+  assert.equal(resolveProxyMode("direct", true), "全量直连");
+  assert.equal(resolveProxyMode("rule", false), "引擎离线");
+  assert.equal(resolveProxyGroup("ai-us"), "美国 AI");
+  assert.equal(resolveProxyGroup("bulk"), "大流量下载");
+  assert.equal(resolveEgressLane("residential"), "AI 住宅专线");
+});
+
+test("system ontology filters probe noise and translates services, mounts, and ports", () => {
+  assert.equal(isNoiseProcess("head"), true);
+  assert.equal(isNoiseProcess("sort"), true);
+  assert.equal(isNoiseProcess("sing-box"), false);
+  assert.equal(resolveServiceOrProcess("dropbear").label, "SSH 远程登录");
+  assert.equal(resolveServiceOrProcess("dnsmasq").label, "DNS 与局域网分址");
+  assert.equal(resolveServiceOrProcess("sing-box").label, "智能分流引擎");
+  assert.equal(resolveMountLabel("/"), "系统主盘");
+  assert.equal(resolvePortPurpose(9090, "sing-box"), "分流核心控制口");
+  assert.equal(dedupeHumanMounts([
+    { mount: "/", fs: "overlayfs:/overlay", usedGb: 0.5, totalGb: 105, usedPct: 0.5 },
+    { mount: "/overlay", fs: "/dev/mmcblk1p3", usedGb: 0.5, totalGb: 105, usedPct: 0.5 },
+    { mount: "/tmp", fs: "tmpfs", usedGb: 0, totalGb: 1.9, usedPct: 0 },
+  ]).length, 1);
+  assert.equal(isNoiseCacheItem({ target: "tmp", label: "OpenWrt /tmp RAMFS", sizeMb: 0.3 }), true);
+});
+
+test("compute and field ontologies translate job statuses, categories, and telemetry keys cleanly", () => {
+  assert.equal(resolveJobStatus("ok").label, "已完成");
+  assert.equal(resolveJobStatus("running").label, "运行中");
+  assert.equal(resolveJobStatus("cancelled").label, "已取消");
+  assert.equal(resolveJobStatus("error").label, "执行失败");
+  assert.equal(resolveWorkloadCategory("agent"), "AI 代理");
+  assert.equal(resolveWorkloadCategory("compile"), "代码编译");
+  assert.equal(resolveFieldLabel("durationMs"), "耗时(毫秒)");
+  assert.equal(resolveFieldLabel("unknown_future_field"), "unknown_future_field");
+});

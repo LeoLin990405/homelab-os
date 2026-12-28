@@ -11,6 +11,7 @@ import {
   type ManagedJob,
 } from "../../engine/api/controlPlaneApi";
 import { UniFiSelect } from "../../components/v5/UniFiPrimitives";
+import { resolveJobStatus, resolveWorkloadCategory } from "../../semantic";
 
 function statusMeta(status: string): { label: string; badgeCls: string; dotCls: string } {
   switch (status) {
@@ -28,16 +29,7 @@ function statusMeta(status: string): { label: string; badgeCls: string; dotCls: 
 }
 
 function categoryLabel(cat?: string): string {
-  switch (cat) {
-    case "compile":
-      return tr("编译");
-    case "agent":
-      return "Agent";
-    case "inference":
-      return tr("推理");
-    default:
-      return tr("高负载");
-  }
+  return resolveWorkloadCategory(cat);
 }
 
 function fmtDuration(ms?: number, startedAt?: number): string {
@@ -443,19 +435,12 @@ function ManagedJobsSection({
             {jobs.slice(0, 20).map((job) => {
               const isRunning = job.status === "running";
               const expanded = expandedId === job.id;
-              const badgeCls =
-                job.status === "ok"
-                  ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                  : job.status === "running"
-                    ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
-                    : job.status === "cancelled"
-                      ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                      : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]";
+              const st = resolveJobStatus(job.status);
               return (
                 <div key={job.id} className="flex flex-col gap-2 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className={`u5-mono u5-badge shrink-0 ${badgeCls}`}>{job.status}</span>
+                      <span className={`u5-badge shrink-0 ${st.badgeCls}`}>{st.label}</span>
                       <span className="u5-mono shrink-0 text-[var(--u5-blue)]">{job.host}</span>
                       <span className="truncate u5-mono font-medium text-[var(--u5-ink)]">
                         {job.label ? `${job.label}: ${job.cmd}` : job.cmd}

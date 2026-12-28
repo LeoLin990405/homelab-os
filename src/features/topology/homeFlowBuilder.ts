@@ -2,6 +2,7 @@ import { tr } from "../../i18n/index.ts";
 import type { ClientDevice, NetworkSnapshot } from "../../types/network";
 import type { HomeTopoNode } from "../../engine/api/controlPlaneApi";
 import { phoneTree } from "../../components/observe/topologyLayout";
+import { wanDisplayLabel } from "../../semantic";
 import { measuredRates, type TopoEdge, type TopoNode } from "./topologyTypes";
 
 export type HomeZoneScope = "all" | "upstairs" | "fttr" | "vps" | `router:${string}`;
@@ -283,7 +284,7 @@ function buildFlowSpec(
   let badgeIcon: TopoNode["badgeIcon"];
 
   if (node.id === "internet") {
-    title = tr("宽带外网");
+    title = wanDisplayLabel();
   } else if (node.id === "group-wired-backbone") {
     title = tr("有线骨干设备");
     badge = tr("有线骨干设备");

@@ -17,6 +17,7 @@ import {
   type SpokePresence,
 } from "../../engine/api/controlPlaneApi";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
+import { resolveProxyMode } from "../../semantic";
 import { mergeNasNodes } from "../nas/mergeNasNodes";
 import { PowerModePanel } from "../power/PowerModePanel";
 
@@ -580,13 +581,15 @@ export function CommandCenterView({
               <span className="text-[var(--rate-up)]">↑ {upRate}</span>
               <span className="text-[var(--rate-down)]">↓ {downRate}</span>
               <span className={wanOnline ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
-                {wanOnline ? tr("WAN 在线") : tr("WAN 未连接")}
+                {wanOnline ? tr("外网畅通") : tr("外网中断")}
               </span>
               <span className="text-[var(--u5-ink-2)]">
                 {tr("局域网终端")} {onlineClients}
               </span>
               <button type="button" onClick={onOpenNetwork} className="text-[var(--u5-ink-2)] hover:text-[var(--u5-blue)]">
-                {mihomo.online ? `sing-box ${mihomo.mode} (${mihomo.activeConnections ?? 0})` : router.model}
+                {mihomo.online
+                  ? tr("{0}（{1} 条连接）", resolveProxyMode(mihomo.mode, true), mihomo.activeConnections ?? 0)
+                  : router.model}
               </button>
               <CommandQuickActions
                 energy={energy}

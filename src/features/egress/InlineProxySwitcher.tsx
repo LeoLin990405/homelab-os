@@ -1,14 +1,10 @@
 import { useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { ProxyGroup } from "../../types/network";
+import { resolveProxyGroup } from "../../semantic";
 
 function humanGroupLabel(name: string): string {
-  const low = name.toLowerCase();
-  if (low === "auto") return tr("常规自动");
-  if (low === "ai") return tr("AI 专线");
-  if (low === "ai-us") return tr("美国 AI");
-  if (low === "bulk") return tr("大流量下载");
-  return name;
+  return resolveProxyGroup(name);
 }
 
 export function InlineProxySwitcher({

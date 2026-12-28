@@ -1,4 +1,5 @@
 import { tr } from "../../i18n/index.ts";
+import { wanDisplayLabel } from "../../semantic";
 import type { ApRadioNode, ClientDevice, NetworkSnapshot } from "../../types/network";
 import { phoneTree } from "../../components/observe/topologyLayout";
 import {
@@ -288,7 +289,7 @@ function buildOrientedGraph(input: BuildGraphInput, isVertical: boolean) {
   const isp: TopoNode = {
     id: "isp",
     ...ispPos,
-    title: "Internet (WAN)",
+    title: wanDisplayLabel(),
     kind: "isp",
     carrierId: snap.router.ispCarrierId,
     rxMbps: totalDown,

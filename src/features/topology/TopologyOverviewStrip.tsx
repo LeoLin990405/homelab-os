@@ -3,6 +3,7 @@ import { tr } from "../../i18n/index.ts";
 import type { HomeTopoNode } from "../../engine/api/controlPlaneApi";
 import type { NetworkSnapshot } from "../../types/network";
 import { CapsuleSeg, fmtMbps } from "../../components/v5/UniFiPrimitives";
+import { resolveProxyMode } from "../../semantic";
 
 export type TopologyUnifiedView = "visual" | "list" | "floorplan";
 
@@ -19,12 +20,7 @@ function countTopoOnline(node: HomeTopoNode | null): { total: number; online: nu
 }
 
 function humanProxyMode(mode: string | undefined, online: boolean): string {
-  if (!online) return tr("引擎离线");
-  const m = (mode || "").toLowerCase();
-  if (m === "rule") return tr("智能分流");
-  if (m === "global") return tr("全局代理");
-  if (m === "direct") return tr("全量直连");
-  return mode || tr("运行中");
+  return resolveProxyMode(mode, online);
 }
 
 export function TopologyOverviewStrip({

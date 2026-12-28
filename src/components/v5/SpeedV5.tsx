@@ -62,7 +62,6 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
   const ispName = snap ? snap.router.ispName : storeSlice.ispName;
   const wanIp = snap ? snap.router.wanIp : storeSlice.wanIp;
   const wanProto = snap ? snap.router.wanProto : storeSlice.wanProto;
-  const mihomoVersion = snap ? snap.mihomo.version : storeSlice.mihomoVersion;
   const publicState = snap ? snap.router.publicState : storeSlice.publicState;
   const bufferbloatGrade = snap ? snap.sqm.bufferbloatGrade : storeSlice.bufferbloatGrade;
   const has25g = snap ? snap.ports.some((p) => p.status === "up-2.5g") : storeSlice.has25g;
@@ -140,7 +139,7 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
         : {
             icon: <Globe size={17} variant="outline" />,
             label: tr("代理链路"),
-            title: /sing-box/i.test(mihomoVersion || "") ? tr("sing-box 代理") : tr("Mihomo 代理"),
+            title: tr("智能代理出口"),
             subtitle: runner.proxyNodes.length > 0 ? tr("{0} 个可用节点", runner.proxyNodes.length) : tr("代理分流"),
           };
 

@@ -5,6 +5,7 @@ import { fetchEgressAudit, type EgressAuditResult } from "../../engine/api/contr
 import { InlineProxySwitcher } from "./InlineProxySwitcher";
 import { EgressOverviewStrip } from "./EgressOverviewStrip";
 import { VpsMaintenanceLedger } from "./VpsMaintenanceLedger";
+import { resolveEgressLane } from "../../semantic";
 import {
   ClaudeTrustPanel,
   MultiLanePingPanel,
@@ -198,12 +199,7 @@ export function EgressLabView({
     { id: "ping", label: tr("三路延迟实测") },
   ];
 
-  const humanLaneLabel = (id: string, fallback: string) => {
-    if (id === "direct") return tr("家宽直连");
-    if (id === "proxy") return tr("常规代理出口");
-    if (id === "residential") return tr("AI 住宅专线");
-    return fallback;
-  };
+  const humanLaneLabel = (id: string, fallback: string) => resolveEgressLane(id, fallback);
 
   return (
     <div className="u5-pane-scroll flex-1">
