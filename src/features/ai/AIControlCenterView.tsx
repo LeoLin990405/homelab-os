@@ -7,74 +7,246 @@ import {
   type ActionSpecItem,
   type SpokePresence,
 } from "../../engine/api/controlPlaneApi";
+import { fetchTokensStatus, type TokensStatusResponse } from "../../engine/servicesApi";
+import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
+import { AiAccessPanel } from "../../components/settings/AiAccessPanel";
+import { AIAuditFeedPanel } from "./AIAuditFeedPanel";
+import { AICapabilityMapPanel } from "./AICapabilityMapPanel";
+import {
+  formatHumanDuration,
+  formatSpokeRole,
+  resolveMachineLabel,
+  translateCapability,
+} from "./aiHumanize";
 
-let cachedAIState: { spokes: SpokePresence[]; catalog: ActionSpecItem[]; recent: ActionAuditRecord[] } | null = null;
+let cachedAIState: {
+  spokes: SpokePresence[];
+  catalog: ActionSpecItem[];
+  recent: ActionAuditRecord[];
+  tokensStatus: TokensStatusResponse | null;
+} | null = null;
 
-const ACTION_DESC_ZH: Record<string, () => string> = {
-  "compute.k3s_events": () => tr("查询 K3s 集群近期事件与告警"),
-  "compute.k3s_overview": () => tr("查看 K3s 节点、命名空间、异常 Pod 与云栈入口"),
-  "compute.k3s_pod_logs": () => tr("拉取指定 K3s Pod 最近 200 行运行日志"),
-  "compute.k3s_pods": () => tr("按命名空间或健康状态列出 K3s Pod"),
-  "compute.k3s_rollout_restart": () => tr("受白名单保护的 Deployment / StatefulSet 滚动重启"),
-  "compute.longhorn_status": () => tr("查看 Longhorn 分布式存储卷健康与挂载节点"),
-  "compute.velero_status": () => tr("查看 Velero 备份存储位置（BSL）与近期备份状态"),
-  "compute.workloads": () => tr("列出 K3s Deployment 与 StatefulSet 副本就绪数"),
-  "desktop.launch": () => tr("在控制端复制 CrossDesk ID 并唤起本地 CrossDesk 桌面客户端"),
-  "desktop.screenshot": () => tr("按需抓取目标图形桌面轻量 JPEG 实时预览画面"),
-  "knowledge.status": () => tr("只读查询知识库（QMD / LanceDB）、memfw 记忆数量与向量化工作流状态"),
-  "knowledge.vector_run": () => tr("触发知识库/记忆库增量向量化工作流（LanceDB / Qdrant / 算力隧道重连）"),
-  "machine.cache_clean": () => tr("按白名单枚举清理指定主机纯缓存目录（严禁任意路径与数据删除）"),
-  "machine.memory_inspect": () => tr("深度巡检主机内存构成（Active / Wired / Compressed / Cache / Swap）、Top 内存进程与 Ollama 常驻模型"),
-  "machine.ollama_unload": () => tr("卸载指定主机 Ollama 常驻内存模型（仅释放内存/显存，不删除模型文件）"),
-  "machine.os_inspect": () => tr("跨平台原生系统巡检（更新包 / UCI / pmset / WSL2 / 系统信息）"),
-  "machine.power": () => tr("受 L2 二次确认保护的远程主机重启"),
-  "machine.process_kill": () => tr("受 L2 二次确认与关键进程白名单保护的异常进程终止（SIGTERM）"),
-  "machine.service_control": () => tr("受关键服务保护的跨平台服务启停与重启"),
-  "machine.service_logs": () => tr("按平台原生方式拉取指定服务最近日志（journalctl / logread / WinEvent / macOS）"),
-  "machine.services": () => tr("实时抓取授权主机的运行服务、监听 TCP 端口与 Top 8 进程"),
-  "machine.storage_inspect": () => tr("巡检主机挂载点容量与零风险白名单可清理缓存（不含模型与个人数据）"),
-  "machine.upgrade": () => tr("受权限与风险分级保护的跨平台一键系统软件包升级"),
-  "nas.apps": () => tr("列出飞牛 NAS 应用中心已装应用及可更新数量"),
-  "nas.docker_action": () => tr("受控启动、停止或重启飞牛 NAS Docker 容器"),
-  "nas.docker_ls": () => tr("列出飞牛 NAS 上的 Docker 容器与运行状态"),
-  "nas.downloads": () => tr("查看飞牛 NAS 下载中心任务与统计"),
-  "nas.files": () => tr("只读浏览飞牛 NAS 目录或按文件名检索"),
-  "nas.status": () => tr("查询飞牛 NAS CPU、温度、内存、RAID 与磁盘概览"),
-  "nas.storage": () => tr("查看飞牛 NAS 存储池、物理盘与单盘 SMART 健康"),
-  "ops.ego_check": () => tr("检测指定节点 Ego-lite 浏览器分身就绪态"),
-  "ops.ego_route": () => tr("查看跨机 Ego-lite 静态浏览器路由分工表"),
-  "ops.tri_layer_status": () => tr("并发执行 Tailscale SSH + CrossDesk + Ego-lite 三层体检"),
-  "router.overview": () => tr("免 LuCI 密码通过 SSH 原生读取 OpenWrt 路由接口、Wi-Fi、DHCP、服务与日志"),
-  "router.service_restart": () => tr("受安全白名单校验的 OpenWrt /etc/init.d 服务重启"),
-  "terminal.exec": () => tr("在已授权非隔离主机上执行受控单行免密 SSH 终端命令"),
-  "thermal.diagnose": () => tr("执行只读硬件温控与风扇根因诊断"),
-  "thermal.set_policy": () => tr("下发带 TTL 与 Tier 0 兜底的温控/电池策略"),
-  "thermal.fan_control": () => tr("实时拉高或还原 macOS AppleSMC 硬件风扇转速（带最小转速钳位与 TTL 看门狗）"),
-  "thermal.status": () => tr("读取硬件直连温度、风扇转速与电池遥测"),
-};
+function selectAiTelemetry(state: TelemetryState) {
+  return {
+    fleetNodes: state.snap.fleetNodes ?? [],
+    clients: state.snap.clients ?? [],
+  };
+}
 
-export function AIControlCenterView() {
+function AIOverviewStrip({
+  spokes,
+  catalog,
+  recent,
+  tokensStatus,
+  hostNameMap,
+  onOpenAccessTab,
+}: {
+  spokes: SpokePresence[];
+  catalog: ActionSpecItem[];
+  recent: ActionAuditRecord[];
+  tokensStatus: TokensStatusResponse | null;
+  hostNameMap: Record<string, string>;
+  onOpenAccessTab?: () => void;
+}) {
+  const [showChannels, setShowChannels] = useState(false);
+
+  const onlineSpokes = spokes.filter((s) => s.online);
+  const tierCounts = useMemo(() => {
+    let l0 = 0;
+    let l1 = 0;
+    let l2 = 0;
+    for (const c of catalog) {
+      if (c.tier === "L2") l2 += 1;
+      else if (c.tier === "L1") l1 += 1;
+      else l0 += 1;
+    }
+    return { l0, l1, l2 };
+  }, [catalog]);
+
+  const auditStats = useMemo(() => {
+    if (recent.length === 0) return { okRate: 100, failed: 0, avgMs: 0 };
+    let ok = 0;
+    let sumMs = 0;
+    for (const r of recent) {
+      if (r.status === "ok") ok += 1;
+      sumMs += r.durationMs || 0;
+    }
+    return {
+      okRate: Math.round((ok / recent.length) * 100),
+      failed: recent.length - ok,
+      avgMs: Math.round(sumMs / recent.length),
+    };
+  }, [recent]);
+
+  const tokenCount = tokensStatus?.tokens?.length ?? 0;
+  const mcpEnabled = Boolean(tokensStatus?.mcpEnabled);
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+        {/* Channel Status */}
+        <div className="flex flex-col gap-1 py-3.5 lg:pr-5">
+          <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            <span>{tr("AI 执行通道")}</span>
+            {spokes.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowChannels((v) => !v)}
+                className="u5-tactile text-[var(--u5-blue)] hover:underline"
+              >
+                {showChannels ? tr("收起详情") : tr("节点详情")}
+              </button>
+            )}
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
+              {onlineSpokes.length}/{spokes.length}
+            </span>
+            <span className={`text-[length:var(--u5-fs-xs)] ${onlineSpokes.length > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
+              {onlineSpokes.length > 0 ? tr("通道在线") : tr("无在线节点")}
+            </span>
+          </div>
+          <div className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {spokes.length > 0
+              ? spokes.map((sp) => resolveMachineLabel(sp.id, hostNameMap)).join(" / ")
+              : tr("等待执行节点接入")}
+          </div>
+        </div>
+
+        {/* Capability Boundaries */}
+        <div className="flex flex-col gap-1 py-3.5 lg:px-5">
+          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("白名单能力边界")}</span>
+          <div className="flex items-baseline gap-2">
+            <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
+              {catalog.length}
+            </span>
+            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("项受控能力")}</span>
+          </div>
+          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {tr("只读 {0} / 运维 {1} / 高危 {2}", tierCounts.l0, tierCounts.l1, tierCounts.l2)}
+          </div>
+        </div>
+
+        {/* Recent Audit Health */}
+        <div className="flex flex-col gap-1 py-3.5 lg:px-5">
+          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("近期执行表现")}</span>
+          <div className="flex items-baseline gap-2">
+            <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
+              {auditStats.okRate}%
+            </span>
+            <span className={`text-[length:var(--u5-fs-xs)] ${auditStats.failed > 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"}`}>
+              {auditStats.failed > 0 ? tr("{0} 次异常", auditStats.failed) : tr("全部正常")}
+            </span>
+          </div>
+          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {recent.length > 0
+              ? tr("共 {0} 次记录，平均耗时 {1}", recent.length, formatHumanDuration(auditStats.avgMs))
+              : tr("暂无执行记录")}
+          </div>
+        </div>
+
+        {/* MCP & Token Governance */}
+        <div className="flex flex-col gap-1 py-3.5 lg:pl-5">
+          <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            <span>{tr("MCP 外部接入")}</span>
+            {onOpenAccessTab && (
+              <button
+                type="button"
+                onClick={onOpenAccessTab}
+                className="u5-tactile text-[var(--u5-blue)] hover:underline"
+              >
+                {tr("管理密钥")}
+              </button>
+            )}
+          </div>
+          <div className="flex items-baseline gap-2">
+            <span className={`text-[length:var(--u5-fs-lg)] font-semibold ${mcpEnabled ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-2)]"}`}>
+              {tokensStatus ? (mcpEnabled ? tr("已开启") : tr("未开启")) : "—"}
+            </span>
+          </div>
+          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {tokensStatus ? tr("已签发 {0} 个受限授权令牌", tokenCount) : tr("点击管理 MCP 与接口令牌")}
+          </div>
+        </div>
+      </div>
+
+      {showChannels && spokes.length > 0 && (
+        <div className="grid grid-cols-1 gap-4 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-3.5 sm:grid-cols-2">
+          {spokes.map((sp, idx) => (
+            <div key={sp.id} className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className={`h-2 w-2 rounded-full ${sp.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+                  <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                    {resolveMachineLabel(sp.id, hostNameMap)}
+                  </span>
+                  <span className="u5-badge bg-[var(--u5-surface)] text-[var(--u5-ink-2)]">
+                    {formatSpokeRole(sp, idx)}
+                  </span>
+                </div>
+                <span className={`text-[length:var(--u5-fs-xs)] ${sp.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
+                  {sp.online ? tr("在线") : tr("离线")}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(sp.capabilities ?? []).map((c) => (
+                  <span key={c} className="u5-badge bg-[var(--u5-surface)] text-[var(--u5-ink-2)]">
+                    {translateCapability(c)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function AIControlCenterView({
+  subTab = "main",
+  onSubTabChange,
+}: {
+  subTab?: string;
+  onSubTabChange?: (tab: string) => void;
+}) {
+  const { fleetNodes, clients } = useTelemetrySlice(selectAiTelemetry, shallowEqual);
   const [spokes, setSpokes] = useState<SpokePresence[]>(() => cachedAIState?.spokes ?? []);
   const [catalog, setCatalog] = useState<ActionSpecItem[]>(() => cachedAIState?.catalog ?? []);
   const [recent, setRecent] = useState<ActionAuditRecord[]>(() => cachedAIState?.recent ?? []);
+  const [tokensStatus, setTokensStatus] = useState<TokensStatusResponse | null>(() => cachedAIState?.tokensStatus ?? null);
   const [loading, setLoading] = useState(() => !cachedAIState);
-  const [tierFilter, setTierFilter] = useState<"all" | "L0" | "L1" | "L2">("all");
-  const [testResult, setTestResult] = useState<{ title: string; data: unknown } | null>(null);
-  const [testErr, setTestErr] = useState("");
+  const [verifyResult, setVerifyResult] = useState<{ title: string; data: unknown } | null>(null);
+  const [verifyErr, setVerifyErr] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
+  const hostNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const node of fleetNodes) {
+      if (node.id && node.name) {
+        map[node.id.toLowerCase()] = node.name;
+      }
+    }
+    return map;
+  }, [fleetNodes]);
+
   const reload = useCallback(() => {
-    fetchV2Actions()
-      .then((res) => {
-        const next = { spokes: res.spokes ?? [], catalog: res.catalog ?? [], recent: res.recent ?? [] };
+    Promise.allSettled([fetchV2Actions(), fetchTokensStatus()])
+      .then(([actRes, tokRes]) => {
+        const act = actRes.status === "fulfilled" ? actRes.value : null;
+        const tok = tokRes.status === "fulfilled" ? tokRes.value : cachedAIState?.tokensStatus ?? null;
+        const next = {
+          spokes: act?.spokes ?? cachedAIState?.spokes ?? [],
+          catalog: act?.catalog ?? cachedAIState?.catalog ?? [],
+          recent: act?.recent ?? cachedAIState?.recent ?? [],
+          tokensStatus: tok,
+        };
         cachedAIState = next;
         setSpokes(next.spokes);
         setCatalog(next.catalog);
         setRecent(next.recent);
-      })
-      .catch((err) => {
-        console.warn("Failed to load control-plane actions", err);
+        setTokensStatus(next.tokensStatus);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -83,211 +255,105 @@ export function AIControlCenterView() {
     reload();
   }, [reload]);
 
-  const filteredCatalog = useMemo(
-    () => (tierFilter === "all" ? catalog : catalog.filter((c) => c.tier === tierFilter)),
-    [catalog, tierFilter],
-  );
-
-  const runQuick = async (action: string, args: Record<string, unknown> = {}) => {
+  const runVerify = async (action: string, humanTitle: string) => {
     setBusyAction(action);
-    setTestErr("");
-    setTestResult(null);
+    setVerifyErr("");
+    setVerifyResult(null);
     try {
-      const rec = await runControlPlaneAction(action, args);
-      setTestResult({ title: `${action} (${rec.durationMs}ms)`, data: rec.result ?? rec });
+      const rec = await runControlPlaneAction(action, {});
+      setVerifyResult({
+        title: tr("{0}（{1}）", humanTitle, formatHumanDuration(rec.durationMs)),
+        data: rec.result ?? rec,
+      });
       reload();
     } catch (err) {
-      setTestErr(err instanceof Error ? err.message : tr("操作失败"));
+      setVerifyErr(err instanceof Error ? err.message : tr("通道验证失败"));
     } finally {
       setBusyAction(null);
     }
   };
 
+  if (subTab === "access") {
+    return (
+      <div className="u5-pane-scroll flex-1">
+        <div className="u5-studio-page">
+          <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--u5-hairline)] pb-5">
+            <div className="flex flex-col gap-1">
+              <h1 className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
+                {tr("MCP 接口与 AI 授权密钥")}
+              </h1>
+              <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+                {tr("管理外部 AI 客户端与 CLI 工具的接口开关、权限范围与受限令牌")}
+              </p>
+            </div>
+          </header>
+          <AiAccessPanel clients={clients} compact={false} />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="u5-pane-scroll flex-1">
       <div className="u5-studio-page">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--u5-hairline)] pb-5">
+        <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
-              {tr("AI 原生控制面与双向 ActionBus")}
+              {tr("AI 指令与审计看板")}
             </h1>
             <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-              {tr("Hub 原生 /mcp 与 Web 按钮共享同一套 L0/L1 白名单、Scope 鉴权与审计流")}
+              {tr("集中观测 AI 代理、CLI 工具与系统后台执行的全部动作，查阅白名单能力边界")}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={reload}
-            className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
-          >
-            {tr("刷新状态")}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void runVerify("knowledge.status", tr("检查知识库与向量状态"))}
+              className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+            >
+              {busyAction === "knowledge.status" ? tr("验证中…") : tr("验证通道")}
+            </button>
+            <button
+              type="button"
+              onClick={reload}
+              className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+            >
+              {tr("刷新")}
+            </button>
+          </div>
         </header>
 
-        {/* Dual-Spoke Execution Mesh */}
-        <section className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-              {tr("已接入双向 Spoke 执行节点")} ({spokes.length})
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void runQuick("knowledge.status")}
-                className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-              >
-                {tr("测试知识库快照")}
-              </button>
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void runQuick("ops.ego_route")}
-                className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-              >
-                {tr("测试浏览器路由")}
-              </button>
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void runQuick("compute.k3s_events", { warningsOnly: true })}
-                className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-              >
-                {tr("测试 K3s 告警")}
-              </button>
-            </div>
-          </div>
+        <AIOverviewStrip
+          spokes={spokes}
+          catalog={catalog}
+          recent={recent}
+          tokensStatus={tokensStatus}
+          hostNameMap={hostNameMap}
+          onOpenAccessTab={onSubTabChange ? () => onSubTabChange("access") : undefined}
+        />
 
-          {spokes.length === 0 ? (
-            <div className="border-y border-[var(--u5-hairline)] py-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {loading ? tr("加载中…") : tr("暂无在线 Spoke，请在控制端启动 homelab-spoke。")}
-            </div>
-          ) : (
-            <div
-              className={`grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] sm:divide-x sm:divide-y-0 ${
-                spokes.length === 1 ? "sm:grid-cols-1" : spokes.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3"
-              }`}
-            >
-              {spokes.map((sp, idx) => (
-                <div key={sp.id} className={`flex flex-col gap-2 py-4 ${idx > 0 ? "sm:pl-6" : ""} ${idx < spokes.length - 1 ? "sm:pr-6" : ""}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className={`h-2 w-2 rounded-full ${sp.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                      <span className="u5-mono text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{sp.id}</span>
-                      {typeof sp.priority === "number" && (
-                        <span className="u5-mono u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">P{sp.priority}</span>
-                      )}
-                    </div>
-                    <span className={`u5-mono text-[length:var(--u5-fs-xs)] ${sp.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
-                      {sp.online ? tr("在线") : tr("离线")}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(sp.capabilities ?? []).map((c) => (
-                      <span key={c} className="u5-mono u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
-                        {c}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        {verifyErr && (
+          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{verifyErr}</div>
+        )}
+        {verifyResult && (
+          <StructuredResultView
+            title={verifyResult.title}
+            data={verifyResult.data}
+            onClose={() => setVerifyResult(null)}
+          />
+        )}
 
-          {testErr && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{testErr}</div>}
-          {testResult && (
-            <StructuredResultView
-              title={testResult.title}
-              data={testResult.data}
-              onClose={() => setTestResult(null)}
-            />
-          )}
-        </section>
-
-        {/* Open 2-Column Catalog & Audit Stream */}
         <section className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <div className="flex flex-col gap-3 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                {tr("原生白名单动作目录")} ({filteredCatalog.length})
-              </span>
-              <div className="flex items-center gap-1 text-[length:var(--u5-fs-xs)]">
-                {(["all", "L0", "L1", "L2"] as const).map((tier) => (
-                  <button
-                    key={tier}
-                    type="button"
-                    onClick={() => setTierFilter(tier)}
-                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 ${
-                      tierFilter === tier
-                        ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
-                        : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
-                    }`}
-                  >
-                    {tier === "all" ? tr("全部") : tier === "L0" ? tr("只读 L0") : tier === "L1" ? tr("受控写 L1") : tr("高危写 L2")}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="max-h-[420px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)]">
-              {filteredCatalog.map((item) => (
-                <div key={item.name} className="flex items-start justify-between gap-3 py-2.5">
-                  <div className="min-w-0">
-                    <div className="u5-mono text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{item.name}</div>
-                    <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                      {ACTION_DESC_ZH[item.name] ? ACTION_DESC_ZH[item.name]() : item.description}
-                    </div>
-                  </div>
-                  <span
-                    className={`u5-mono u5-badge shrink-0 ${
-                      item.tier === "L2"
-                        ? "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
-                        : item.tier === "L1"
-                          ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                          : "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                    }`}
-                  >
-                    {item.tier} · {item.capability}
-                  </span>
-                </div>
-              ))}
-            </div>
+          <div className="lg:col-span-7">
+            <AIAuditFeedPanel records={recent} hostNameMap={hostNameMap} loading={loading} />
           </div>
-
-          <div className="flex flex-col gap-3 lg:col-span-5 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-7">
-            <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-              {tr("实时动作审计日志")} ({recent.length})
-            </span>
-            {recent.length === 0 ? (
-              <span className="border-t border-[var(--u5-hairline)] py-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                {tr("暂无记录")}
-              </span>
-            ) : (
-              <div className="max-h-[420px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)]">
-                {recent.map((r) => (
-                  <div key={r.id} className="flex items-start justify-between gap-2 py-2.5 text-[length:var(--u5-fs-xs)]">
-                    <div className="min-w-0">
-                      <div className="u5-mono truncate text-[var(--u5-ink)]">
-                        {r.action}
-                        {r.target ? <span className="text-[var(--u5-blue)]"> · {r.target}</span> : null}
-                        <span className="ml-1 text-[var(--u5-ink-3)]">({r.tier})</span>
-                      </div>
-                      <div className="text-[var(--u5-ink-3)]">
-                        {r.actor} → {r.spokeId || "hub"}
-                      </div>
-                      {r.error && (
-                        <div title={r.error} className="mt-0.5 line-clamp-2 break-all u5-mono text-[var(--u5-bad)]">
-                          {r.error}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end u5-mono">
-                      <span className={r.status === "ok" ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>{r.status}</span>
-                      <span className="text-[var(--u5-ink-3)]">{r.durationMs}ms</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+          <div className="lg:col-span-5 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-7">
+            <AICapabilityMapPanel
+              catalog={catalog}
+              busyAction={busyAction}
+              onVerifyAction={(name, title) => void runVerify(name, title)}
+            />
           </div>
         </section>
       </div>

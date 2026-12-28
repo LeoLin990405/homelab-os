@@ -14,8 +14,38 @@ function fmtScalar(v: unknown): string {
   return JSON.stringify(v);
 }
 
-function summarizeRecordRows(obj: Record<string, unknown>): Array<{ key: string; value: string; tone?: string }> {
-  const rows: Array<{ key: string; value: string; tone?: string }> = [];
+const RESULT_KEY_LABELS: Record<string, () => string> = {
+  online: () => tr("在线状态"),
+  status: () => tr("状态"),
+  host: () => tr("目标主机"),
+  node: () => tr("节点"),
+  source: () => tr("来源"),
+  spokeId: () => tr("执行通道"),
+  durationMs: () => tr("耗时(毫秒)"),
+  updatedAt: () => tr("更新时间"),
+  total: () => tr("总数"),
+  count: () => tr("数量"),
+  warnings: () => tr("告警数"),
+  errors: () => tr("异常数"),
+  healthy: () => tr("健康状态"),
+  memPct: () => tr("内存占用"),
+  cpuPct: () => tr("CPU 占用"),
+  tempC: () => tr("温度"),
+  memory: () => tr("记忆库"),
+  knowledge: () => tr("知识库"),
+  vector: () => tr("向量流水线"),
+  docs: () => tr("文档数"),
+  memories: () => tr("有效记忆"),
+  candidates: () => tr("待审候选"),
+  conversations: () => tr("会话数"),
+};
+
+function labelResultKey(k: string): string {
+  return RESULT_KEY_LABELS[k] ? RESULT_KEY_LABELS[k]() : k;
+}
+
+function summarizeRecordRows(obj: Record<string, unknown>): Array<{ key: string; label: string; value: string; tone?: string }> {
+  const rows: Array<{ key: string; label: string; value: string; tone?: string }> = [];
   for (const [k, v] of Object.entries(obj)) {
     if (v === null || v === undefined || v === "") continue;
     if (Array.isArray(v) || isRecord(v)) continue;
@@ -23,7 +53,7 @@ function summarizeRecordRows(obj: Record<string, unknown>): Array<{ key: string;
     let tone: string | undefined;
     if (v === true || /^(ok|passed|available|healthy|running|clear|green)$/i.test(text)) tone = "text-[var(--u5-ok)]";
     else if (v === false || /^(error|failed|degraded|triggered|offline)$/i.test(text)) tone = "text-[var(--u5-bad)]";
-    rows.push({ key: k, value: text, tone });
+    rows.push({ key: k, label: labelResultKey(k), value: text, tone });
     if (rows.length >= 12) break;
   }
   return rows;
@@ -102,7 +132,7 @@ export function StructuredResultView({
             <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 sm:grid-cols-3">
               {topScalars.map((r) => (
                 <div key={r.key} className="flex items-baseline justify-between gap-2 border-b border-[var(--u5-hairline)] py-1">
-                  <span className="truncate text-[var(--u5-ink-3)]">{r.key}</span>
+                  <span className="truncate text-[var(--u5-ink-3)]">{r.label}</span>
                   <span className={`truncate u5-mono font-medium ${r.tone || "text-[var(--u5-ink)]"}`}>{r.value}</span>
                 </div>
               ))}
@@ -113,10 +143,10 @@ export function StructuredResultView({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {nestedCards.map((c) => (
                 <div key={c.key} className="flex flex-col gap-1 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5">
-                  <span className="u5-mono font-semibold text-[var(--u5-ink)]">{c.key}</span>
+                  <span className="font-semibold text-[var(--u5-ink)]">{labelResultKey(c.key)}</span>
                   {c.rows.slice(0, 6).map((r) => (
                     <div key={r.key} className="flex items-baseline justify-between gap-2">
-                      <span className="truncate text-[var(--u5-ink-3)]">{r.key}</span>
+                      <span className="truncate text-[var(--u5-ink-3)]">{r.label}</span>
                       <span className={`truncate u5-mono ${r.tone || "text-[var(--u5-ink-2)]"}`}>{r.value}</span>
                     </div>
                   ))}

@@ -133,7 +133,10 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   speed: [{ id: "main", label: tr("即时测速") }],
   docker: [{ id: "main", label: tr("K3s 与容器") }],
   drive: [{ id: "usage", label: tr("NAS 与存储") }],
-  ai: [{ id: "main", label: tr("AI 控制面") }],
+  ai: [
+    { id: "main", label: tr("指令与审计") },
+    { id: "access", label: tr("MCP 与授权密钥") },
+  ],
   settings: [{ id: "main", label: tr("网关设置") }],
 };
 
@@ -365,7 +368,7 @@ const ActiveModuleView = memo(function ActiveModuleView({
         />
       );
     case "ai":
-      return <AIControlCenterView />;
+      return <AIControlCenterView subTab={route.tab} onSubTabChange={(t) => onSelectTab(t)} />;
     case "topology":
       return (
         <TopologyV5
