@@ -75,9 +75,14 @@ export function DualNasPanel({
           const disks = physicalDisks.length > 0 ? physicalDisks : (nas.disks ?? []);
           const webHref = prom?.webUrl && /^https?:\/\//i.test(prom.webUrl) ? prom.webUrl : undefined;
           const isFnos = nas.kind !== "ssh";
-          const hddDisks = disks.filter((d) => !/^nvme/i.test(d.name));
-          const standbyHdds = hddDisks.filter((d) => d.powerState === "standby" || d.powerState === "sleeping").length;
-          const allNvme = disks.length > 0 && hddDisks.length === 0;
+          const managedHdds = disks.filter(
+            (d) => d.powerState === "standby" || d.powerState === "sleeping" || d.powerState === "active/idle" || d.powerState === "active",
+          );
+          const standbyHdds = managedHdds.filter((d) => d.powerState === "standby" || d.powerState === "sleeping").length;
+          const allNvme =
+            disks.length > 0 &&
+            managedHdds.length === 0 &&
+            disks.some((d) => /^nvme/i.test(d.name) || d.powerState === "nvme");
 
           return (
             <div
@@ -105,7 +110,7 @@ export function DualNasPanel({
                       {tr("全闪常驻")}
                     </span>
                   )}
-                  {!allNvme && hddDisks.length > 0 && (
+                  {!allNvme && managedHdds.length > 0 && (
                     <span
                       className={`u5-badge ${
                         standbyHdds > 0
@@ -113,7 +118,7 @@ export function DualNasPanel({
                           : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
                       }`}
                     >
-                      {tr("机械盘休眠 {0}/{1}", standbyHdds, hddDisks.length)}
+                      {tr("机械盘休眠 {0}/{1}", standbyHdds, managedHdds.length)}
                     </span>
                   )}
                   {typeof nas.tempC === "number" && (
