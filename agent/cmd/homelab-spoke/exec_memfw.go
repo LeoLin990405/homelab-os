@@ -44,6 +44,11 @@ func invalidateMemfwOverviewCache() {
 	memfwOverviewCache = nil
 	memfwOverviewCacheAt = time.Time{}
 	memfwOverviewMu.Unlock()
+
+	memfwStatusCacheMu.Lock()
+	memfwStatusCache = nil
+	memfwStatusCacheAt = time.Time{}
+	memfwStatusCacheMu.Unlock()
 }
 
 func findMemfwVaultDir() string {
@@ -465,15 +470,13 @@ func execMemfwOverview(ctx context.Context, bin, vaultDir string) (any, error) {
 	}
 	memfwOverviewMu.Unlock()
 
-	// Serialized via memfwCLIMu inside collectLocalMemfw & runMemfwCLI so SQLite never contends.
+	// Reuse collectLocalMemfw (serialized via memfwCLIMu + 30s cache) without
+	// spawning a redundant third Python `memfw stats` process.
 	st := collectLocalMemfw(ctx)
-	var statsDoc map[string]any
-	sCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
-	defer cancel()
-	if raw, err := runMemfwCLI(sCtx, bin, "stats", "-r", vaultDir); err == nil {
-		if j := extractJSONObject(string(raw)); j != "" {
-			_ = json.Unmarshal([]byte(j), &statsDoc)
-		}
+	statsDoc := map[string]any{}
+	if st != nil {
+		statsDoc["memory_count"] = st.Memories
+		statsDoc["memories"] = st.Memories
 	}
 	res := map[string]any{
 		"ok":         true,

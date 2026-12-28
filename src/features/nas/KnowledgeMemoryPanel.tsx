@@ -212,7 +212,15 @@ export function KnowledgeMemoryPanel({
     try {
       const rec = await runControlPlaneAction("knowledge.status", {});
       if (rec.result && typeof rec.result === "object") {
-        setLiveOverride(rec.result as SpokeKnowledgeSnapshot);
+        const next = rec.result as SpokeKnowledgeSnapshot;
+        const prevMem = liveOverride?.memfw ?? initial?.memfw;
+        if (prevMem && (prevMem.memories ?? 0) > 0 && (!next.memfw || (next.memfw.memories ?? 0) === 0)) {
+          next.memfw = {
+            ...prevMem,
+            authoritativeRows: next.memfw?.authoritativeRows || prevMem.authoritativeRows,
+          };
+        }
+        setLiveOverride(next);
       }
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : tr("操作失败"));

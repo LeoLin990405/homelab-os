@@ -25,7 +25,21 @@ func findMemfwBin() string {
 	return ""
 }
 
+var (
+	memfwStatusCacheMu sync.Mutex
+	memfwStatusCacheAt time.Time
+	memfwStatusCache   *model.SpokeMemfwStatus
+)
+
 func collectLocalMemfw(ctx context.Context) *model.SpokeMemfwStatus {
+	memfwStatusCacheMu.Lock()
+	if memfwStatusCache != nil && time.Since(memfwStatusCacheAt) < 30*time.Second {
+		cp := *memfwStatusCache
+		memfwStatusCacheMu.Unlock()
+		return &cp
+	}
+	memfwStatusCacheMu.Unlock()
+
 	bin := findMemfwBin()
 	if bin == "" {
 		return nil
@@ -125,6 +139,11 @@ func collectLocalMemfw(ctx context.Context) *model.SpokeMemfwStatus {
 		}
 	}
 	enrichConversationCounts(ctx, home, out)
+	memfwStatusCacheMu.Lock()
+	cp := *out
+	memfwStatusCache = &cp
+	memfwStatusCacheAt = time.Now()
+	memfwStatusCacheMu.Unlock()
 	return out
 }
 
