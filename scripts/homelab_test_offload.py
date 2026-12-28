@@ -14,6 +14,7 @@ Unifies:
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -237,6 +238,7 @@ def parse_junit_xml(xml_text: str) -> ParsedTestResult:
 def parse_go_test_json(output: str) -> ParsedTestResult:
     res = ParsedTestResult()
     per_test: dict[str, str] = {}
+    saw_json = False
     for line in output.splitlines():
         line = line.strip()
         if not line.startswith("{"):
@@ -245,6 +247,7 @@ def parse_go_test_json(output: str) -> ParsedTestResult:
             ev = json.loads(line)
         except json.JSONDecodeError:
             continue
+        saw_json = True
         test_name = ev.get("Test")
         pkg = ev.get("Package", "")
         action = ev.get("Action")
@@ -252,30 +255,43 @@ def parse_go_test_json(output: str) -> ParsedTestResult:
             continue
         key = f"{pkg}::{test_name}" if pkg else test_name
         per_test[key] = action
-    for key, act in per_test.items():
-        if act == "pass":
-            res.passed += 1
-        elif act == "fail":
+    if saw_json:
+        for key, act in per_test.items():
+            if act == "pass":
+                res.passed += 1
+            elif act == "fail":
+                res.failed += 1
+                res.failures.append(key)
+            elif act == "skip":
+                res.skipped += 1
+        return res
+    # Fallback: plain `go test` output (e.g. compound `cd agent && go test ./...`)
+    for m in re.finditer(r"^ok\s+(\S+)", output, re.M):
+        res.passed += 1
+    for m in re.finditer(r"^---\s+FAIL:\s+(\S+)", output, re.M):
+        res.failed += 1
+        res.failures.append(m.group(1))
+    if res.failed == 0:
+        for m in re.finditer(r"^FAIL\s+(\S+)", output, re.M):
             res.failed += 1
-            res.failures.append(key)
-        elif act == "skip":
-            res.skipped += 1
+            res.failures.append(m.group(1))
     return res
 
 
 def parse_node_test_output(output: str) -> ParsedTestResult:
     res = ParsedTestResult()
-    m_pass = re.findall(r"(?:ℹ|i)\s+pass\s+(\d+)", output)
-    m_fail = re.findall(r"(?:ℹ|i)\s+fail\s+(\d+)", output)
-    m_skip = re.findall(r"(?:ℹ|i)\s+skipped\s+(\d+)", output)
-    if m_pass or m_fail:
+    m_pass = re.findall(r"(?:ℹ|i|#)\s+pass\s+(\d+)", output)
+    m_fail = re.findall(r"(?:ℹ|i|#)\s+fail\s+(\d+)", output)
+    m_cancel = re.findall(r"(?:ℹ|i|#)\s+cancelled\s+(\d+)", output)
+    m_skip = re.findall(r"(?:ℹ|i|#)\s+skipped\s+(\d+)", output)
+    if m_pass or m_fail or m_cancel:
         res.passed = sum(int(x) for x in m_pass)
-        res.failed = sum(int(x) for x in m_fail)
+        res.failed = sum(int(x) for x in m_fail) + sum(int(x) for x in m_cancel)
         res.skipped = sum(int(x) for x in m_skip)
     else:
         res.passed = len(re.findall(r"^\s*✔\s+", output, re.M))
         res.failed = len(re.findall(r"^\s*✖\s+", output, re.M))
-    for m in re.finditer(r"^\s*✖\s+(.+)$", output, re.M):
+    for m in re.finditer(r"^\s*(?:✖|not ok \d+ -)\s+(.+)$", output, re.M):
         lbl = m.group(1).strip()
         if lbl and lbl != "failing tests:":
             res.failures.append(lbl)
@@ -448,7 +464,23 @@ def is_windows_target(host: str, explicit_os: str, task: dict[str, Any]) -> bool
     return host.lower() in ("n305",)
 
 
-def sleep_elastic_host(host: str, is_win: bool) -> None:
+def ps_encoded_command(script: str) -> str:
+    """Encode a PowerShell script as UTF-16LE Base64 for quote-free OpenSSH execution."""
+    wrapped = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; " + script
+    b64 = base64.b64encode(wrapped.encode("utf-16le")).decode("ascii")
+    return f"powershell -NoProfile -NonInteractive -EncodedCommand {b64}"
+
+
+def sleep_elastic_host(host: str, is_win: bool, client: HomelabMCPClient | None = None) -> None:
+    if client is not None:
+        try:
+            q = client.call_tool("homelab_task_queue", {})
+            for lease in q.get("activeLeases") or []:
+                if str(lease.get("host") or "").lower() == host.lower():
+                    print(f"[OFFLOAD] Skipping sleep on {host}: active lease {lease.get('leaseId')} still running", file=sys.stderr)
+                    return
+        except Exception:
+            pass
     alias = host_to_ssh_alias(host)
     try:
         if is_win:
@@ -461,7 +493,7 @@ def sleep_elastic_host(host: str, is_win: bool) -> None:
                 "}"
             )
             subprocess.run(
-                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", alias, f"powershell -NoProfile -NonInteractive -Command {shlex.quote(ps)}"],
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", alias, ps_encoded_command(ps)],
                 capture_output=True,
                 timeout=15,
             )
@@ -484,6 +516,7 @@ def run_on_windows(
     task_id: str,
     run_cmd: str,
     include_git: bool,
+    include_dist: bool,
     keep_remote: bool,
     timeout_sec: int,
 ) -> tuple[int, str, str]:
@@ -492,17 +525,19 @@ def run_on_windows(
     safe_task = re.sub(r"[^a-zA-Z0-9._-]", "_", task_id)
     win_dir = f"C:/homelab-ci/runs/{safe_repo}/{safe_task}"
 
-    # 1. Create isolated run dir on Windows
+    # 1. Create isolated run dir on Windows (quote-free via -EncodedCommand)
     mk_ps = f"New-Item -ItemType Directory -Force -Path '{win_dir}' | Out-Null"
     subprocess.check_call(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", ssh_alias, f"powershell -NoProfile -NonInteractive -Command {shlex.quote(mk_ps)}"],
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", ssh_alias, ps_encoded_command(mk_ps)],
         timeout=25,
     )
 
-    # 2. Stream gzipped tar from macOS (COPYFILE_DISABLE=1) directly into Windows built-in tar.exe
+    # 2. Stream gzipped tar from macOS/Linux directly into Windows built-in tar.exe
     tar_cmd = ["tar", "-czf", "-"]
     for ex in RSYNC_EXCLUDES:
         if ex == ".git/" and include_git:
+            continue
+        if ex == "dist/" and include_dist:
             continue
         tar_cmd.extend(["--exclude", ex.rstrip("/")])
     tar_cmd.extend(["-C", str(repo_root), "."])
@@ -523,19 +558,21 @@ def run_on_windows(
     if p_ssh.returncode != 0:
         raise RuntimeError(f"Windows tar-over-ssh sync failed (rc={p_ssh.returncode}): {ssh_err.decode(errors='replace')[:300]} {tar_err.decode(errors='replace')[:200]}")
 
-    # 3. Execute test command via PowerShell inside win_dir
+    # 3. Execute test command via PowerShell (-EncodedCommand) inside win_dir
     exec_ps = f"Set-Location '{win_dir}'; $ErrorActionPreference = 'Continue'; {run_cmd}; exit $LASTEXITCODE"
     proc = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", ssh_alias, f"powershell -NoProfile -NonInteractive -Command {shlex.quote(exec_ps)}"],
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", ssh_alias, ps_encoded_command(exec_ps)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout_sec,
     )
 
     if not keep_remote:
         rm_ps = f"Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '{win_dir}'"
         subprocess.run(
-            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_alias, f"powershell -NoProfile -NonInteractive -Command {shlex.quote(rm_ps)}"],
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_alias, ps_encoded_command(rm_ps)],
             capture_output=True,
             timeout=20,
         )
@@ -596,7 +633,7 @@ def auto_detect_format(cmd: str, explicit: str) -> str:
         return "pytest"
     if "go test" in low:
         return "go"
-    if "node --test" in low or "npm test" in low:
+    if "node --test" in low or "npm test" in low or "npm run test" in low:
         return "node"
     if "cargo test" in low:
         return "cargo"
@@ -688,7 +725,7 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
             woke_host = wake_candidates[0]["id"]
             print(f"[OFFLOAD] Waking standby host '{woke_host}' via homelab_wake_device...", file=sys.stderr)
             try:
-                client.call_tool("homelab_wake_device", {"id": woke_host})
+                client.call_tool("homelab_wake_device", {"nodeId": woke_host})
             except Exception as exc:
                 print(f"[OFFLOAD] WARN: wake call failed for {woke_host}: {exc}", file=sys.stderr)
 
@@ -790,6 +827,7 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
                 task_id=task_id,
                 run_cmd=run_cmd,
                 include_git=args.include_git,
+                include_dist=args.include_dist,
                 keep_remote=args.keep_remote,
                 timeout_sec=args.timeout,
             )
@@ -835,6 +873,8 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
             for ex in RSYNC_EXCLUDES:
                 if ex == ".git/" and args.include_git:
                     continue
+                if ex == "dist/" and args.include_dist:
+                    continue
                 rsync_cmd.extend(["--exclude", ex])
             rsync_cmd.extend([f"{str(repo_root).rstrip('/')}/", f"{ssh_alias}:{remote_work}/"])
             subprocess.check_call(rsync_cmd, timeout=180)
@@ -853,10 +893,11 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
 
             run_cmd = args.cmd
             remote_junit = ""
-            if fmt == "pytest" and "--junitxml" not in run_cmd:
+            is_compound = any(tok in run_cmd for tok in ("&&", "||", ";", "|"))
+            if fmt == "pytest" and "--junitxml" not in run_cmd and not is_compound:
                 remote_junit = f"{remote_work}/.homelab-junit.xml"
                 run_cmd = f"{run_cmd} --junitxml={shlex.quote(remote_junit)}"
-            elif fmt == "go" and "-json" not in run_cmd:
+            elif fmt == "go" and "-json" not in run_cmd and not is_compound:
                 run_cmd = run_cmd.replace("go test", "go test -json", 1)
 
             remote_script = (
@@ -876,7 +917,7 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
             combined_out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
 
             # Print concise output for caller visibility (skip noisy raw go-json unless requested).
-            if fmt == "go" and not args.raw_output:
+            if fmt == "go" and not is_compound and not args.raw_output:
                 for ln in (proc.stdout or "").splitlines():
                     if ln.startswith("{"):
                         try:
@@ -985,7 +1026,7 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
         except Exception as exc:
             print(f"[OFFLOAD] WARN: failed to complete task {task_id} in Hub: {exc}", file=sys.stderr)
         if args.sleep_after and (woke_host == assigned_host or is_win or assigned_host.lower() in ("leo-01", "leo-02", "leo-03", "nucbox")):
-            sleep_elastic_host(assigned_host, is_win)
+            sleep_elastic_host(assigned_host, is_win, client=client)
 
     print(f"[OFFLOAD] {summary}", file=sys.stderr)
     return 0 if final_status == "done" else (exit_code or 1)
@@ -1024,6 +1065,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_run.add_argument("--flaky-file", default="", help="Optional path to known-flaky test names")
     sp_run.add_argument("--skip-manifest", action="store_true")
     sp_run.add_argument("--include-git", action="store_true", help="Include .git directory in rsync mirror")
+    sp_run.add_argument("--include-dist", action="store_true", help="Include committed dist/ directories in sync")
     sp_run.add_argument("--keep-remote", action="store_true")
     sp_run.add_argument("--raw-output", action="store_true")
     return p
