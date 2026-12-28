@@ -275,6 +275,7 @@ export interface ShellTelemetrySlice {
   nasTotal: number;
   k3sReady: number;
   k3sTotal: number;
+  pendingCandidates: number;
   freshness: SnapshotFreshness;
 }
 
@@ -361,6 +362,7 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
     nasTotal: nasList.length,
     k3sReady: k3sAllSleeping ? 0 : (k3s?.readyNodes ?? 0),
     k3sTotal: k3sAllSleeping ? k3sFleet.length : (k3s?.nodeCount ?? 0),
+    pendingCandidates: state.snap.spoke?.knowledge?.memfw?.pendingCandidates ?? 0,
     freshness: state.snap.freshness,
   };
 };

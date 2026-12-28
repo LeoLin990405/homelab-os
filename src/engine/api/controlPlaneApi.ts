@@ -787,6 +787,17 @@ export function cancelManagedJob(id: string): Promise<{ ok: boolean; job?: Manag
   );
 }
 
+export function cancelScheduledTask(
+  taskId: string,
+  summary = "控制台人工取消",
+): Promise<{ ok: boolean; task?: ScheduledTask }> {
+  return httpPost<{ ok: boolean; task?: ScheduledTask }>(
+    "/api/v2/compute/tasks/complete",
+    { taskId, status: "cancelled", summary },
+    { credentials: "same-origin", timeoutMs: 8000 },
+  );
+}
+
 export function fetchHomeTopology(signal?: AbortSignal): Promise<HomeTopologyResponse> {
   return httpGet<HomeTopologyResponse>("/api/v2/topology/home", {
     signal,

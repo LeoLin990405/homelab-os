@@ -11,6 +11,7 @@ import {
   IconCpu as Cpu,
   IconGlobe as Globe,
   IconHardDrive as HardDrive,
+  IconLayers as Layers,
   IconTimeMachine as TimeMachine,
   IconRadio as Radio,
   IconSearch as Search,
@@ -42,6 +43,7 @@ export type ConsoleDestination =
   | "portal"
   | "egress"
   | "machines"
+  | "memory"
   | "ai"
   | "speed"
   | "floorplan"
@@ -212,6 +214,12 @@ export function MobileConsoleV6({ snap, unreadAlarms, onNavigate }: MobileConsol
       title: tr("机器矩阵"),
       tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
       icon: <Cpu size={17} strokeWidth={1.85} variant="line-duo" />,
+    },
+    {
+      dest: "memory",
+      title: tr("记忆工作台"),
+      tileCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]",
+      icon: <Layers size={17} strokeWidth={1.85} variant="line-duo" />,
     },
     {
       dest: "ai",

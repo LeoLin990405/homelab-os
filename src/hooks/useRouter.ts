@@ -43,6 +43,7 @@ const VALID_MODULES: readonly V5Module[] = [
   "speed",
   "docker",
   "drive",
+  "memory",
   "ai",
   "settings",
 ];
@@ -63,6 +64,7 @@ const DEFAULT_TABS: Record<V5Module, string> = {
   speed: "wan",
   docker: "main",
   drive: "usage",
+  memory: "candidates",
   ai: "main",
   settings: "main",
 };
@@ -83,6 +85,7 @@ const VALID_TABS: Record<V5Module, readonly string[]> = {
   speed: ["wan", "lan", "proxy"] satisfies readonly SpeedMode[],
   docker: ["main", "containers", "compute"],
   drive: ["usage", "knowledge", "files", "wake", "smart", "samba"] satisfies readonly DriveSection[],
+  memory: ["candidates", "vault", "pipeline"],
   ai: ["main", "access"],
   // "main" is the index on phones and the first section on desktop.
   settings: ["main", "firewall", "wan", "lan", "dns", "portforward", "ddns", "vpn", "sqm", "crontab", "ai", "system"] satisfies readonly ("main" | SettingKey)[],

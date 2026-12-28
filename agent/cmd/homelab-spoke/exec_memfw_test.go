@@ -1,0 +1,70 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestResolveCandidatePathConfinement(t *testing.T) {
+	vault := t.TempDir()
+	remDir := filepath.Join(vault, "_candidates", "remember")
+	if err := os.MkdirAll(remDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(remDir, "cand1.md")
+	if err := os.WriteFile(f, []byte("# ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	abs, rel, err := resolveCandidatePath(vault, "_candidates/remember/cand1.md")
+	if err != nil || abs != f || rel != "_candidates/remember/cand1.md" {
+		t.Fatalf("expected valid path, got abs=%q rel=%q err=%v", abs, rel, err)
+	}
+
+	for _, bad := range []string{
+		"",
+		"../vault.yaml",
+		"_candidates/../vault.yaml",
+		"/etc/passwd",
+		"_candidates/remember/not-md.txt",
+		"memories/abc.md",
+	} {
+		if _, _, err := resolveCandidatePath(vault, bad); err == nil {
+			t.Fatalf("expected rejection for %q", bad)
+		}
+	}
+}
+
+func TestMemfwCandidateRejectLosslessAndBulkEmptyNightly(t *testing.T) {
+	vault := t.TempDir()
+	remDir := filepath.Join(vault, "_candidates", "remember")
+	nightlyDir := filepath.Join(vault, "_candidates", "nightly")
+	_ = os.MkdirAll(remDir, 0o755)
+	_ = os.MkdirAll(nightlyDir, 0o755)
+
+	_ = os.WriteFile(filepath.Join(remDir, "c1.md"), []byte("---\ntitle: test\n---\nbody\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(nightlyDir, "empty.md"), []byte("# Nightly\n## preference signals (0)\n## goal signals (0)\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(nightlyDir, "has_signal.md"), []byte("# Nightly\n## preference signals (2)\n- item\n"), 0o644)
+
+	res, err := execMemfwCandidateReject(vault, map[string]any{"relativePath": "_candidates/remember/c1.md"})
+	if err != nil {
+		t.Fatalf("reject single failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(vault, "_candidates", "rejected", "remember", "c1.md")); err != nil {
+		t.Fatalf("expected archived file in rejected/remember: %v", err)
+	}
+	_ = res
+
+	bulkRes, err := execMemfwCandidateReject(vault, map[string]any{"bulkEmptyNightly": true})
+	if err != nil {
+		t.Fatalf("bulk empty nightly failed: %v", err)
+	}
+	m := bulkRes.(map[string]any)
+	if m["moved"].(int) != 1 {
+		t.Fatalf("expected 1 empty nightly moved, got %v", m["moved"])
+	}
+	if _, err := os.Stat(filepath.Join(nightlyDir, "has_signal.md")); err != nil {
+		t.Fatalf("expected non-empty nightly to remain untouched: %v", err)
+	}
+}

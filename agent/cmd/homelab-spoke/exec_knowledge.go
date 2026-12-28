@@ -40,13 +40,20 @@ func collectLocalMemfw(ctx context.Context) *model.SpokeMemfwStatus {
 	}
 	mCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	raw, err := runCmd(mCtx, bin, "status", "-r", vaultDir, "--json", "--full")
-	if err != nil {
-		return &model.SpokeMemfwStatus{Available: false, Error: err.Error()}
-	}
+	cmd := exec.CommandContext(mCtx, bin, "status", "-r", vaultDir, "--json", "--full")
+	raw, err := cmd.Output()
 	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return &model.SpokeMemfwStatus{Available: false, Error: "invalid memfw status JSON"}
+	if len(raw) > 0 {
+		if j := extractJSONObject(string(raw)); len(j) > 0 {
+			_ = json.Unmarshal([]byte(j), &doc)
+		}
+	}
+	if len(doc) == 0 {
+		msg := "invalid memfw status JSON"
+		if err != nil {
+			msg = err.Error()
+		}
+		return &model.SpokeMemfwStatus{Available: false, Error: msg}
 	}
 	out := &model.SpokeMemfwStatus{Available: true}
 	if ov, ok := doc["overall"].(map[string]any); ok {

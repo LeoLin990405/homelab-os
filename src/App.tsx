@@ -55,6 +55,7 @@ const loadSpeed = () => import("./components/v5/SpeedV5");
 const loadDocker = () => import("./features/docker/DockerView");
 const loadComputeScheduler = () => import("./features/compute/ComputeSchedulerView");
 const loadDrive = () => import("./features/drive/DriveView");
+const loadMemory = () => import("./features/memory/MemfwWorkspaceView");
 const loadAI = () => import("./features/ai/AIControlCenterView");
 const loadSettings = () => import("./components/v5/SettingsV5");
 
@@ -74,6 +75,7 @@ const MODULE_PRELOADERS: Record<V5Module, () => Promise<unknown>> = {
   speed: loadSpeed,
   docker: loadDocker,
   drive: loadDrive,
+  memory: loadMemory,
   ai: loadAI,
   settings: loadSettings,
 };
@@ -94,6 +96,7 @@ const SpeedV5 = lazy(() => loadSpeed().then((m) => ({ default: m.SpeedV5 })));
 const DockerV5 = lazy(() => loadDocker().then((m) => ({ default: m.DockerV5 })));
 const ComputeSchedulerView = lazy(() => loadComputeScheduler().then((m) => ({ default: m.ComputeSchedulerView })));
 const DriveV5 = lazy(() => loadDrive().then((m) => ({ default: m.DriveV5 })));
+const MemfwWorkspaceView = lazy(() => loadMemory().then((m) => ({ default: m.MemfwWorkspaceView })));
 const AIControlCenterView = lazy(() => loadAI().then((m) => ({ default: m.AIControlCenterView })));
 const SettingsV5 = lazy(() => loadSettings().then((m) => ({ default: m.SettingsV5 })));
 
@@ -133,6 +136,11 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   speed: [{ id: "main", label: tr("即时测速") }],
   docker: [{ id: "main", label: tr("K3s 与容器") }],
   drive: [{ id: "usage", label: tr("NAS 与存储") }],
+  memory: [
+    { id: "candidates", label: tr("候选审阅") },
+    { id: "vault", label: tr("权威记忆库") },
+    { id: "pipeline", label: tr("知识与向量流水线") },
+  ],
   ai: [
     { id: "main", label: tr("指令与审计") },
     { id: "access", label: tr("MCP 与授权密钥") },
@@ -191,20 +199,30 @@ function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; activeTab:
                 : "dom:machines",
     };
   }
-  // Data Center Domain (NAS + Knowledge/Vector + Gateway Files)
+  // Memory Workspace Domain (Standalone memfw Candidates / Vault / Vector Pipeline)
+  if (mod === "memory") {
+    return {
+      tabs: [
+        { id: "dom:memory-candidates", label: tr("候选审阅") },
+        { id: "dom:memory-vault", label: tr("权威记忆库") },
+        { id: "dom:memory-pipeline", label: tr("知识与向量流水线") },
+      ],
+      activeTab:
+        route.tab === "vault"
+          ? "dom:memory-vault"
+          : route.tab === "pipeline"
+            ? "dom:memory-pipeline"
+            : "dom:memory-candidates",
+    };
+  }
+  // Data Center Domain (NAS + Gateway Files; Knowledge & memfw live in standalone Memory Workspace)
   if (mod === "drive") {
     return {
       tabs: [
         { id: "dom:drive-nas", label: tr("NAS 与分级") },
-        { id: "dom:drive-knowledge", label: tr("知识与向量库") },
         { id: "dom:drive-files", label: tr("网关文件") },
       ],
-      activeTab:
-        route.tab === "knowledge"
-          ? "dom:drive-knowledge"
-          : route.tab === "usage"
-            ? "dom:drive-nas"
-            : "dom:drive-files",
+      activeTab: route.tab === "usage" ? "dom:drive-nas" : "dom:drive-files",
     };
   }
   // Network & Egress Domain (strictly 5 tabs — zero topbar overflow)
@@ -494,7 +512,20 @@ const ActiveModuleView = memo(function ActiveModuleView({
         />
       );
     case "drive":
-      return <DriveV5 section={route.tab as DriveSection} onSelectSection={onSelectTab} />;
+      return (
+        <DriveV5
+          section={route.tab as DriveSection}
+          onSelectSection={onSelectTab}
+          onOpenMemory={(tab) => onSelectModule("memory", tab)}
+        />
+      );
+    case "memory":
+      return (
+        <MemfwWorkspaceView
+          tab={route.tab}
+          onTabChange={(next) => onSelectTab(next)}
+        />
+      );
     case "settings":
       return (
         <SettingsV5
@@ -614,12 +645,20 @@ export function App() {
         navigate({ module: "drive", tab: "usage", clientId: null });
         return;
       }
-      if (tabId === "dom:drive-knowledge") {
-        navigate({ module: "drive", tab: "knowledge", clientId: null });
-        return;
-      }
       if (tabId === "dom:drive-files") {
         navigate({ module: "drive", tab: "files", clientId: null });
+        return;
+      }
+      if (tabId === "dom:memory-candidates") {
+        navigate({ module: "memory", tab: "candidates", clientId: null });
+        return;
+      }
+      if (tabId === "dom:memory-vault") {
+        navigate({ module: "memory", tab: "vault", clientId: null });
+        return;
+      }
+      if (tabId === "dom:memory-pipeline") {
+        navigate({ module: "memory", tab: "pipeline", clientId: null });
         return;
       }
       if (tabId === "dom:docker-compute") {

@@ -13,9 +13,9 @@ import {
   translateTier,
 } from "../src/features/ai/aiHumanize.ts";
 
-test("all 41 default ActionBus actions have plain-Chinese human titles and CLI examples", () => {
+test("all 51 default ActionBus actions have plain-Chinese human titles and CLI examples", () => {
   const keys = Object.keys(AI_ACTION_META);
-  assert.equal(keys.length, 41);
+  assert.equal(keys.length, 51);
   for (const name of keys) {
     const meta = AI_ACTION_META[name];
     const title = meta.title();
@@ -70,6 +70,7 @@ test("resolveHumanTarget handles pid targets and unknown fallback hosts cleanly"
 test("capabilities, actors, tiers, durations and relative time translate cleanly", () => {
   assert.equal(translateCapability("fanctl"), "风扇控制");
   assert.equal(translateCapability("knowledge"), "知识与向量库");
+  assert.equal(translateCapability("memfw"), "记忆工作台");
   assert.equal(translateTier("L2").label, "高危确认");
   assert.equal(translateActor("console").isManualOrAi, true);
   assert.equal(translateActor("mcp-claude").label, "AI 代理（mcp-claude）");
@@ -77,5 +78,6 @@ test("capabilities, actors, tiers, durations and relative time translate cleanly
   assert.equal(formatHumanDuration(6575), "6.6 秒");
   assert.equal(formatRelativeTime(1_000_000, 1_010_000), "刚刚");
   assert.equal(getActionCategory({ name: "nas.status", tier: "L0", scope: "read", capability: "fnos", description: "", timeoutSec: 20 }), "nas");
+  assert.equal(getActionCategory({ name: "memfw.overview", tier: "L0", scope: "read", capability: "memfw", description: "", timeoutSec: 20 }), "knowledge");
   assert.equal(getActionHumanTitle("unknown.custom_op"), "unknown.custom_op");
 });

@@ -8,6 +8,7 @@ import {
   IconGrid,
   IconHardDrive,
   IconLaptop,
+  IconLayers,
   IconPause,
   IconPlay,
   IconSearch,
@@ -37,6 +38,7 @@ export type V5Module =
   | "speed"
   | "docker"
   | "drive"
+  | "memory"
   | "ai"
   | "settings"
   | "console";
@@ -80,7 +82,7 @@ const NETWORK_DOMAIN_MODULES: readonly V5Module[] = [
   "timeline",
 ];
 
-// 6-Domain Middle-Platform OS Navigation Rail (Command / Data / Compute & Tasks / Devices & Portal / Network / AI)
+// 7-Domain Middle-Platform OS Navigation Rail (Command / Data / Memory / Compute & Tasks / Devices & Portal / Network / AI)
 const RAIL_DOMAINS: Array<{
   id: V5Module;
   label: string;
@@ -89,6 +91,7 @@ const RAIL_DOMAINS: Array<{
 }> = [
   { id: "overview", label: tr("总控台"), icon: IconHome, matches: (m) => m === "overview" },
   { id: "drive", label: tr("数据中心"), icon: IconHardDrive, matches: (m) => m === "drive" },
+  { id: "memory", label: tr("记忆工作台"), icon: IconLayers, matches: (m) => m === "memory" },
   {
     id: "docker",
     label: tr("算力与任务"),
@@ -133,6 +136,7 @@ function DesktopRail({
   nasTotal,
   k3sReady,
   k3sTotal,
+  pendingCandidates,
 }: {
   activeModule: V5Module;
   routeTab?: string;
@@ -143,10 +147,12 @@ function DesktopRail({
   nasTotal: number;
   k3sReady: number;
   k3sTotal: number;
+  pendingCandidates: number;
 }) {
   const railBadge = (id: V5Module): string | null => {
     if (id === "machines" && fleetTotal > 0) return `${fleetOnline}/${fleetTotal}`;
     if (id === "drive" && nasTotal > 0) return `${nasOnline}/${nasTotal}`;
+    if (id === "memory" && pendingCandidates > 0) return String(pendingCandidates);
     if (id === "docker" && k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
     return null;
   };
@@ -301,6 +307,9 @@ export function UniFiShell({
   const nasTotal = snapNas ? snapNas.length : shellTelemetry.nasTotal;
   const k3sReady = snap ? (snap.spoke?.k3s?.readyNodes ?? 0) : shellTelemetry.k3sReady;
   const k3sTotal = snap ? (snap.spoke?.k3s?.nodeCount ?? 0) : shellTelemetry.k3sTotal;
+  const pendingCandidates = snap
+    ? (snap.spoke?.knowledge?.memfw?.pendingCandidates ?? 0)
+    : shellTelemetry.pendingCandidates;
 
   return (
     <div
@@ -437,6 +446,7 @@ export function UniFiShell({
             nasTotal={nasTotal}
             k3sReady={k3sReady}
             k3sTotal={k3sTotal}
+            pendingCandidates={pendingCandidates}
           />
         )}
 

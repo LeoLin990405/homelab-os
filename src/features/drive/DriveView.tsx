@@ -15,7 +15,6 @@ import {
 } from "./DriveOverviewSection";
 import { DualNasPanel } from "../nas/DualNasPanel";
 import { FleetDiskBayMatrix } from "../nas/FleetDiskBayMatrix";
-import { KnowledgeMemoryPanel } from "../nas/KnowledgeMemoryPanel";
 
 const selectStorage = (s: TelemetryState) => s.snap.storage;
 const selectGatewayIp = (s: TelemetryState) => s.snap.router.gatewayIp;
@@ -144,10 +143,11 @@ export type DriveSection = "usage" | "knowledge" | "files" | "wake" | "smart" | 
 export interface DriveV5Props {
   section: DriveSection;
   onSelectSection: (section: DriveSection) => void;
+  onOpenMemory?: (tab?: "candidates" | "vault" | "pipeline") => void;
   snap?: NetworkSnapshot;
 }
 
-export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
+export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV5Props) {
   const dataDrives = useDataDrives(snap);
   const storeSpoke = useTelemetrySlice(selectDriveSpoke);
   const storeFleet = useTelemetrySlice(selectDriveFleet);
@@ -173,7 +173,6 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
           {(
             [
               { id: "usage", label: tr("NAS 与分级") },
-              { id: "knowledge", label: tr("知识与向量库") },
               { id: "files", label: tr("在线文件管理") },
               { id: "wake", label: tr("休眠与唤醒") },
               { id: "smart", label: tr("SMART 健康") },
@@ -189,6 +188,18 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
               <span>{item.label}</span>
             </button>
           ))}
+          {onOpenMemory && (
+            <div className="mt-3 border-t border-[var(--u5-hairline)] pt-3">
+              <div className="pb-1 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("记忆与向量")}</div>
+              <button
+                type="button"
+                onClick={() => onOpenMemory("candidates")}
+                className="u5-side-item !-mx-2.5 !w-[calc(100%+20px)] !px-2.5 text-[var(--u5-blue)]"
+              >
+                <span>{tr("前往 memfw 记忆工作台 →")}</span>
+              </button>
+            </div>
+          )}
         </div>
 
       </aside>
@@ -210,11 +221,10 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
           />
           <OutlineSeg
             ariaLabel={tr("存储功能切换")}
-            value={section}
+            value={section === "knowledge" ? "usage" : section}
             onChange={onSelectSection}
             options={[
               { id: "usage", label: tr("概览") },
-              { id: "knowledge", label: tr("向量库") },
               { id: "files", label: tr("文件") },
               { id: "wake", label: tr("休眠##页签") },
               { id: "smart", label: "SMART" },
@@ -256,7 +266,23 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
           )}
 
           {section === "knowledge" && (
-            <KnowledgeMemoryPanel initial={spoke?.knowledge} />
+            <section className="flex flex-col items-start gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-5">
+              <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
+                {tr("memfw 记忆与向量库已独立升级为「记忆工作台」")}
+              </div>
+              <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+                {tr("可在独立工作台中直接审阅候选记忆、浏览检索权威库、调整记忆层级并触发 Dream 与全闪向量化流水线。")}
+              </p>
+              {onOpenMemory && (
+                <button
+                  type="button"
+                  onClick={() => onOpenMemory("pipeline")}
+                  className="u5-btn u5-btn-primary h-[30px] px-3 text-[length:var(--u5-fs-xs)]"
+                >
+                  {tr("立即打开记忆工作台")}
+                </button>
+              )}
+            </section>
           )}
 
           {section === "files" && (

@@ -170,6 +170,9 @@ func detectCapabilities(profiles []string) []string {
 	if findHomeTool("bin/homelab-status") != "" || findHomeTool("bin/fleet-ego") != "" {
 		caps = append(caps, "ops")
 	}
+	if findMemfwBin() != "" && findMemfwVaultDir() != "" {
+		caps = append(caps, "memfw")
+	}
 	caps = append(caps, "knowledge")
 	return caps
 }

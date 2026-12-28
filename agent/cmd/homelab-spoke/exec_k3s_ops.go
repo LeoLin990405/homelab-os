@@ -403,6 +403,8 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 		return c.collectKnowledge(ctx), nil
 	case action == "knowledge.vector_run":
 		return c.execKnowledgeVectorRun(ctx, args)
+	case strings.HasPrefix(action, "memfw."):
+		return c.execMemfwAction(ctx, action, args)
 	default:
 		return nil, fmt.Errorf("unsupported action: %s", action)
 	}

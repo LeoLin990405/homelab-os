@@ -113,6 +113,71 @@ export const AI_ACTION_META: Record<string, HumanActionMeta> = {
     cliExample: "hl action run ops.ego_check '{\"node\":\"m4a\"}'",
   },
 
+  // memfw Memory Workspace
+  "memfw.overview": {
+    title: () => tr("查看 memfw 记忆库全景"),
+    summary: () => tr("统计权威记忆条数、层级分布、待审候选队列与会话库规模"),
+    category: "knowledge",
+    quickVerify: true,
+    cliExample: "hl action run memfw.overview",
+  },
+  "memfw.candidates_list": {
+    title: () => tr("列出待审阅记忆候选队列"),
+    summary: () => tr("按类型查看待审候选、夜间摘要、已采纳与已驳回归档列表"),
+    category: "knowledge",
+    quickVerify: true,
+    cliExample: "hl action run memfw.candidates_list '{\"category\":\"remember\"}'",
+  },
+  "memfw.candidate_preview": {
+    title: () => tr("预检单条记忆候选全文"),
+    summary: () => tr("只读运行 dry-run 冲突校验并查看候选记忆的完整 Markdown 内容"),
+    category: "knowledge",
+    cliExample: "hl action run memfw.candidate_preview '{\"relativePath\":\"_candidates/remember/<file>.md\"}'",
+  },
+  "memfw.candidate_apply": {
+    title: () => tr("人工确认采纳候选入库"),
+    summary: () => tr("将已核对的待审候选正式写入 memfw 权威记忆库"),
+    category: "knowledge",
+    cliExample: "hl action run memfw.candidate_apply '{\"relativePath\":\"_candidates/remember/<file>.md\"}'",
+  },
+  "memfw.candidate_reject": {
+    title: () => tr("无损驳回归档候选记录"),
+    summary: () => tr("将候选或空白夜间摘要移入 rejected 归档目录，不删除原始文件"),
+    category: "knowledge",
+    cliExample: "hl action run memfw.candidate_reject '{\"relativePath\":\"_candidates/remember/<file>.md\"}'",
+  },
+  "memfw.search": {
+    title: () => tr("检索或浏览权威记忆库"),
+    summary: () => tr("按关键词与层级检索 memfw 权威库中的所有已确认记忆"),
+    category: "knowledge",
+    quickVerify: true,
+    cliExample: "hl action run memfw.search '{\"query\":\"homelab\",\"limit\":20}'",
+  },
+  "memfw.show": {
+    title: () => tr("阅读单条权威记忆全文"),
+    summary: () => tr("按记忆编号拉取完整的 Markdown 正文、标签与元数据"),
+    category: "knowledge",
+    cliExample: "hl action run memfw.show '{\"memoryId\":\"<id>\"}'",
+  },
+  "memfw.add": {
+    title: () => tr("手动新增权威记忆条目"),
+    summary: () => tr("由人工直接向指定层级写入新的长期记忆文档"),
+    category: "knowledge",
+    cliExample: "hl action run memfw.add '{\"title\":\"<标题>\",\"body\":\"<正文>\",\"layer\":\"current\"}'",
+  },
+  "memfw.layer_set": {
+    title: () => tr("调整记忆层级归属"),
+    summary: () => tr("在近期、沉淀与锚点层级之间移动指定的权威记忆条目"),
+    category: "knowledge",
+    cliExample: "hl action run memfw.layer_set '{\"memoryId\":\"<id>\",\"layer\":\"consolidated\"}'",
+  },
+  "memfw.dream_run": {
+    title: () => tr("触发记忆离线整理或过期标记"),
+    summary: () => tr("运行 memfw Dream 离线归纳生成新候选，或标记 30 天过期候选"),
+    category: "knowledge",
+    cliExample: "hl action run memfw.dream_run '{\"mode\":\"dream\"}'",
+  },
+
   // Thermal & Remote Desktop
   "thermal.status": {
     title: () => tr("读取硬件温度与风扇转速"),
@@ -308,7 +373,7 @@ export function getActionCategory(spec: ActionSpecItem): Exclude<AiActionCategor
   if (spec.name.startsWith("nas.")) return "nas";
   if (spec.name.startsWith("compute.")) return "k3s";
   if (spec.name.startsWith("thermal.") || spec.name.startsWith("desktop.")) return "thermal";
-  if (spec.name.startsWith("knowledge.") || spec.name.startsWith("ops.")) return "knowledge";
+  if (spec.name.startsWith("knowledge.") || spec.name.startsWith("ops.") || spec.name.startsWith("memfw.")) return "knowledge";
   return "machine";
 }
 
@@ -318,6 +383,7 @@ export function translateCapability(cap: string): string {
     fanctl: () => tr("风扇控制"),
     k3s: () => tr("K3s 集群"),
     knowledge: () => tr("知识与向量库"),
+    memfw: () => tr("记忆工作台"),
     ops: () => tr("全网运维"),
     thermal: () => tr("温控与电池"),
     fnos: () => tr("飞牛 NAS"),

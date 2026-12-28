@@ -290,6 +290,7 @@ func DefaultSpecs() map[string]ActionSpec {
 	all = append(all, machineNativeSpecs()...)
 	all = append(all, machineResourceSpecs()...)
 	all = append(all, workspaceSpecs()...)
+	all = append(all, memfwSpecs()...)
 	out := make(map[string]ActionSpec, len(all))
 	for _, s := range all {
 		out[s.Name] = s

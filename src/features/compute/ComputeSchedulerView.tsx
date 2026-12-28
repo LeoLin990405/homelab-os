@@ -131,6 +131,25 @@ function ComputeNodeCard({
             </div>
           )}
 
+          {typeof node.maxSlots === "number" && node.maxSlots > 0 && (
+            <div className="flex flex-col gap-1">
+              <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                <span>{tr("并发槽位余量")}</span>
+                <span className={(node.freeSlots ?? 0) > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}>
+                  {tr("空闲 {0} / 共 {1} 槽", node.freeSlots ?? 0, node.maxSlots)}
+                </span>
+              </div>
+              <div className="u5-meter-track">
+                <div
+                  className={`u5-meter-fill ${(node.usedSlots ?? 0) >= node.maxSlots ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
+                  style={{
+                    transform: `scaleX(${Math.max(0.03, Math.min(1, (node.usedSlots ?? 0) / node.maxSlots))})`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {(node.tools?.length ?? 0) > 0 && (
             <div className="flex flex-wrap gap-1">
               {node.tools!.slice(0, 6).map((tool) => (
@@ -213,15 +232,26 @@ export function ComputeSchedulerView({
   }, [loadAll]);
 
   const hasRunningJob = jobs.some((j) => j.status === "running");
+  const hasActiveScheduled =
+    (capacity?.scheduler?.activeCount ?? 0) > 0 ||
+    (capacity?.scheduler?.readyCount ?? 0) > 0 ||
+    (capacity?.scheduler?.queuedCount ?? 0) > 0;
   useEffect(() => {
-    if (!hasRunningJob) return;
+    if (!hasRunningJob && !hasActiveScheduled) return;
     const timer = window.setInterval(() => {
-      fetchManagedJobs()
-        .then((res) => setJobs(res.jobs ?? []))
-        .catch((e) => console.warn("Failed to poll managed jobs", e));
-    }, 3000);
+      if (hasRunningJob) {
+        fetchManagedJobs()
+          .then((res) => setJobs(res.jobs ?? []))
+          .catch((e) => console.warn("Failed to poll managed jobs", e));
+      }
+      if (hasActiveScheduled) {
+        fetchComputeCapacity()
+          .then((res) => setCapacity(res))
+          .catch((e) => console.warn("Failed to poll compute scheduler", e));
+      }
+    }, 4000);
     return () => window.clearInterval(timer);
-  }, [hasRunningJob]);
+  }, [hasRunningJob, hasActiveScheduled]);
 
   const nodes = capacity?.nodes ?? [];
   const recommended = capacity?.recommended ?? [];
@@ -278,7 +308,11 @@ export function ComputeSchedulerView({
           scheduler={capacity?.scheduler}
         />
 
-        <ComputeTaskQueuePanel scheduler={capacity?.scheduler} hostNameMap={hostNameMap} />
+        <ComputeTaskQueuePanel
+          scheduler={capacity?.scheduler}
+          hostNameMap={hostNameMap}
+          onTasksChanged={loadAll}
+        />
 
         {err && (
           <div className="rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
