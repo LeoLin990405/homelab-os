@@ -64,6 +64,7 @@ func collectLocalHost(ctx context.Context, spokeID string) *model.SpokeHostDetai
 	}
 	collectDarwinMemory(ctx, d)
 	collectDarwinDisk(ctx, d)
+	d.Disks = collectLocalDarwinNVMeDisks(ctx, d.HostID, d.DiskTotalGB, d.DiskUsedGB)
 	collectDarwinBattery(ctx, d)
 	collectLocalIPs(d)
 	d.Ports = collectDarwinPorts(ctx)
@@ -649,8 +650,8 @@ func (c spokeConfig) execMachineServices(ctx context.Context, args map[string]an
 	}
 
 	probeScript := `python3 - <<'PY'
-import json, os, platform, shutil, socket, subprocess
-out = {"hostname": socket.gethostname(), "os": platform.platform(), "arch": platform.machine(), "services": [], "ports": [], "topProcs": []}
+import json, os, platform, re, shutil, socket, subprocess
+out = {"hostname": socket.gethostname(), "os": platform.platform(), "arch": platform.machine(), "services": [], "ports": [], "topProcs": [], "disks": [], "diskIo": {}}
 if platform.system() == "Darwin":
     r = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=5)
     kws = ("homelab","crossdesk","ego.lite","memfw","ollama","codex","conductor","orca","tailscale","qmd","gitea","redis","postgres")
@@ -689,6 +690,30 @@ if platform.system() == "Darwin":
                 if pid in skip_pids or name in ("ps", "sh"): continue
                 out["topProcs"].append({"pid": pid, "cpuPct": float(p[1]), "memPct": float(p[2]), "name": name})
             except: pass
+    try:
+        df = subprocess.run(["df", "-k", "/"], capture_output=True, text=True, timeout=3).stdout.splitlines()
+        tot_gb = used_gb = 0.0
+        if len(df) >= 2:
+            f = df[-1].split()
+            if len(f) >= 4:
+                tot_k = float(f[1]); avail_k = float(f[3])
+                tot_gb = round(tot_k / (1024*1024), 1)
+                used_gb = round(max(0.0, tot_k - avail_k) / (1024*1024), 1)
+        model_name = "Apple NVMe SSD"
+        di = subprocess.run(["diskutil", "info", "disk0"], capture_output=True, text=True, timeout=3).stdout
+        for l in di.splitlines():
+            if "Device / Media Name:" in l:
+                v = l.split(":", 1)[1].strip()
+                if v: model_name = v
+                break
+        if tot_gb > 0:
+            out["disks"].append({"name": "disk0", "model": model_name, "kind": "nvme", "sizeGb": tot_gb, "usedGb": used_gb, "powerState": "nvme"})
+        ior = subprocess.run(["ioreg", "-rc", "IOBlockStorageDriver"], capture_output=True, text=True, timeout=3).stdout
+        rb = sum(int(x) for x in re.findall(r'"Bytes \(Read\)"=(\d+)', ior))
+        wb = sum(int(x) for x in re.findall(r'"Bytes \(Write\)"=(\d+)', ior))
+        if rb or wb:
+            out["diskIo"]["disk0"] = [rb, wb]
+    except: pass
 else:
     if shutil.which("systemctl"):
         r = subprocess.run(["systemctl", "list-units", "--type=service", "--all", "--no-pager", "--no-legend"], capture_output=True, text=True, timeout=5)
@@ -727,6 +752,26 @@ else:
                 if pid in skip_pids or name in ("ps", "sh"): continue
                 out["topProcs"].append({"pid": pid, "cpuPct": float(p[1]), "memPct": float(p[2]), "name": name})
             except: pass
+    try:
+        if shutil.which("lsblk"):
+            r = subprocess.run(["lsblk", "-dn", "-b", "-o", "NAME,ROTA,TRAN,TYPE,SIZE,MODEL"], capture_output=True, text=True, timeout=3)
+            for line in r.stdout.splitlines():
+                p = line.split(None, 5)
+                if len(p) < 5: continue
+                name, rota, tran, dtype, sz_s = p[:5]
+                model_name = p[5].strip() if len(p) > 5 else name
+                if dtype != "disk" or not (name.startswith("nvme") or name.startswith("sd")): continue
+                if tran == "usb": continue
+                sz_gb = round(float(sz_s) / (1024**3), 1)
+                if sz_gb < 16: continue
+                kind = "nvme" if name.startswith("nvme") else ("ssd" if rota == "0" else "hdd")
+                out["disks"].append({"name": name, "model": model_name, "kind": kind, "sizeGb": sz_gb, "powerState": "nvme" if kind == "nvme" else "active/idle"})
+        with open("/proc/diskstats") as fh:
+            for line in fh:
+                p = line.split()
+                if len(p) >= 10 and (p[2].startswith("nvme") or re.match(r"^sd[a-z]$", p[2])):
+                    out["diskIo"][p[2]] = [int(p[5]) * 512, int(p[9]) * 512]
+    except: pass
 out["services"] = out["services"][:32]
 print(json.dumps(out))
 PY`
@@ -738,9 +783,22 @@ PY`
 	if err != nil {
 		return nil, errors.New("ssh service probe failed for " + host)
 	}
-	var detail model.SpokeHostDetail
-	if err := json.Unmarshal(raw, &detail); err != nil {
+	var parsed struct {
+		model.SpokeHostDetail
+		DiskIO map[string][2]uint64 `json:"diskIo"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return nil, err
+	}
+	detail := parsed.SpokeHostDetail
+	for i := range detail.Disks {
+		dev := strings.ToLower(strings.TrimSpace(detail.Disks[i].Name))
+		if ioVal, ok := parsed.DiskIO[dev]; ok {
+			if rMB, wMB, hasRate := globalDiskIOTracker.record(host, dev, ioVal[0], ioVal[1]); hasRate {
+				detail.Disks[i].ReadMBs = ptrF(rMB)
+				detail.Disks[i].WriteMBs = ptrF(wMB)
+			}
+		}
 	}
 	detail.HostID = host
 	detail.UpdatedAt = time.Now().UnixMilli()

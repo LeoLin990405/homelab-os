@@ -288,6 +288,13 @@ export function resolveOpsDetailText(detail?: string): string {
 export function resolveStorageRoleLabel(role: string): string {
   const r = (role || "").trim().toLowerCase();
   if (r === "hot") return tr("热数据");
+  if (r === "ai-retrieval") return tr("AI 向量检索");
+  if (r === "memfw") return tr("长期记忆库");
+  if (r === "qmd") return tr("统一知识库");
+  if (r === "hot-file") return tr("高频归档");
+  if (r === "bulk-file") return tr("大文件仓");
+  if (r === "cold-file") return tr("冷备归档");
+  if (r === "readonly") return tr("只读归档");
   if (r === "vector") return tr("向量检索");
   if (r === "rag") return tr("知识检索");
   if (r === "memory") return tr("记忆存储");
@@ -297,6 +304,33 @@ export function resolveStorageRoleLabel(role: string): string {
   if (r === "local") return tr("本机工作区");
   if (r === "media") return tr("影音媒体");
   return role;
+}
+
+export type DiskPurposeKey = "ai-flash" | "nas-archive" | "workstation" | "compute" | "gateway";
+
+export function resolveDiskPurpose(opts: {
+  hostId: string;
+  group?: string;
+  tags?: string[];
+  isGateway?: boolean;
+}): { key: DiskPurposeKey; label: string } {
+  if (opts.isGateway) return { key: "gateway", label: tr("主路由与网关") };
+  const id = (opts.hostId || "").toLowerCase();
+  const grp = (opts.group || "").toLowerCase();
+  const tags = (opts.tags ?? []).map((t) => t.toLowerCase());
+  if (id === "flash" || tags.includes("all-flash")) {
+    return { key: "ai-flash", label: tr("全闪与 AI 检索") };
+  }
+  if (tags.includes("nas") || grp.includes("nas") || id === "ha500" || id === "gen8" || id === "q2c") {
+    return { key: "nas-archive", label: tr("NAS 温冷存储") };
+  }
+  if (tags.includes("k3s") || grp.includes("k3s") || id.startsWith("leo-")) {
+    return { key: "compute", label: tr("计算集群节点") };
+  }
+  if (tags.includes("router") || grp.includes("路由")) {
+    return { key: "gateway", label: tr("主路由与网关") };
+  }
+  return { key: "workstation", label: tr("桌面与工作站") };
 }
 
 export function resolveDiskHealthLabel(health?: string, sleeping?: boolean): { label: string; toneCls: string } {

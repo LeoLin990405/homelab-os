@@ -42,7 +42,7 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
       </div>
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {tiers.map((t) => {
+        {tiers.map((t, idx) => {
           const badge = tierBadge(t);
           const pct = Math.max(0, Math.min(100, t.usedPct ?? 0));
           const barColor =
@@ -63,7 +63,7 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">
-                      {tr("第 {0} 级", t.tier + 1)}
+                      {tr("第 {0} 级", idx + 1)}
                     </span>
                     <span className="truncate font-semibold text-[var(--u5-ink)]">{t.name || t.id}</span>
                   </div>

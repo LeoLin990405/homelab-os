@@ -32,6 +32,8 @@ type SpokeNASDisk struct {
 	PowerState   string   `json:"powerState,omitempty"` // "standby" | "active/idle" | "nvme"
 	PowerOnHours *int     `json:"powerOnHours,omitempty"`
 	PowerCycles  *int     `json:"powerCycles,omitempty"`
+	ReadMBs      *float64 `json:"readMBs,omitempty"`
+	WriteMBs     *float64 `json:"writeMBs,omitempty"`
 }
 
 type SpokeServiceProbe struct {
@@ -337,6 +339,18 @@ type SpokeHostProc struct {
 	MemPct float64 `json:"memPct"`
 }
 
+type SpokeHostDisk struct {
+	Name       string   `json:"name"`
+	Model      string   `json:"model,omitempty"`
+	Kind       string   `json:"kind,omitempty"` // "nvme" | "ssd" | "hdd"
+	SizeGB     *float64 `json:"sizeGb,omitempty"`
+	UsedGB     *float64 `json:"usedGb,omitempty"`
+	TempC      *float64 `json:"tempC,omitempty"`
+	ReadMBs    *float64 `json:"readMBs,omitempty"`
+	WriteMBs   *float64 `json:"writeMBs,omitempty"`
+	PowerState string   `json:"powerState,omitempty"`
+}
+
 type SpokeHostDetail struct {
 	HostID          string             `json:"hostId"`
 	Hostname        string             `json:"hostname,omitempty"`
@@ -363,6 +377,7 @@ type SpokeHostDetail struct {
 	Services        []SpokeHostService `json:"services,omitempty"`
 	Ports           []SpokeHostPort    `json:"ports,omitempty"`
 	TopProcs        []SpokeHostProc    `json:"topProcs,omitempty"`
+	Disks           []SpokeHostDisk    `json:"disks,omitempty"`
 }
 
 type SpokeHostTarget struct {

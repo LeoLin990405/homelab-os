@@ -520,6 +520,8 @@ export interface SpokeNASDisk {
   powerState?: string;
   powerOnHours?: number;
   powerCycles?: number;
+  readMBs?: number;
+  writeMBs?: number;
 }
 
 export interface SpokeServiceProbe {
@@ -851,6 +853,17 @@ export interface SpokeHostDetail {
   services?: SpokeHostService[];
   ports?: SpokeHostPort[];
   topProcs?: SpokeHostProc[];
+  disks?: Array<{
+    name: string;
+    model?: string;
+    kind?: string;
+    sizeGb?: number;
+    usedGb?: number;
+    tempC?: number;
+    readMBs?: number;
+    writeMBs?: number;
+    powerState?: string;
+  }>;
 }
 
 export interface SpokeStorageTier {

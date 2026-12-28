@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,10 +40,10 @@ func enrichNASDiskHealth(ctx context.Context, profile string, profiles []string,
 		return
 	}
 
-	// Zero-wake power-state inspection for rotational SATA/SAS disks via hdparm -C.
+	// Zero-wake power-state & /proc/diskstats I/O inspection for all NAS disks.
 	// Never issue ATA SMART health reads against spinning HDDs during periodic sweeps,
 	// otherwise sleeping drives wake up every 60 seconds.
-	powerStates := fetchNASHDDPowerStates(ctx, profile)
+	powerStates, diskIO := fetchNASDiskTelemetry(ctx, profile)
 
 	smartDispatched := 0
 	sem := make(chan struct{}, 3)
@@ -53,10 +54,21 @@ func enrichNASDiskHealth(ctx context.Context, profile string, profiles []string,
 			continue
 		}
 		low := strings.ToLower(name)
+		if ioCounters, ok := diskIO[low]; ok {
+			if rMB, wMB, hasRate := globalDiskIOTracker.record(profile, low, ioCounters[0], ioCounters[1]); hasRate {
+				disks[i].ReadMBs = ptrF(rMB)
+				disks[i].WriteMBs = ptrF(wMB)
+			}
+		}
 		if strings.HasPrefix(low, "nvme") {
 			disks[i].PowerState = "nvme"
 		} else if st, ok := powerStates[low]; ok {
 			disks[i].PowerState = st
+			if st == "standby" || st == "sleeping" {
+				zero := 0.0
+				disks[i].ReadMBs = &zero
+				disks[i].WriteMBs = &zero
+			}
 			// Skip periodic SMART health reads on mechanical disks so standby drives stay asleep.
 			// Users can still trigger explicit SMART inspection on demand via nas.storage.
 			continue
@@ -124,9 +136,9 @@ func enrichNASDiskHealth(ctx context.Context, profile string, profiles []string,
 	wg.Wait()
 }
 
-func fetchNASHDDPowerStates(ctx context.Context, profile string) map[string]string {
+func fetchNASDiskTelemetry(ctx context.Context, profile string) (map[string]string, map[string][2]uint64) {
 	if spokePolicy.isBlocked(profile) {
-		return nil
+		return nil, nil
 	}
 	sshTarget, _ := spokePolicy.hostTarget(profile)
 	if sshTarget == "" {
@@ -134,10 +146,25 @@ func fetchNASHDDPowerStates(ctx context.Context, profile string) map[string]stri
 	}
 	pCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	raw, err := runCmd(pCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "LogLevel=ERROR", sshTarget,
-		"[ -x /usr/local/sbin/fleet-hdd-spindown ] && ( [ \"$(id -u)\" -eq 0 ] && /usr/local/sbin/fleet-hdd-spindown status || sudo -n /usr/local/sbin/fleet-hdd-spindown status )")
-	if err != nil {
-		return nil
+	script := `awk '$3~/^(sd[a-z]|nvme[0-9]+n[0-9]+)$/{print "IO",$3,$6,$10}' /proc/diskstats 2>/dev/null; [ -x /usr/local/sbin/fleet-hdd-spindown ] && ( [ "$(id -u)" -eq 0 ] && /usr/local/sbin/fleet-hdd-spindown status || sudo -n /usr/local/sbin/fleet-hdd-spindown status )`
+	raw, err := runCmd(pCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "LogLevel=ERROR", sshTarget, script)
+	if err != nil && len(raw) == 0 {
+		return nil, nil
+	}
+	ioMap := make(map[string][2]uint64)
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "IO ") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		rSec, e1 := strconv.ParseUint(fields[2], 10, 64)
+		wSec, e2 := strconv.ParseUint(fields[3], 10, 64)
+		if e1 == nil && e2 == nil {
+			ioMap[strings.ToLower(fields[1])] = [2]uint64{rSec * 512, wSec * 512}
+		}
 	}
 	var doc struct {
 		Disks []struct {
@@ -145,18 +172,17 @@ func fetchNASHDDPowerStates(ctx context.Context, profile string) map[string]stri
 			State string `json:"state"`
 		} `json:"disks"`
 	}
-	if json.Unmarshal([]byte(extractJSONObject(string(raw))), &doc) != nil {
-		return nil
-	}
-	out := make(map[string]string, len(doc.Disks))
-	for _, d := range doc.Disks {
-		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Dev), "/dev/"))
-		st := strings.ToLower(strings.TrimSpace(d.State))
-		if name != "" && st != "" {
-			out[name] = st
+	out := make(map[string]string)
+	if jsonStr := extractJSONObject(string(raw)); jsonStr != "" && json.Unmarshal([]byte(jsonStr), &doc) == nil {
+		for _, d := range doc.Disks {
+			name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d.Dev), "/dev/"))
+			st := strings.ToLower(strings.TrimSpace(d.State))
+			if name != "" && st != "" {
+				out[name] = st
+			}
 		}
 	}
-	return out
+	return out, ioMap
 }
 
 var nasProbeClient = &http.Client{Timeout: 3 * time.Second}

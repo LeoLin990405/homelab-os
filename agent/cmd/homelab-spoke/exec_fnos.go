@@ -223,7 +223,7 @@ func collectSingleNAS(ctx context.Context, profile string, profiles []string, pr
 	return snap
 }
 
-const sshNASProbeScript = `sh -c 'echo "HOST=$(hostname)"; echo "LOAD=$(cut -d" " -f1 /proc/loadavg 2>/dev/null)"; echo "MEM=$(awk "/MemTotal|MemAvailable/{print \$1,\$2}" /proc/meminfo 2>/dev/null | tr "\n" " ")"; echo "TEMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"; echo "===DF==="; df -P -B1 2>/dev/null | awk "NR>1 && (\$6 ~ /^\\/data/ || \$6 ~ /^\\/vol/ || \$6 ~ /^\\/srv/ || \$6 == \"/\") {print \$1,\$2,\$3,\$6}"; echo "===DISKS==="; lsblk -dn -b -o NAME,SIZE,MODEL 2>/dev/null | grep -E "^(sd|nvme|hd)"'`
+const sshNASProbeScript = `sh -c 'echo "HOST=$(hostname)"; echo "LOAD=$(cut -d" " -f1 /proc/loadavg 2>/dev/null)"; echo "MEM=$(awk "/MemTotal|MemAvailable/{print \$1,\$2}" /proc/meminfo 2>/dev/null | tr "\n" " ")"; echo "TEMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"; echo "===DF==="; df -P -B1 2>/dev/null | awk "NR>1 && (\$6 ~ /^\\/data/ || \$6 ~ /^\\/vol/ || \$6 ~ /^\\/srv/ || \$6 == \"/\") {print \$1,\$2,\$3,\$6}"; echo "===DISKS==="; lsblk -dn -b -o NAME,SIZE,MODEL 2>/dev/null | grep -E "^(sd|nvme|hd)"; echo "===IO==="; awk "\$3~/^(sd[a-z]|nvme[0-9]+n[0-9]+)$/{print \$3,\$6,\$10}" /proc/diskstats 2>/dev/null'`
 
 func collectGenericSSHNAS(ctx context.Context, hostID string) model.SpokeNASSnapshot {
 	snap := model.SpokeNASSnapshot{Profile: hostID, Name: strings.ToUpper(hostID), Kind: "ssh"}
@@ -245,7 +245,7 @@ func collectGenericSSHNAS(ctx context.Context, hostID string) model.SpokeNASSnap
 		if line == "" {
 			continue
 		}
-		if line == "===DF===" || line == "===DISKS===" {
+		if line == "===DF===" || line == "===DISKS===" || line == "===IO===" {
 			section = line
 			continue
 		}
@@ -322,6 +322,25 @@ func collectGenericSSHNAS(ctx context.Context, hostID string) model.SpokeNASSnap
 				Model:  strings.TrimSpace(modelName),
 				SizeGB: ptrF(round1(szB / (1024 * 1024 * 1024))),
 			})
+		case "===IO===":
+			fields := strings.Fields(line)
+			if len(fields) < 3 {
+				continue
+			}
+			rSec, e1 := strconv.ParseUint(fields[1], 10, 64)
+			wSec, e2 := strconv.ParseUint(fields[2], 10, 64)
+			if e1 == nil && e2 == nil {
+				dev := strings.ToLower(fields[0])
+				if rMB, wMB, ok := globalDiskIOTracker.record(hostID, dev, rSec*512, wSec*512); ok {
+					for i := range snap.Disks {
+						if strings.ToLower(snap.Disks[i].Name) == dev {
+							snap.Disks[i].ReadMBs = ptrF(rMB)
+							snap.Disks[i].WriteMBs = ptrF(wMB)
+							break
+						}
+					}
+				}
+			}
 		}
 	}
 	if memTotalKB > 0 {
