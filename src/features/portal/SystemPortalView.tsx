@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import {
+  fetchDesktopHosts,
   fetchPortalApps,
   fetchTerminalHosts,
+  type DesktopHostItem,
   type PortalAppItem,
   type TerminalHostItem,
 } from "../../engine/api/controlPlaneApi";
 import { safeLocalGet, safeLocalSet } from "../../lib/storage";
+import { DESKTOP_HUB_TAB_ID, PortalSidebar } from "./PortalSidebar";
 import { PortalTerminalPane } from "./PortalTerminalPane";
 import { RemoteDesktopView } from "./RemoteDesktopView";
 
 const PORTAL_STORAGE_KEY = "hl-portal-open-tabs-v1";
-const DESKTOP_TAB_ID = "desktop:hub";
 
 type EmbedMode = "proxy" | "direct";
 
@@ -33,28 +35,6 @@ function resolveDefaultMode(app: PortalAppItem): EmbedMode {
   return app.recommendedMode === "direct" ? "direct" : "proxy";
 }
 
-function groupDisplayName(raw: string): string {
-  if (raw === "router") return tr("路由与网络");
-  if (raw === "services") return tr("系统服务");
-  if (raw === "other") return tr("其他系统");
-  return raw;
-}
-
-function iconBadgeLabel(icon: string): string {
-  switch (icon) {
-    case "router":
-      return "RT";
-    case "nas":
-      return "NAS";
-    case "monitor":
-      return "MON";
-    case "k3s":
-      return "K3S";
-    default:
-      return "WEB";
-  }
-}
-
 function isTermTab(id: string): boolean {
   return id.startsWith("term:");
 }
@@ -63,222 +43,168 @@ function termHostFromTab(id: string): string {
   return id.slice(5);
 }
 
-function PortalSidebar({
-  apps,
-  termHosts,
-  loading,
-  err,
-  search,
-  activeId,
+function isDesktopTab(id: string): boolean {
+  return id === DESKTOP_HUB_TAB_ID || id.startsWith("desktop:");
+}
+
+function desktopHostFromTab(id: string): string | null {
+  if (id === DESKTOP_HUB_TAB_ID || !id.startsWith("desktop:")) return null;
+  return id.slice(8);
+}
+
+function PortalTabBar({
+  sidebarOpen,
   openIds,
-  onSearchChange,
-  onRefresh,
+  activeId,
+  activeApp,
+  appById,
+  termById,
+  desktopById,
+  getMode,
+  onToggleSidebar,
   onOpenWeb,
   onOpenTerm,
   onOpenDesktop,
+  onCloseTab,
+  onChangeMode,
+  onReloadActive,
 }: {
-  apps: PortalAppItem[];
-  termHosts: TerminalHostItem[];
-  loading: boolean;
-  err: string;
-  search: string;
-  activeId: string | null;
+  sidebarOpen: boolean;
   openIds: string[];
-  onSearchChange: (v: string) => void;
-  onRefresh: () => void;
+  activeId: string | null;
+  activeApp: PortalAppItem | null;
+  appById: Map<string, PortalAppItem>;
+  termById: Map<string, TerminalHostItem>;
+  desktopById: Map<string, DesktopHostItem>;
+  getMode: (app: PortalAppItem) => EmbedMode;
+  onToggleSidebar: () => void;
   onOpenWeb: (id: string) => void;
   onOpenTerm: (hostId: string) => void;
-  onOpenDesktop: () => void;
+  onOpenDesktop: (hostId?: string) => void;
+  onCloseTab: (id: string) => void;
+  onChangeMode: (appId: string, mode: EmbedMode) => void;
+  onReloadActive: (appId: string) => void;
 }) {
-  const ql = search.trim().toLowerCase();
-
-  const groupedApps = useMemo(() => {
-    const groups = new Map<string, PortalAppItem[]>();
-    for (const a of apps) {
-      if (ql) {
-        const hay = `${a.name} ${a.id} ${a.group} ${a.role || ""} ${a.host || ""}`.toLowerCase();
-        if (!hay.includes(ql)) continue;
-      }
-      const gKey = groupDisplayName(a.group);
-      const list = groups.get(gKey) ?? [];
-      list.push(a);
-      groups.set(gKey, list);
-    }
-    return Array.from(groups.entries());
-  }, [apps, ql]);
-
-  const groupedTerms = useMemo(() => {
-    const groups = new Map<string, TerminalHostItem[]>();
-    for (const h of termHosts) {
-      if (ql) {
-        const hay = `${h.name} ${h.id} ${h.group || ""} ${h.os || ""} ${h.role || ""}`.toLowerCase();
-        if (!hay.includes(ql)) continue;
-      }
-      const gKey = h.group || tr("其他主机");
-      const list = groups.get(gKey) ?? [];
-      list.push(h);
-      groups.set(gKey, list);
-    }
-    return Array.from(groups.entries());
-  }, [termHosts, ql]);
-
   return (
-    <aside className="flex w-[248px] shrink-0 flex-col border-r border-[var(--u5-hairline)] bg-[var(--u5-surface)]">
-      <div className="flex flex-col gap-2 border-b border-[var(--u5-hairline)] p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
-            {tr("系统工作台")}
-          </span>
-          <button
-            type="button"
-            onClick={onRefresh}
-            className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
-          >
-            {tr("刷新")}
-          </button>
-        </div>
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder={tr("搜索网页 / SSH 终端 / 桌面…")}
-          className="h-[28px] w-full rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none focus:border-[var(--u5-blue)]"
-        />
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 py-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          title={sidebarOpen ? tr("收起系统列表") : tr("展开系统列表")}
+          className="u5-btn u5-btn-secondary h-[28px] shrink-0 px-2 text-[length:var(--u5-fs-xs)]"
+        >
+          {sidebarOpen ? tr("收起列表") : tr("系统列表")}
+        </button>
+        {openIds.map((id) => {
+          const on = activeId === id;
+          let label: string;
+          let dotTone = "bg-[var(--u5-blue)]";
+          let prefix = "";
+          if (id === DESKTOP_HUB_TAB_ID) {
+            label = tr("远程桌面");
+          } else if (isDesktopTab(id)) {
+            const hid = desktopHostFromTab(id);
+            const d = hid ? desktopById.get(hid) : undefined;
+            label = `${d?.name ?? hid ?? tr("远程桌面")} (GUI)`;
+            dotTone = d?.online
+              ? "bg-[var(--u5-ok)]"
+              : d?.powerMode === "on-demand"
+                ? "bg-[var(--u5-ink-3)]"
+                : "bg-[var(--u5-blue)]";
+          } else if (isTermTab(id)) {
+            const h = termById.get(termHostFromTab(id));
+            if (!h) return null;
+            label = h.name;
+            prefix = "$ ";
+            dotTone = h.online
+              ? "bg-[var(--u5-ok)]"
+              : h.powerMode === "on-demand"
+                ? "bg-[var(--u5-ink-3)]"
+                : "bg-[var(--u5-bad)]";
+          } else {
+            const app = appById.get(id);
+            if (!app) return null;
+            label = app.name;
+            dotTone = app.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-ink-3)]";
+          }
+          return (
+            <div
+              key={id}
+              className={`flex h-[28px] max-w-[210px] shrink-0 items-center gap-1.5 rounded-[var(--u5-r-xs)] border px-2 text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
+                on
+                  ? "border-[var(--u5-blue)]/40 bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
+                  : "border-[var(--u5-hairline)] bg-[var(--u5-canvas)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (id === DESKTOP_HUB_TAB_ID) onOpenDesktop();
+                  else if (isDesktopTab(id)) onOpenDesktop(desktopHostFromTab(id) ?? undefined);
+                  else if (isTermTab(id)) onOpenTerm(termHostFromTab(id));
+                  else onOpenWeb(id);
+                }}
+                className="flex min-w-0 items-center gap-1.5 truncate"
+              >
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotTone}`} />
+                <span className="truncate">
+                  {prefix}
+                  {label}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label={tr("关闭标签")}
+                onClick={() => onCloseTab(id)}
+                className="ml-0.5 rounded px-1 text-[var(--u5-ink-3)] hover:bg-[var(--u5-subtle)] hover:text-[var(--u5-ink)]"
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
       </div>
 
-      <div className="u5-pane-scroll flex-1 p-2">
-        {err && (
-          <div className="m-1 rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] p-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
-            {err}
-          </div>
-        )}
-
-        {/* Remote Desktop Hub Entry */}
-        <div className="mb-3">
-          <div className="px-2 py-1 text-[length:var(--u5-fs-xs)] font-semibold uppercase tracking-wider text-[var(--u5-ink-3)]">
-            {tr("远程桌面")}
+      {activeApp && (
+        <div className="flex shrink-0 items-center gap-1.5 text-[length:var(--u5-fs-xs)]">
+          <div className="flex overflow-hidden rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)]">
+            {(["proxy", "direct"] as const).map((m) => {
+              const selected = getMode(activeApp) === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onChangeMode(activeApp.id, m)}
+                  className={`px-2 py-1 text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
+                    selected
+                      ? "bg-[var(--u5-blue)] text-white"
+                      : "bg-[var(--u5-canvas)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
+                  }`}
+                >
+                  {m === "proxy" ? tr("同源反代") : tr("局域网直连")}
+                </button>
+              );
+            })}
           </div>
           <button
             type="button"
-            onClick={onOpenDesktop}
-            className={`u5-tactile flex w-full items-center gap-2 rounded-[var(--u5-r-xs)] px-2 py-1.5 text-left text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
-              activeId === DESKTOP_TAB_ID
-                ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                : "text-[var(--u5-ink)] hover:bg-[var(--u5-subtle)]"
-            }`}
+            onClick={() => onReloadActive(activeApp.id)}
+            className="u5-btn u5-btn-secondary h-[28px] px-2 text-[length:var(--u5-fs-xs)]"
           >
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--u5-blue)]" />
-            <span className="min-w-0 flex-1 truncate">{tr("CrossDesk 桌面中心")}</span>
-            <span className="shrink-0 rounded-[4px] bg-[var(--u5-subtle)] px-1 py-0.5 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              GUI
-            </span>
+            {tr("重载")}
           </button>
+          <a
+            href={activeApp.directUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="u5-btn u5-btn-secondary inline-flex h-[28px] items-center px-2 text-[length:var(--u5-fs-xs)]"
+          >
+            {tr("独立窗口")}
+          </a>
         </div>
-
-        {/* Passwordless SSH Terminal Hosts */}
-        {groupedTerms.length > 0 && (
-          <div className="mb-3">
-            <div className="px-2 py-1 text-[length:var(--u5-fs-xs)] font-semibold uppercase tracking-wider text-[var(--u5-ink-3)]">
-              {tr("免密终端")} ({termHosts.length})
-            </div>
-            {groupedTerms.map(([group, list]) => (
-              <div key={`term-grp-${group}`} className="mb-1.5">
-                <div className="px-2 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{group}</div>
-                <div className="flex flex-col gap-0.5">
-                  {list.map((h) => {
-                    const tabId = `term:${h.id}`;
-                    const isActive = activeId === tabId;
-                    const isOpen = openIds.includes(tabId);
-                    return (
-                      <button
-                        key={tabId}
-                        type="button"
-                        onClick={() => onOpenTerm(h.id)}
-                        className={`u5-tactile flex w-full items-center gap-2 rounded-[var(--u5-r-xs)] px-2 py-1.5 text-left text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
-                          isActive
-                            ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                            : "text-[var(--u5-ink)] hover:bg-[var(--u5-subtle)]"
-                        }`}
-                      >
-                        <span
-                          className={`h-2 w-2 shrink-0 rounded-full ${
-                            h.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"
-                          }`}
-                        />
-                        <span className="min-w-0 flex-1 truncate">{h.name}</span>
-                        <span
-                          className={`shrink-0 rounded-[4px] px-1 py-0.5 u5-mono text-[length:var(--u5-fs-xs)] ${
-                            isOpen
-                              ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                              : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
-                          }`}
-                        >
-                          SSH
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Web Consoles Directory */}
-        <div>
-          <div className="px-2 py-1 text-[length:var(--u5-fs-xs)] font-semibold uppercase tracking-wider text-[var(--u5-ink-3)]">
-            {tr("全部系统网页")} ({apps.length})
-          </div>
-          {loading && apps.length === 0 && (
-            <div className="px-2 py-4 text-center text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {tr("正在发现局域网 Web 系统…")}
-            </div>
-          )}
-          {groupedApps.map(([group, list]) => (
-            <div key={group} className="mb-2.5">
-              <div className="px-2 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                {groupDisplayName(group)}
-              </div>
-              <div className="flex flex-col gap-0.5">
-                {list.map((app) => {
-                  const isActive = activeId === app.id;
-                  const isOpen = openIds.includes(app.id);
-                  const dotCls = app.online
-                    ? "bg-[var(--u5-ok)]"
-                    : app.powerMode === "on-demand"
-                      ? "bg-[var(--u5-ink-3)]"
-                      : "bg-[var(--u5-bad)]";
-                  return (
-                    <button
-                      key={app.id}
-                      type="button"
-                      onClick={() => onOpenWeb(app.id)}
-                      className={`u5-tactile flex w-full items-center gap-2 rounded-[var(--u5-r-xs)] px-2 py-1.5 text-left text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
-                        isActive
-                          ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                          : "text-[var(--u5-ink)] hover:bg-[var(--u5-subtle)]"
-                      }`}
-                    >
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${dotCls}`} />
-                      <span className="min-w-0 flex-1 truncate">{app.name}</span>
-                      <span
-                        className={`shrink-0 rounded-[4px] px-1 py-0.5 u5-mono text-[length:var(--u5-fs-xs)] ${
-                          isOpen
-                            ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                            : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
-                        }`}
-                      >
-                        {iconBadgeLabel(app.icon)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </aside>
+      )}
+    </div>
   );
 }
 
@@ -291,9 +217,10 @@ export function SystemPortalView({
   const [catalog, setCatalog] = useState<{
     apps: PortalAppItem[];
     termHosts: TerminalHostItem[];
+    desktopHosts: DesktopHostItem[];
     loading: boolean;
     err: string;
-  }>({ apps: [], termHosts: [], loading: true, err: "" });
+  }>({ apps: [], termHosts: [], desktopHosts: [], loading: true, err: "" });
   const [search, setSearch] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [openIds, setOpenIds] = useState<string[]>(() => {
@@ -318,19 +245,24 @@ export function SystemPortalView({
 
   const loadCatalog = useCallback(() => {
     setCatalog((prev) => ({ ...prev, loading: true, err: "" }));
-    Promise.allSettled([fetchPortalApps(), fetchTerminalHosts()])
-      .then(([appsRes, termsRes]) => {
+    Promise.allSettled([fetchPortalApps(), fetchTerminalHosts(), fetchDesktopHosts()])
+      .then(([appsRes, termsRes, deskRes]) => {
         const list = appsRes.status === "fulfilled" ? appsRes.value.apps ?? [] : [];
         const hosts = termsRes.status === "fulfilled" ? termsRes.value.hosts ?? [] : [];
+        const desktops = deskRes.status === "fulfilled" ? deskRes.value.hosts ?? [] : [];
         const errText =
           appsRes.status === "rejected"
             ? appsRes.reason instanceof Error
               ? appsRes.reason.message
               : tr("加载系统目录失败")
             : "";
-        setCatalog({ apps: list, termHosts: hosts, loading: false, err: errText });
+        setCatalog({ apps: list, termHosts: hosts, desktopHosts: desktops, loading: false, err: errText });
         const validWebIds = new Set(list.map((a) => a.id));
         const validTermIds = new Set(hosts.map((h) => `term:${h.id}`));
+        const validDesktopIds = new Set([DESKTOP_HUB_TAB_ID, ...desktops.map((d) => `desktop:${d.id}`)]);
+        const isKnownTab = (id: string) =>
+          validWebIds.has(id) || validTermIds.has(id) || validDesktopIds.has(id);
+
         const resolvedTermTab =
           initialTermHost && initialTermHost !== "1"
             ? validTermIds.has(`term:${initialTermHost}`)
@@ -343,7 +275,7 @@ export function SystemPortalView({
               : null;
 
         setOpenIds((prev) => {
-          const kept = prev.filter((id) => validWebIds.has(id) || validTermIds.has(id) || id === DESKTOP_TAB_ID);
+          const kept = prev.filter(isKnownTab);
           if (resolvedTermTab && !kept.includes(resolvedTermTab)) return [...kept, resolvedTermTab];
           if (initialAppId && validWebIds.has(initialAppId) && !kept.includes(initialAppId)) {
             return [...kept, initialAppId];
@@ -357,7 +289,7 @@ export function SystemPortalView({
         setActiveId((cur) => {
           if (resolvedTermTab) return resolvedTermTab;
           if (initialAppId && validWebIds.has(initialAppId)) return initialAppId;
-          if (cur && (validWebIds.has(cur) || validTermIds.has(cur) || cur === DESKTOP_TAB_ID)) return cur;
+          if (cur && isKnownTab(cur)) return cur;
           const firstOnline = list.find((a) => a.online) ?? list[0];
           return firstOnline ? firstOnline.id : hosts[0] ? `term:${hosts[0].id}` : null;
         });
@@ -396,7 +328,7 @@ export function SystemPortalView({
   }, [initialAppId, catalog.apps]);
 
   useEffect(() => {
-    const webTabs = openIds.filter((id) => !isTermTab(id) && id !== DESKTOP_TAB_ID);
+    const webTabs = openIds.filter((id) => !isTermTab(id) && !isDesktopTab(id));
     if (webTabs.length > 0) {
       safeLocalSet(PORTAL_STORAGE_KEY, JSON.stringify(webTabs));
     }
@@ -404,6 +336,10 @@ export function SystemPortalView({
 
   const appById = useMemo(() => new Map(catalog.apps.map((a) => [a.id, a])), [catalog.apps]);
   const termById = useMemo(() => new Map(catalog.termHosts.map((h) => [h.id, h])), [catalog.termHosts]);
+  const desktopById = useMemo(
+    () => new Map(catalog.desktopHosts.map((d) => [d.id, d])),
+    [catalog.desktopHosts],
+  );
 
   const openWebTab = useCallback(
     (id: string) => {
@@ -424,9 +360,10 @@ export function SystemPortalView({
     [onSelectTermHost],
   );
 
-  const openDesktopTab = useCallback(() => {
-    setOpenIds((prev) => (prev.includes(DESKTOP_TAB_ID) ? prev : [...prev, DESKTOP_TAB_ID]));
-    setActiveId(DESKTOP_TAB_ID);
+  const openDesktopTab = useCallback((hostId?: string) => {
+    const tabId = hostId ? `desktop:${hostId}` : DESKTOP_HUB_TAB_ID;
+    setOpenIds((prev) => (prev.includes(tabId) ? prev : [...prev, tabId]));
+    setActiveId(tabId);
   }, []);
 
   const closeTab = useCallback(
@@ -444,7 +381,8 @@ export function SystemPortalView({
     [activeId, onSelectAppId],
   );
 
-  const activeApp = activeId && !isTermTab(activeId) && activeId !== DESKTOP_TAB_ID ? appById.get(activeId) ?? null : null;
+  const activeApp =
+    activeId && !isTermTab(activeId) && !isDesktopTab(activeId) ? appById.get(activeId) ?? null : null;
   const getMode = (app: PortalAppItem): EmbedMode => tabPrefs.modes[app.id] ?? resolveDefaultMode(app);
 
   return (
@@ -453,6 +391,7 @@ export function SystemPortalView({
         <PortalSidebar
           apps={catalog.apps}
           termHosts={catalog.termHosts}
+          desktopHosts={catalog.desktopHosts}
           loading={catalog.loading}
           err={catalog.err}
           search={search}
@@ -467,121 +406,33 @@ export function SystemPortalView({
       )}
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 py-1.5">
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
-              title={sidebarOpen ? tr("收起系统列表") : tr("展开系统列表")}
-              className="u5-btn u5-btn-secondary h-[28px] shrink-0 px-2 text-[length:var(--u5-fs-xs)]"
-            >
-              {sidebarOpen ? tr("收起列表") : tr("系统列表")}
-            </button>
-            {openIds.map((id) => {
-              const on = activeId === id;
-              let label: string;
-              let dotTone = "bg-[var(--u5-blue)]";
-              let prefix = "";
-              if (id === DESKTOP_TAB_ID) {
-                label = tr("远程桌面");
-              } else if (isTermTab(id)) {
-                const h = termById.get(termHostFromTab(id));
-                if (!h) return null;
-                label = h.name;
-                prefix = "$ ";
-                dotTone = h.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]";
-              } else {
-                const app = appById.get(id);
-                if (!app) return null;
-                label = app.name;
-                dotTone = app.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-ink-3)]";
-              }
-              return (
-                <div
-                  key={id}
-                  className={`flex h-[28px] max-w-[210px] shrink-0 items-center gap-1.5 rounded-[var(--u5-r-xs)] border px-2 text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
-                    on
-                      ? "border-[var(--u5-blue)]/40 bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                      : "border-[var(--u5-hairline)] bg-[var(--u5-canvas)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (id === DESKTOP_TAB_ID) openDesktopTab();
-                      else if (isTermTab(id)) openTermTab(termHostFromTab(id));
-                      else openWebTab(id);
-                    }}
-                    className="flex min-w-0 items-center gap-1.5 truncate"
-                  >
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotTone}`} />
-                    <span className="truncate">
-                      {prefix}
-                      {label}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={tr("关闭标签")}
-                    onClick={() => closeTab(id)}
-                    className="ml-0.5 rounded px-1 text-[var(--u5-ink-3)] hover:bg-[var(--u5-subtle)] hover:text-[var(--u5-ink)]"
-                  >
-                    ×
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          {activeApp && (
-            <div className="flex shrink-0 items-center gap-1.5 text-[length:var(--u5-fs-xs)]">
-              <div className="flex overflow-hidden rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)]">
-                {(["proxy", "direct"] as const).map((m) => {
-                  const selected = getMode(activeApp) === m;
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() =>
-                        setTabPrefs((prev) => ({
-                          ...prev,
-                          modes: { ...prev.modes, [activeApp.id]: m },
-                        }))
-                      }
-                      className={`px-2 py-1 text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
-                        selected
-                          ? "bg-[var(--u5-blue)] text-white"
-                          : "bg-[var(--u5-canvas)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
-                      }`}
-                    >
-                      {m === "proxy" ? tr("同源反代") : tr("局域网直连")}
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setTabPrefs((prev) => ({
-                    ...prev,
-                    seeds: { ...prev.seeds, [activeApp.id]: (prev.seeds[activeApp.id] ?? 0) + 1 },
-                  }))
-                }
-                className="u5-btn u5-btn-secondary h-[28px] px-2 text-[length:var(--u5-fs-xs)]"
-              >
-                {tr("重载")}
-              </button>
-              <a
-                href={activeApp.directUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="u5-btn u5-btn-secondary inline-flex h-[28px] items-center px-2 text-[length:var(--u5-fs-xs)]"
-              >
-                {tr("独立窗口")}
-              </a>
-            </div>
-          )}
-        </div>
+        <PortalTabBar
+          sidebarOpen={sidebarOpen}
+          openIds={openIds}
+          activeId={activeId}
+          activeApp={activeApp}
+          appById={appById}
+          termById={termById}
+          desktopById={desktopById}
+          getMode={getMode}
+          onToggleSidebar={() => setSidebarOpen((v) => !v)}
+          onOpenWeb={openWebTab}
+          onOpenTerm={openTermTab}
+          onOpenDesktop={openDesktopTab}
+          onCloseTab={closeTab}
+          onChangeMode={(appId, mode) =>
+            setTabPrefs((prev) => ({
+              ...prev,
+              modes: { ...prev.modes, [appId]: mode },
+            }))
+          }
+          onReloadActive={(appId) =>
+            setTabPrefs((prev) => ({
+              ...prev,
+              seeds: { ...prev.seeds, [appId]: (prev.seeds[appId] ?? 0) + 1 },
+            }))
+          }
+        />
 
         {/* Keep-Alive Unified Workspace Stage (Web + Terminal + Remote Desktop) */}
         <div className="relative flex-1 overflow-hidden bg-[var(--u5-canvas)]">
@@ -597,10 +448,14 @@ export function SystemPortalView({
           ) : (
             openIds.map((id) => {
               const isVisible = activeId === id;
-              if (id === DESKTOP_TAB_ID) {
+              if (isDesktopTab(id)) {
                 return (
                   <div key={id} className={`h-full w-full ${isVisible ? "flex flex-col" : "hidden"}`}>
-                    <RemoteDesktopView onOpenTerminal={openTermTab} />
+                    <RemoteDesktopView
+                      focusHostId={desktopHostFromTab(id)}
+                      onShowAll={() => openDesktopTab()}
+                      onOpenTerminal={openTermTab}
+                    />
                   </div>
                 );
               }

@@ -161,6 +161,7 @@ export interface EgressPingResult {
 
 export interface PortalAppItem {
   id: string;
+  hostId?: string;
   name: string;
   role?: string;
   group: string;
@@ -451,6 +452,7 @@ export interface TerminalHostItem {
   role?: string;
   group?: string;
   os?: string;
+  powerMode?: string;
   online: boolean;
   sshAlias?: string;
   crossdeskId?: string;
@@ -481,6 +483,7 @@ export interface DesktopHostItem {
   role?: string;
   group?: string;
   os?: string;
+  powerMode?: string;
   online: boolean;
   crossdeskId?: string;
   crossdeskOk?: boolean;

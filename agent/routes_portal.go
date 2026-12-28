@@ -23,6 +23,7 @@ const maxPortalRewriteBytes = 4 << 20
 // switched natively inside the HomelabOS System Portal.
 type PortalAppItem struct {
 	ID              string   `json:"id"`
+	HostID          string   `json:"hostId,omitempty"`
 	Name            string   `json:"name"`
 	Role            string   `json:"role,omitempty"`
 	Group           string   `json:"group"`
@@ -135,6 +136,32 @@ func detectLocalGatewayLuCI(site *config.SiteConfig) (string, bool) {
 	return "http://127.0.0.1/", true
 }
 
+func normalizedPortalURL(raw string) string {
+	u, ok := isValidPortalURL(raw)
+	if !ok {
+		return strings.ToLower(strings.TrimRight(strings.TrimSpace(raw), "/"))
+	}
+	host := strings.ToLower(u.Host)
+	if (u.Scheme == "http" && strings.HasSuffix(host, ":80")) || (u.Scheme == "https" && strings.HasSuffix(host, ":443")) {
+		host = host[:strings.LastIndexByte(host, ':')]
+	}
+	return strings.ToLower(u.Scheme) + "://" + host + strings.TrimRight(u.Path, "/")
+}
+
+func resolveLocalGatewayID(site *config.SiteConfig) string {
+	if site != nil {
+		for _, n := range site.FleetNodes {
+			if isLocalGatewayNode(site, n) && strings.TrimSpace(n.ID) != "" {
+				return strings.ToLower(strings.TrimSpace(n.ID))
+			}
+		}
+		if seg := trailingHostSegment(site.HostName); seg != "" {
+			return seg
+		}
+	}
+	return "gateway"
+}
+
 func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 	a := h.a
 	site := a.siteConfig()
@@ -149,7 +176,25 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 	}
 	a.cache.mu.RUnlock()
 
+	gwID := resolveLocalGatewayID(site)
+	gwIP := strings.TrimSpace(site.GatewayIP)
+	fleetByID := make(map[string]config.FleetNodeConfig, len(site.FleetNodes))
+	fleetByHost := make(map[string]config.FleetNodeConfig, len(site.FleetNodes))
+	for _, n := range site.FleetNodes {
+		nid := strings.ToLower(strings.TrimSpace(n.ID))
+		if nid == "" {
+			continue
+		}
+		fleetByID[nid] = n
+		if nh := strings.ToLower(strings.TrimSpace(n.Host)); nh != "" {
+			if _, exists := fleetByHost[nh]; !exists {
+				fleetByHost[nh] = n
+			}
+		}
+	}
+
 	seen := map[string]bool{}
+	seenURL := map[string]bool{}
 	items := make([]PortalAppItem, 0, len(site.FleetNodes)+len(site.PortalApps)+2)
 
 	// 1. Local gateway LuCI (auto-detected on OpenWrt loopback :80)
@@ -162,6 +207,7 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 		}
 		items = append(items, PortalAppItem{
 			ID:              "gateway-luci",
+			HostID:          gwID,
 			Name:            gwLabel,
 			Role:            "OpenWrt LuCI",
 			Group:           "router",
@@ -175,6 +221,7 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 			Tags:            []string{"router", "openwrt", "luci"},
 		})
 		seen["gateway-luci"] = true
+		seenURL[normalizedPortalURL(directLuci)] = true
 	}
 
 	// 2. Explicit site.json portalApps (takes precedence for custom K3s/AdGuard/NAS web portals)
@@ -199,8 +246,19 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 		if icon == "" {
 			icon = inferPortalIcon(grp, "", nil, pa.URL)
 		}
+		hostID := ""
+		idLow := strings.ToLower(id)
+		hostLow := strings.ToLower(u.Hostname())
+		if fn, ok := fleetByID[idLow]; ok {
+			hostID = strings.ToLower(strings.TrimSpace(fn.ID))
+		} else if hostLow == "127.0.0.1" || hostLow == "localhost" || (gwIP != "" && strings.EqualFold(hostLow, gwIP)) {
+			hostID = gwID
+		} else if fn, ok := fleetByHost[hostLow]; ok && strings.EqualFold(strings.TrimSpace(fn.Group), grp) {
+			hostID = strings.ToLower(strings.TrimSpace(fn.ID))
+		}
 		items = append(items, PortalAppItem{
 			ID:              id,
+			HostID:          hostID,
 			Name:            strings.TrimSpace(pa.Name),
 			Role:            strings.TrimSpace(pa.Role),
 			Group:           grp,
@@ -213,6 +271,7 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 			RecommendedMode: mode,
 		})
 		seen[id] = true
+		seenURL[normalizedPortalURL(pa.URL)] = true
 	}
 
 	// 3. Auto-discover from fleetNodes that expose a webUrl (or http(s) url)
@@ -227,6 +286,9 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 		}
 		u, ok := isValidPortalURL(rawURL)
 		if !ok || isPortalBlocked(site, id, u.Hostname()) || isPortalBlocked(site, id, n.Host) {
+			continue
+		}
+		if seenURL[normalizedPortalURL(rawURL)] {
 			continue
 		}
 		// Skip raw JSON health endpoints like /health unless explicitly declared in portalApps
@@ -247,6 +309,7 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 		}
 		items = append(items, PortalAppItem{
 			ID:              id,
+			HostID:          strings.ToLower(id),
 			Name:            strings.TrimSpace(n.Name),
 			Role:            strings.TrimSpace(n.Role),
 			Group:           grp,
@@ -260,6 +323,7 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 			Tags:            n.Tags,
 		})
 		seen[id] = true
+		seenURL[normalizedPortalURL(rawURL)] = true
 	}
 
 	return items

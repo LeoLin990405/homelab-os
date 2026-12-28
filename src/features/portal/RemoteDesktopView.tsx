@@ -14,9 +14,13 @@ interface ScreenshotState {
 
 export function RemoteDesktopView({
   onOpenTerminal,
+  focusHostId,
+  onShowAll,
 }: {
   onOpenTerminal?: (hostId: string) => void;
   compact?: boolean;
+  focusHostId?: string | null;
+  onShowAll?: () => void;
 }) {
   const [hosts, setHosts] = useState<DesktopHostItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -126,14 +130,25 @@ export function RemoteDesktopView({
               {tr("统一查看已授权桌面节点、按需刷新实时画面、一键唤起本地 CrossDesk 或进入免密终端")}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={loadHosts}
-            className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
-          >
-            {loading ? tr("加载中…") : tr("刷新状态")}
-          </button>
+          <div className="flex items-center gap-2">
+            {focusHostId && onShowAll && (
+              <button
+                type="button"
+                onClick={onShowAll}
+                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+              >
+                {tr("查看全部桌面 ({0})", hosts.length)}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={loadHosts}
+              className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+            >
+              {loading ? tr("加载中…") : tr("刷新状态")}
+            </button>
+          </div>
         </header>
 
         {err && (
@@ -147,8 +162,11 @@ export function RemoteDesktopView({
             {loading ? tr("正在加载远程桌面节点…") : tr("暂无已配置 CrossDesk 或图形桌面的主机")}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {hosts.map((host) => {
+          <div className={`grid grid-cols-1 gap-4 ${focusHostId ? "" : "lg:grid-cols-2"}`}>
+            {(focusHostId
+              ? hosts.filter((h) => h.id.toLowerCase() === focusHostId.toLowerCase())
+              : hosts
+            ).map((host) => {
               const preview = previews[host.id];
               const hostNotice = notice?.hostId === host.id ? notice : null;
               return (
@@ -160,7 +178,11 @@ export function RemoteDesktopView({
                     <div className="flex min-w-0 items-center gap-2">
                       <span
                         className={`h-2.5 w-2.5 shrink-0 rounded-full ${
-                          host.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"
+                          host.online
+                            ? "bg-[var(--u5-ok)]"
+                            : host.powerMode === "on-demand"
+                              ? "bg-[var(--u5-ink-3)]"
+                              : "bg-[var(--u5-bad)]"
                         }`}
                       />
                       <div className="min-w-0">

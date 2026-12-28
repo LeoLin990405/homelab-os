@@ -150,3 +150,35 @@ func TestPortalAppsCatalogAndProxySecurity(t *testing.T) {
 		t.Fatalf("expected rewritten Location, got %q", gotLoc)
 	}
 }
+
+func TestPortalAppsHostIDLinkageAndURLDedup(t *testing.T) {
+	site := &config.SiteConfig{
+		HostName:    "lab-router-n100",
+		GatewayIP:   "192.0.2.1",
+		RouterLabel: "Main Router",
+		PortalApps: []config.PortalAppConfig{
+			{ID: "n100-adguard", Name: "AdGuard DNS", Group: "路由与网络", URL: "http://192.0.2.1:3003/"},
+			{ID: "fnos-flash", Name: "Flash NAS (fnOS)", Group: "NAS 与存储", URL: "http://192.0.2.50:5666"},
+		},
+		FleetNodes: []config.FleetNodeConfig{
+			{ID: "flash", Name: "Flash NAS", Group: "NAS 与存储", Host: "192.0.2.50", OS: "linux", SSHAlias: "flash", WebURL: "http://192.0.2.50:5666/"},
+		},
+	}
+	a := &Agent{}
+	a.life.site = site
+	h := servicesRoutes{a: a}
+	apps := h.resolvePortalApps()
+	byID := make(map[string]PortalAppItem, len(apps))
+	for _, it := range apps {
+		byID[it.ID] = it
+	}
+	if adg, ok := byID["n100-adguard"]; !ok || adg.HostID != "n100" {
+		t.Fatalf("expected n100-adguard hostId=n100, got %+v", adg)
+	}
+	if fl, ok := byID["fnos-flash"]; !ok || fl.HostID != "flash" {
+		t.Fatalf("expected fnos-flash hostId=flash, got %+v", fl)
+	}
+	if _, dup := byID["flash"]; dup {
+		t.Fatalf("expected duplicate fleetNode flash URL to be deduplicated against fnos-flash, got %+v", byID["flash"])
+	}
+}

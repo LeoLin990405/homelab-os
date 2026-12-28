@@ -3214,4 +3214,13 @@ export const EN: Record<string, string> = {
   "子路 · 归属 {0}": "Sub-Circuit of {0}",
   "主进线": "Root",
   "{0} 主路 · 已去重 {1} 串联子路": "{0} Root / {1} Sub Deduped",
+  "智能家居与能耗": "Smart Home & Power",
+  "LuCI 控制台": "LuCI Console",
+  "Web 控制台": "Web Console",
+  "CrossDesk 桌面": "CrossDesk GUI",
+  "搜索机器 / WEB / GUI / SSH…": "Search host / WEB / GUI / SSH…",
+  "正在发现局域网主机与系统入口…": "Discovering hosts and console entries…",
+  "没有匹配的机器或入口": "No matching hosts or entries",
+  "CrossDesk 全部桌面": "All CrossDesk Desktops",
+  "查看全部桌面 ({0})": "View All Desktops ({0})",
 };

@@ -30,6 +30,8 @@ func buildTerminalTestAgent(t *testing.T) (*Agent, servicesRoutes) {
 		{ID: "mac-1", Name: "Mac Mini", Role: "Desktop", Group: "Desktop", Host: "192.0.2.20", OS: "macos", CrossDeskID: "400500600"},
 		{ID: "k3s-1", Name: "K3s Node 1", Role: "Compute", Group: "K3s", Host: "192.0.2.30", OS: "linux", Sweep: true},
 		{ID: "modem-1", Name: "Optical Modem", Role: "Modem", Group: "Router", Host: "192.0.2.254", Port: 80, Tags: []string{"modem"}},
+		{ID: "svc-monitor", Name: "Gatus", Role: "Monitor", Group: "NAS", Host: "192.0.2.250", Tags: []string{"monitor", "service"}},
+		{ID: "phone-1", Name: "Phone", Role: "Phone", Group: "Mobile", Host: "192.0.2.251", OS: "ios", Tags: []string{"phone", "ios"}},
 		{ID: "isolated-host", Name: "Isolated", Role: "Desktop", Group: "Desktop", Host: "192.0.2.99", OS: "macos", CrossDeskID: "999999999"},
 	}
 	site.Normalize()
@@ -82,6 +84,12 @@ func TestTerminalAndDesktopHostCatalogsExcludeBlocked(t *testing.T) {
 	}
 	if _, modem := ids["modem-1"]; modem {
 		t.Fatal("non-SSH modem should be omitted from /api/v2/terminal/hosts")
+	}
+	if _, svc := ids["svc-monitor"]; svc {
+		t.Fatal("non-SSH service/monitor should be omitted from /api/v2/terminal/hosts")
+	}
+	if _, phone := ids["phone-1"]; phone {
+		t.Fatal("non-SSH phone/ios node should be omitted from /api/v2/terminal/hosts")
 	}
 	if gw, ok := ids["gw1"]; !ok || !gw.IsLocalGateway || !gw.IsOpenWrt || !gw.Online {
 		t.Fatalf("unexpected gw1 item: %+v", gw)

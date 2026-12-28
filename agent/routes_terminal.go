@@ -34,6 +34,7 @@ type terminalHostItem struct {
 	Role           string `json:"role,omitempty"`
 	Group          string `json:"group,omitempty"`
 	OS             string `json:"os,omitempty"`
+	PowerMode      string `json:"powerMode,omitempty"`
 	Online         bool   `json:"online"`
 	SSHAlias       string `json:"sshAlias,omitempty"`
 	CrossDeskID    string `json:"crossdeskId,omitempty"`
@@ -48,6 +49,7 @@ type desktopHostItem struct {
 	Role        string `json:"role,omitempty"`
 	Group       string `json:"group,omitempty"`
 	OS          string `json:"os,omitempty"`
+	PowerMode   string `json:"powerMode,omitempty"`
 	CrossDeskID string `json:"crossdeskId,omitempty"`
 	Online      bool   `json:"online"`
 	SSHOk       bool   `json:"sshOk"`
@@ -194,10 +196,20 @@ func normalizeTerminalOS(cfgOS, spokeOS string) string {
 }
 
 func isNonSSHHardwareNode(fn config.FleetNodeConfig, isLocalGw bool) bool {
-	if isLocalGw || fn.OS != "" || fn.SSHAlias != "" || fn.Sweep || fn.CrossDeskID != "" || fn.Port == 22 {
+	if isLocalGw || fn.SSHAlias != "" || fn.Sweep || fn.Port == 22 {
 		return false
 	}
-	for _, t := range []string{"modem", "switch", "camera", "printer", "iot"} {
+	osLow := strings.ToLower(strings.TrimSpace(fn.OS))
+	if osLow == "ios" || osLow == "android" || nodeHasTag(fn.Tags, "phone") || nodeHasTag(fn.Tags, "mobile") {
+		return true
+	}
+	if fn.OS != "" || fn.CrossDeskID != "" {
+		return false
+	}
+	for _, t := range []string{
+		"modem", "switch", "camera", "printer", "iot",
+		"ap", "service", "monitor", "ilo", "oob", "auto-discovered",
+	} {
 		if nodeHasTag(fn.Tags, t) {
 			return true
 		}
@@ -269,12 +281,17 @@ func (h servicesRoutes) handleV2TerminalHosts(w http.ResponseWriter, r *http.Req
 		}
 		isOpenWrt := osName == "openwrt" || nodeHasTag(fn.Tags, "openwrt") || (nodeHasTag(fn.Tags, "router") && (localGw || fn.SSHAlias != "" || fn.Port == 22))
 		hasDesktop := osName == "macos" || osName == "windows" || strings.TrimSpace(fn.CrossDeskID) != ""
+		pm := strings.TrimSpace(fn.PowerMode)
+		if pm == "" && strings.TrimSpace(fn.SleepMethod) != "" {
+			pm = "on-demand"
+		}
 		hosts = append(hosts, terminalHostItem{
 			ID:             id,
 			Name:           name,
 			Role:           strings.TrimSpace(fn.Role),
 			Group:          strings.TrimSpace(fn.Group),
 			OS:             osName,
+			PowerMode:      pm,
 			Online:         online,
 			SSHAlias:       alias,
 			CrossDeskID:    strings.TrimSpace(fn.CrossDeskID),
@@ -337,12 +354,17 @@ func (h servicesRoutes) handleV2DesktopHosts(w http.ResponseWriter, r *http.Requ
 		if name == "" {
 			name = id
 		}
+		pm := strings.TrimSpace(fn.PowerMode)
+		if pm == "" && strings.TrimSpace(fn.SleepMethod) != "" {
+			pm = "on-demand"
+		}
 		hosts = append(hosts, desktopHostItem{
 			ID:          id,
 			Name:        name,
 			Role:        strings.TrimSpace(fn.Role),
 			Group:       strings.TrimSpace(fn.Group),
 			OS:          osName,
+			PowerMode:   pm,
 			CrossDeskID: cdID,
 			Online:      (hasFleet && ft.Online) || (hasOp && (op.SSHOk || op.CrossDeskOk)),
 			SSHOk:       hasOp && op.SSHOk,
