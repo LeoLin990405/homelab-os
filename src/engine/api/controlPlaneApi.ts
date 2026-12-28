@@ -541,6 +541,82 @@ export interface ComputeActiveProc {
   tempC?: number;
 }
 
+export interface TaskTestResult {
+  passed: number;
+  failed: number;
+  skipped: number;
+  reruns?: number;
+  category?: string;
+  commit?: string;
+  manifest?: string;
+  failures?: string[];
+}
+
+export interface ScheduledTaskSummary {
+  id: string;
+  title: string;
+  repo?: string;
+  weight: string;
+  needSlots: number;
+  needMemGb: number;
+  status: string;
+  claimedBy?: string;
+  submittedBy: string;
+  progress?: string;
+  leaseExpiresAt?: number;
+  startedAt?: number;
+}
+
+export interface ScheduledTask {
+  id: string;
+  title: string;
+  repo?: string;
+  weight: "light" | "medium" | "heavy" | string;
+  needSlots: number;
+  needMemGb: number;
+  needOs?: string;
+  needTools?: string[];
+  preferredHost?: string;
+  cmd?: string;
+  cwd?: string;
+  priority: number;
+  submittedBy: string;
+  claimedBy?: string;
+  assignedHost?: string;
+  assignedName?: string;
+  leaseId?: string;
+  leaseExpiresAt?: number;
+  ttlSec: number;
+  status: "queued" | "ready" | "claimed" | "running" | "done" | "failed" | "cancelled" | "expired" | string;
+  queuePos?: number;
+  waitReason?: string;
+  progress?: string;
+  jobId?: string;
+  exitCode?: number;
+  summary?: string;
+  testResult?: TaskTestResult;
+  evidencePath?: string;
+  version: number;
+  createdAt: number;
+  claimedAt?: number;
+  finishedAt?: number;
+  updatedAt: number;
+}
+
+export interface ComputeSchedulerSnapshot {
+  totalSlots: number;
+  usedSlots: number;
+  freeSlots: number;
+  activeCount: number;
+  readyCount: number;
+  queuedCount: number;
+  activeLeases: ScheduledTask[];
+  readyTasks: ScheduledTask[];
+  queuedTasks: ScheduledTask[];
+  recentTasks: ScheduledTask[];
+  wakeableNodes: { id: string; name: string; os?: string; role?: string }[];
+}
+
 export interface ComputeNodeCapacity {
   id: string;
   name: string;
@@ -557,10 +633,19 @@ export interface ComputeNodeCapacity {
   memAvailGb?: number;
   tempC?: number;
   maxTempC?: number;
+  batteryPct?: number;
   locked?: boolean;
   status: "idle" | "busy" | "hot" | "standby" | "offline" | string;
   idleScore: number;
   reasons?: string[];
+  tools?: string[];
+  maxSlots?: number;
+  usedSlots?: number;
+  freeSlots?: number;
+  reservedMemGb?: number;
+  remainingMemGb?: number;
+  canAccept?: string[];
+  activeTasks?: ScheduledTaskSummary[];
   activeProcs?: ComputeActiveProc[];
 }
 
@@ -572,6 +657,9 @@ export interface ManagedJob {
   cmd: string;
   cwd?: string;
   actor?: string;
+  taskId?: string;
+  leaseId?: string;
+  timeoutSec?: number;
   status: "running" | "ok" | "error" | "cancelled" | string;
   exitCode?: number;
   durationMs?: number;
@@ -597,6 +685,7 @@ export interface ComputeCapacityResponse {
   nodes: ComputeNodeCapacity[];
   activeJobs?: ComputeActiveProc[];
   managedJobs?: ManagedJob[];
+  scheduler?: ComputeSchedulerSnapshot;
 }
 
 export interface ManagedJobsResponse {

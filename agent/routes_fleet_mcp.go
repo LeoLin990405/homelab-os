@@ -424,15 +424,23 @@ func (b aiBackend) EgressAudit(ctx context.Context, force bool) mcp.EgressAuditR
 }
 
 func (b aiBackend) ComputeCapacity(_ context.Context, req mcp.ComputeCapacityRequest) (any, error) {
-	return buildComputeCapacityPayload(b.a, req.OS, req.MinMemGB), nil
+	return buildComputeCapacityPayload(b.a, req.OS, req.MinMemGB, req.Tools, req.NeedSlots), nil
 }
 
 func (b aiBackend) JobsList(_ context.Context) (any, error) {
 	return map[string]any{"ok": true, "jobs": globalJobStore.list(b.a.life.cfg.DataDir)}, nil
 }
 
+func (b aiBackend) JobsGet(_ context.Context, jobID string) (any, error) {
+	job, ok := globalJobStore.get(b.a.life.cfg.DataDir, jobID)
+	if !ok {
+		return nil, errors.New("job not found")
+	}
+	return map[string]any{"ok": true, "job": job}, nil
+}
+
 func (b aiBackend) JobsRun(_ context.Context, req mcp.JobsRunRequest, actor registry.Actor) (any, error) {
-	job, _, _, err := startManagedJob(b.a, req.Host, req.Cmd, req.Label, req.Cwd, actor.Label)
+	job, _, _, err := startManagedJobWithOpts(b.a, req.Host, req.Cmd, req.Label, req.Cwd, actor.Label, req.TimeoutSec, req.TaskID, req.LeaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -445,6 +453,81 @@ func (b aiBackend) JobsCancel(_ context.Context, jobID string, actor registry.Ac
 		return nil, errors.New("job not found")
 	}
 	return map[string]any{"ok": true, "job": job}, nil
+}
+
+func (b aiBackend) TaskQueue(_ context.Context) (any, error) {
+	rawNodes, _ := collectComputeNodesRaw(b.a)
+	nodes, schedSnap := globalComputeScheduler.EnrichNodesAndSnapshot(b.a.life.cfg.DataDir, rawNodes)
+	return map[string]any{"ok": true, "scheduler": schedSnap, "nodes": nodes}, nil
+}
+
+func (b aiBackend) TaskSubmit(_ context.Context, req mcp.TaskSubmitRequest, actor registry.Actor) (any, error) {
+	submittedBy := strings.TrimSpace(req.SubmittedBy)
+	if submittedBy == "" {
+		submittedBy = actor.Label
+	}
+	rawNodes, _ := collectComputeNodesRaw(b.a)
+	task, meta, err := globalComputeScheduler.Submit(b.a.life.cfg.DataDir, TaskSubmitInput{
+		Title: req.Title, Repo: req.Repo, Weight: req.Weight,
+		NeedSlots: req.NeedSlots, NeedMemGB: req.NeedMemGB,
+		NeedOS: req.NeedOS, NeedTools: req.NeedTools,
+		PreferredHost: req.PreferredHost, Cmd: req.Cmd, Cwd: req.Cwd,
+		Priority: req.Priority, TTLSec: req.TTLSec,
+		SubmittedBy: submittedBy, AutoClaim: req.AutoClaim,
+	}, rawNodes)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "task": task, "meta": meta}, nil
+}
+
+func (b aiBackend) TaskClaim(_ context.Context, req mcp.TaskClaimRequest, actor registry.Actor) (any, error) {
+	agentID := strings.TrimSpace(req.AgentID)
+	if agentID == "" {
+		agentID = actor.Label
+	}
+	rawNodes, _ := collectComputeNodesRaw(b.a)
+	task, claimed, reason, err := globalComputeScheduler.Claim(b.a.life.cfg.DataDir, TaskClaimInput{
+		TaskID: req.TaskID, AgentID: agentID, Host: req.Host,
+		OS: req.OS, Tools: req.Tools, Repo: req.Repo, TTLSec: req.TTLSec,
+	}, rawNodes)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "claimed": claimed, "reason": reason, "task": task}, nil
+}
+
+func (b aiBackend) TaskHeartbeat(_ context.Context, req mcp.TaskHeartbeatRequest, _ registry.Actor) (any, error) {
+	task, err := globalComputeScheduler.Heartbeat(b.a.life.cfg.DataDir, TaskHeartbeatInput{
+		TaskID: req.TaskID, LeaseID: req.LeaseID, AgentID: req.AgentID,
+		Progress: req.Progress, JobID: req.JobID, ExtendSec: req.ExtendSec,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "task": task}, nil
+}
+
+func (b aiBackend) TaskComplete(_ context.Context, req mcp.TaskCompleteRequest, _ registry.Actor) (any, error) {
+	var tr *TaskTestResult
+	if req.TestResult != nil {
+		tr = &TaskTestResult{
+			Passed: req.TestResult.Passed, Failed: req.TestResult.Failed,
+			Skipped: req.TestResult.Skipped, Reruns: req.TestResult.Reruns,
+			Category: req.TestResult.Category, Commit: req.TestResult.Commit,
+			Manifest: req.TestResult.Manifest, Failures: req.TestResult.Failures,
+		}
+	}
+	rawNodes, _ := collectComputeNodesRaw(b.a)
+	task, err := globalComputeScheduler.Complete(b.a.life.cfg.DataDir, TaskCompleteInput{
+		TaskID: req.TaskID, LeaseID: req.LeaseID, Status: req.Status,
+		ExitCode: req.ExitCode, Summary: req.Summary,
+		TestResult: tr, EvidencePath: req.EvidencePath,
+	}, rawNodes)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "task": task}, nil
 }
 
 func (b aiBackend) TopologyHome(_ context.Context) (any, error) {

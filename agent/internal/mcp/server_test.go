@@ -100,11 +100,29 @@ func (f *fakeBackend) ComputeCapacity(_ context.Context, req ComputeCapacityRequ
 func (f *fakeBackend) JobsList(_ context.Context) (any, error) {
 	return map[string]any{"ok": true, "jobs": []any{}}, nil
 }
+func (f *fakeBackend) JobsGet(_ context.Context, jobID string) (any, error) {
+	return map[string]any{"ok": true, "job": map[string]any{"id": jobID, "status": "ok"}}, nil
+}
 func (f *fakeBackend) JobsRun(_ context.Context, req JobsRunRequest, _ registry.Actor) (any, error) {
 	return map[string]any{"ok": true, "job": map[string]any{"id": "job_test1", "host": req.Host, "cmd": req.Cmd, "status": "running"}}, nil
 }
 func (f *fakeBackend) JobsCancel(_ context.Context, jobID string, _ registry.Actor) (any, error) {
 	return map[string]any{"ok": true, "job": map[string]any{"id": jobID, "status": "cancelled"}}, nil
+}
+func (f *fakeBackend) TaskQueue(_ context.Context) (any, error) {
+	return map[string]any{"ok": true, "scheduler": map[string]any{"totalSlots": 6, "freeSlots": 6, "queuedCount": 0}}, nil
+}
+func (f *fakeBackend) TaskSubmit(_ context.Context, req TaskSubmitRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "task": map[string]any{"id": "tsk_test1", "title": req.Title, "status": "claimed"}}, nil
+}
+func (f *fakeBackend) TaskClaim(_ context.Context, req TaskClaimRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "claimed": true, "task": map[string]any{"id": "tsk_test1", "claimedBy": req.AgentID}}, nil
+}
+func (f *fakeBackend) TaskHeartbeat(_ context.Context, req TaskHeartbeatRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "task": map[string]any{"id": req.TaskID, "status": "running"}}, nil
+}
+func (f *fakeBackend) TaskComplete(_ context.Context, req TaskCompleteRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "task": map[string]any{"id": req.TaskID, "status": req.Status}}, nil
 }
 func (f *fakeBackend) TopologyHome(_ context.Context) (any, error) {
 	return map[string]any{"ok": true, "summary": map[string]int{"routers": 2}, "tree": map[string]any{"id": "internet", "kind": "internet"}}, nil
@@ -639,10 +657,12 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 			t.Fatalf("ops token calling %s failed: %d %s", tc.name, rec.Code, rec.Body.String())
 		}
 	}
-	// v4.2 + v4.4 + v4.5 Hub MCP tools: read-only tools allowed on readTok; job/upgrade ops denied on readTok & allowed on opsTok.
+	// v4.2 + v4.4 + v4.5 + v4.7 Hub MCP tools: read-only tools allowed on readTok; job/task/upgrade ops denied on readTok & allowed on opsTok.
 	for _, tc := range []struct{ name, args string }{
-		{"homelab_compute_capacity", `{"os":"linux","minMemGb":4}`},
+		{"homelab_compute_capacity", `{"os":"linux","minMemGb":4,"tools":["uv"]}`},
+		{"homelab_task_queue", `{}`},
 		{"homelab_jobs_list", `{}`},
+		{"homelab_jobs_get", `{"jobId":"job_test1"}`},
 		{"homelab_topology_home", `{}`},
 		{"homelab_updates_status", `{"refresh":true}`},
 		{"homelab_energy_status", `{"refresh":true}`},
@@ -654,8 +674,12 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ name, args string }{
-		{"homelab_jobs_run", `{"host":"k3s-1","cmd":"uname -a","label":"probe"}`},
+		{"homelab_jobs_run", `{"host":"k3s-1","cmd":"uname -a","label":"probe","timeoutSec":120}`},
 		{"homelab_jobs_cancel", `{"jobId":"job_test1"}`},
+		{"homelab_task_submit", `{"title":"pytest shard","weight":"heavy","needOs":"linux","autoClaim":true}`},
+		{"homelab_task_claim", `{"agentId":"claude","os":"linux"}`},
+		{"homelab_task_heartbeat", `{"taskId":"tsk_test1","leaseId":"lse_test1","progress":"50%"}`},
+		{"homelab_task_complete", `{"taskId":"tsk_test1","leaseId":"lse_test1","status":"done"}`},
 		{"homelab_machine_upgrade", `{"host":"k3s-1","confirm":false}`},
 		{"homelab_power_mode_switch", `{"mode":"low-power","confirm":true}`},
 	} {
@@ -669,7 +693,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		}
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 62 {
-		t.Fatalf("expected 62 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 68 {
+		t.Fatalf("expected 68 total MCP tools for full token, got %d", got)
 	}
 }

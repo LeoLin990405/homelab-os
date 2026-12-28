@@ -70,7 +70,30 @@ func collectLocalHost(ctx context.Context, spokeID string) *model.SpokeHostDetai
 	d.Ports = collectDarwinPorts(ctx)
 	d.Services = collectDarwinServices(ctx, d.Ports)
 	d.TopProcs = collectDarwinTopProcs(ctx)
+	d.Tools = detectLocalToolchain()
 	return d
+}
+
+func detectLocalToolchain() []string {
+	candidates := []string{"git", "python3", "uv", "pytest", "go", "node", "npm", "cargo", "rustc", "docker"}
+	extraDirs := []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/local/go/bin"}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		extraDirs = append(extraDirs, home+"/.local/bin", home+"/.cargo/bin")
+	}
+	found := make([]string, 0, len(candidates))
+	for _, bin := range candidates {
+		if _, err := exec.LookPath(bin); err == nil {
+			found = append(found, bin)
+			continue
+		}
+		for _, dir := range extraDirs {
+			if st, err := os.Stat(dir + "/" + bin); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+				found = append(found, bin)
+				break
+			}
+		}
+	}
+	return found
 }
 
 func collectDarwinMemory(ctx context.Context, d *model.SpokeHostDetail) {
@@ -773,6 +796,9 @@ else:
                     out["diskIo"][p[2]] = [int(p[5]) * 512, int(p[9]) * 512]
     except: pass
 out["services"] = out["services"][:32]
+extra_paths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/go/bin", os.path.expanduser("~/.local/bin"), os.path.expanduser("~/.cargo/bin")]
+search_path = os.pathsep.join([p for p in extra_paths if os.path.isdir(p)] + [os.environ.get("PATH", "")])
+out["tools"] = [b for b in ("git","python3","uv","pytest","go","node","npm","cargo","rustc","docker") if shutil.which(b, path=search_path)]
 print(json.dumps(out))
 PY`
 	tctx, cancel := context.WithTimeout(ctx, 12*time.Second)

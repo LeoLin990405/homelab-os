@@ -14,6 +14,17 @@ import {
 } from "../../semantic/index.ts";
 import { ComputeOverviewStrip } from "./ComputeOverviewStrip";
 import { ComputeJobsPanel } from "./ComputeJobsPanel";
+import { ComputeTaskQueuePanel } from "./ComputeTaskQueuePanel";
+
+function formatCanAcceptLabel(canAccept?: string[]): string {
+  if (!canAccept || canAccept.length === 0) return "";
+  if (canAccept.includes("heavy")) return tr("可接轻/重任务");
+  if (canAccept.includes("medium")) return tr("可接轻/中任务");
+  if (canAccept.includes("light")) return tr("仅可接轻任务");
+  if (canAccept.includes("full")) return tr("槽位已满");
+  if (canAccept.includes("hot_backoff")) return tr("高温避让中");
+  return "";
+}
 
 function ComputeNodeCard({
   node,
@@ -85,14 +96,30 @@ function ComputeNodeCard({
               </span>
             )}
             <span className="text-[var(--u5-ink-3)]">{tr("余量分 {0}", Math.round(node.idleScore))}</span>
+            {typeof node.maxSlots === "number" && node.maxSlots > 0 && (
+              <span
+                className={
+                  (node.freeSlots ?? 0) > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"
+                }
+              >
+                {tr("槽位 {0}/{1}", node.freeSlots ?? 0, node.maxSlots)}
+              </span>
+            )}
+            {formatCanAcceptLabel(node.canAccept) && (
+              <span className="text-[var(--u5-ink-3)]">{formatCanAcceptLabel(node.canAccept)}</span>
+            )}
           </div>
 
           {availPct !== null && (
             <div className="flex flex-col gap-1">
               <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                <span>{tr("可用内存")}</span>
                 <span>
-                  {node.memAvailGb!.toFixed(1)} / {node.memTotalGb!.toFixed(1)} GB ({availPct}%)
+                  {node.reservedMemGb && node.reservedMemGb > 0
+                    ? tr("剩余可分配内存（已预留 {0}G）", node.reservedMemGb.toFixed(0))
+                    : tr("可用内存")}
+                </span>
+                <span>
+                  {(node.remainingMemGb ?? node.memAvailGb!).toFixed(1)} / {node.memTotalGb!.toFixed(1)} GB ({availPct}%)
                 </span>
               </div>
               <div className="u5-meter-track">
@@ -101,6 +128,29 @@ function ComputeNodeCard({
                   style={{ transform: `scaleX(${Math.max(0.03, availPct / 100)})` }}
                 />
               </div>
+            </div>
+          )}
+
+          {(node.tools?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {node.tools!.slice(0, 6).map((tool) => (
+                <span key={`${node.id}-t-${tool}`} className="u5-mono u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">
+                  {tool}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {(node.activeTasks?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {node.activeTasks!.slice(0, 3).map((t) => (
+                <span
+                  key={`${node.id}-task-${t.id}`}
+                  className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]"
+                >
+                  {t.claimedBy || t.submittedBy} · {t.title}
+                </span>
+              ))}
             </div>
           )}
 
@@ -225,7 +275,10 @@ export function ComputeSchedulerView({
           activeJobs={capacity?.activeJobs ?? []}
           onlineCount={sum?.online ?? 0}
           idleCount={sum?.idle ?? 0}
+          scheduler={capacity?.scheduler}
         />
+
+        <ComputeTaskQueuePanel scheduler={capacity?.scheduler} hostNameMap={hostNameMap} />
 
         {err && (
           <div className="rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">

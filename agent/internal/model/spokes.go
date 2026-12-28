@@ -378,6 +378,7 @@ type SpokeHostDetail struct {
 	Ports           []SpokeHostPort    `json:"ports,omitempty"`
 	TopProcs        []SpokeHostProc    `json:"topProcs,omitempty"`
 	Disks           []SpokeHostDisk    `json:"disks,omitempty"`
+	Tools           []string           `json:"tools,omitempty"`
 }
 
 type SpokeHostTarget struct {

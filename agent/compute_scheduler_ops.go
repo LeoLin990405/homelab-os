@@ -1,0 +1,324 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+func (s *ComputeScheduler) Submit(dataDir string, in TaskSubmitInput, nodes []computeNodeCapacity) (ScheduledTask, map[string]any, error) {
+	title := strings.TrimSpace(in.Title)
+	if title == "" {
+		return ScheduledTask{}, nil, errors.New("title is required")
+	}
+	if len(title) > 120 {
+		title = title[:120]
+	}
+	weight, needSlots, needMem, ttlSec := normalizeWeightSpec(in.Weight, in.NeedSlots, in.NeedMemGB, in.TTLSec)
+	prio := in.Priority
+	if prio <= 0 {
+		prio = schedulerDefaultPrio
+	}
+	if prio > 100 {
+		prio = 100
+	}
+	actor := strings.TrimSpace(in.SubmittedBy)
+	if actor == "" {
+		actor = "agent"
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked(dataDir)
+	now := s.nowMs()
+	s.reapExpiredLocked(now)
+
+	task := ScheduledTask{
+		ID:            newSchedulerID("tsk"),
+		Title:         title,
+		Repo:          strings.TrimSpace(in.Repo),
+		Weight:        weight,
+		NeedSlots:     needSlots,
+		NeedMemGB:     needMem,
+		NeedOS:        strings.ToLower(strings.TrimSpace(in.NeedOS)),
+		NeedTools:     normalizeToolList(in.NeedTools),
+		PreferredHost: strings.ToLower(strings.TrimSpace(in.PreferredHost)),
+		Cmd:           strings.TrimSpace(in.Cmd),
+		Cwd:           strings.TrimSpace(in.Cwd),
+		Priority:      prio,
+		SubmittedBy:   actor,
+		TTLSec:        ttlSec,
+		Status:        "queued",
+		Version:       1,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+
+	hrMap := s.headroomMapLocked(nodes)
+	if in.AutoClaim {
+		best, reason := pickBestNodeForTask(task, nodes, hrMap)
+		if best.ID != "" {
+			task.Status = "claimed"
+			task.ClaimedBy = actor
+			task.AssignedHost = best.ID
+			task.AssignedName = best.Name
+			task.LeaseID = newSchedulerID("lse")
+			task.ClaimedAt = now
+			task.LeaseExpiresAt = now + int64(ttlSec)*1000
+			task.Version++
+		} else {
+			task.WaitReason = reason
+		}
+	}
+
+	s.tasks = append(s.tasks, task)
+	if task.Status == "queued" {
+		s.promoteQueueLocked(now, nodes)
+		task = s.tasks[len(s.tasks)-1]
+	}
+	s.persistLocked(dataDir)
+
+	hrAfter := s.headroomMapLocked(nodes)
+	var hostHeadroom *NodeHeadroom
+	if task.AssignedHost != "" {
+		hostHeadroom = hrAfter[strings.ToLower(task.AssignedHost)]
+	}
+	meta := map[string]any{
+		"claimed":      task.Status == "claimed",
+		"ready":        task.Status == "ready",
+		"queued":       task.Status == "queued",
+		"hostHeadroom": hostHeadroom,
+	}
+	return task, meta, nil
+}
+
+func (s *ComputeScheduler) Claim(dataDir string, in TaskClaimInput, nodes []computeNodeCapacity) (ScheduledTask, bool, string, error) {
+	agentID := strings.TrimSpace(in.AgentID)
+	if agentID == "" {
+		return ScheduledTask{}, false, "", errors.New("agentId is required")
+	}
+	wantTaskID := strings.TrimSpace(in.TaskID)
+	wantHost := strings.ToLower(strings.TrimSpace(in.Host))
+	wantOS := strings.ToLower(strings.TrimSpace(in.OS))
+	wantRepo := strings.TrimSpace(in.Repo)
+	agentTools := normalizeToolList(in.Tools)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked(dataDir)
+	now := s.nowMs()
+	s.reapExpiredLocked(now)
+	s.promoteQueueLocked(now, nodes)
+	hrMap := s.headroomMapLocked(nodes)
+
+	candidates := make([]int, 0)
+	for i := range s.tasks {
+		t := s.tasks[i]
+		if wantTaskID != "" {
+			if t.ID == wantTaskID {
+				candidates = append(candidates, i)
+				break
+			}
+			continue
+		}
+		if t.Status != "ready" && t.Status != "queued" {
+			continue
+		}
+		if wantRepo != "" && !strings.EqualFold(t.Repo, wantRepo) {
+			continue
+		}
+		if wantOS != "" && t.NeedOS != "" && !strings.EqualFold(t.NeedOS, wantOS) {
+			continue
+		}
+		if len(agentTools) > 0 && !nodeHasAllTools(agentTools, t.NeedTools) {
+			continue
+		}
+		candidates = append(candidates, i)
+	}
+
+	if wantTaskID != "" && len(candidates) == 0 {
+		return ScheduledTask{}, false, "task not found", errors.New("task not found")
+	}
+
+	sort.SliceStable(candidates, func(a, b int) bool {
+		ta, tb := s.tasks[candidates[a]], s.tasks[candidates[b]]
+		if (ta.Status == "ready") != (tb.Status == "ready") {
+			return ta.Status == "ready"
+		}
+		if ta.Priority != tb.Priority {
+			return ta.Priority > tb.Priority
+		}
+		return ta.CreatedAt < tb.CreatedAt
+	})
+
+	lastReason := "no runnable tasks in queue"
+	for _, idx := range candidates {
+		t := &s.tasks[idx]
+		if t.Status != "ready" && t.Status != "queued" {
+			lastReason = fmt.Sprintf("task %s is already %s", t.ID, t.Status)
+			continue
+		}
+
+		var chosenHost, chosenName string
+		if t.Status == "ready" && t.AssignedHost != "" && (wantHost == "" || strings.EqualFold(t.AssignedHost, wantHost)) {
+			chosenHost = t.AssignedHost
+			chosenName = t.AssignedName
+		} else {
+			probe := *t
+			if wantHost != "" {
+				probe.PreferredHost = wantHost
+			}
+			best, reason := pickBestNodeForTask(probe, nodes, hrMap)
+			if best.ID == "" {
+				lastReason = reason
+				continue
+			}
+			chosenHost = best.ID
+			chosenName = best.Name
+		}
+
+		ttl := t.TTLSec
+		if in.TTLSec >= schedulerMinTTLSec && in.TTLSec <= schedulerMaxTTLSec {
+			ttl = in.TTLSec
+		}
+		t.Status = "claimed"
+		t.ClaimedBy = agentID
+		t.AssignedHost = chosenHost
+		t.AssignedName = chosenName
+		t.LeaseID = newSchedulerID("lse")
+		t.ClaimedAt = now
+		t.LeaseExpiresAt = now + int64(ttl)*1000
+		t.QueuePos = 0
+		t.WaitReason = ""
+		t.Version++
+		t.UpdatedAt = now
+		s.promoteQueueLocked(now, nodes)
+		s.persistLocked(dataDir)
+		return *t, true, "", nil
+	}
+
+	s.persistLocked(dataDir)
+	return ScheduledTask{}, false, lastReason, nil
+}
+
+func (s *ComputeScheduler) Heartbeat(dataDir string, in TaskHeartbeatInput) (ScheduledTask, error) {
+	taskID := strings.TrimSpace(in.TaskID)
+	leaseID := strings.TrimSpace(in.LeaseID)
+	if taskID == "" || leaseID == "" {
+		return ScheduledTask{}, errors.New("taskId and leaseId are required")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked(dataDir)
+	now := s.nowMs()
+	s.reapExpiredLocked(now)
+
+	for i := range s.tasks {
+		t := &s.tasks[i]
+		if t.ID != taskID {
+			continue
+		}
+		if t.Status != "claimed" && t.Status != "running" {
+			return ScheduledTask{}, fmt.Errorf("task %s is %s (cannot heartbeat)", taskID, t.Status)
+		}
+		if t.LeaseID != leaseID {
+			return ScheduledTask{}, errors.New("leaseId mismatch")
+		}
+		ext := in.ExtendSec
+		if ext <= 0 {
+			ext = t.TTLSec
+		}
+		if ext < schedulerMinTTLSec {
+			ext = schedulerMinTTLSec
+		}
+		if ext > schedulerMaxTTLSec {
+			ext = schedulerMaxTTLSec
+		}
+		t.Status = "running"
+		if p := strings.TrimSpace(in.Progress); p != "" {
+			if len(p) > 200 {
+				p = p[:200]
+			}
+			t.Progress = p
+		}
+		if jid := strings.TrimSpace(in.JobID); jid != "" {
+			t.JobID = jid
+		}
+		t.LeaseExpiresAt = now + int64(ext)*1000
+		t.UpdatedAt = now
+		t.Version++
+		s.persistLocked(dataDir)
+		return *t, nil
+	}
+	return ScheduledTask{}, errors.New("task not found")
+}
+
+func (s *ComputeScheduler) Complete(dataDir string, in TaskCompleteInput, nodes []computeNodeCapacity) (ScheduledTask, error) {
+	taskID := strings.TrimSpace(in.TaskID)
+	if taskID == "" {
+		return ScheduledTask{}, errors.New("taskId is required")
+	}
+	st := strings.ToLower(strings.TrimSpace(in.Status))
+	if st != "done" && st != "failed" && st != "cancelled" {
+		return ScheduledTask{}, errors.New("status must be done, failed, or cancelled")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked(dataDir)
+	now := s.nowMs()
+	s.reapExpiredLocked(now)
+
+	for i := range s.tasks {
+		t := &s.tasks[i]
+		if t.ID != taskID {
+			continue
+		}
+		if isTerminalTaskStatus(t.Status) {
+			return *t, nil
+		}
+		if !in.Force && st != "cancelled" && t.LeaseID != "" && strings.TrimSpace(in.LeaseID) != t.LeaseID {
+			return ScheduledTask{}, errors.New("leaseId mismatch")
+		}
+		t.Status = st
+		t.ExitCode = in.ExitCode
+		if sum := strings.TrimSpace(in.Summary); sum != "" {
+			if len(sum) > 400 {
+				sum = sum[:400]
+			}
+			t.Summary = sum
+		}
+		if in.TestResult != nil {
+			t.TestResult = in.TestResult
+		}
+		if ep := strings.TrimSpace(in.EvidencePath); ep != "" {
+			t.EvidencePath = ep
+		}
+		t.LeaseExpiresAt = 0
+		t.QueuePos = 0
+		t.FinishedAt = now
+		t.UpdatedAt = now
+		t.Version++
+		res := *t
+		s.promoteQueueLocked(now, nodes)
+		s.persistLocked(dataDir)
+		appendComputeEvidence(dataDir, res)
+		return res, nil
+	}
+	return ScheduledTask{}, errors.New("task not found")
+}
+
+func (s *ComputeScheduler) resetForTest(nowFn func() time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadedDir = ""
+	s.tasks = nil
+	if nowFn != nil {
+		s.nowFn = nowFn
+	} else {
+		s.nowFn = time.Now
+	}
+}

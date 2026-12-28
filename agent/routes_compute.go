@@ -27,7 +27,8 @@ import (
 const (
 	managedJobsMaxHistory = 60
 	managedJobTimeout     = 90 * time.Second
-	managedJobMaxOutBytes = 16 << 10
+	managedJobMaxTimeout  = 1800 * time.Second
+	managedJobMaxOutBytes = 64 << 10
 )
 
 type computeActiveProc struct {
@@ -55,13 +56,22 @@ type computeNodeCapacity struct {
 	MemTotalGB  float64             `json:"memTotalGb"`
 	MemUsedGB   float64             `json:"memUsedGb"`
 	MemAvailGB  float64             `json:"memAvailGb"`
-	TempC       *float64            `json:"tempC,omitempty"`
-	MaxTempC    *float64            `json:"maxTempC,omitempty"`
-	Locked      *bool               `json:"locked,omitempty"`
-	Status      string              `json:"status"` // "idle" | "busy" | "hot" | "standby" | "offline"
-	IdleScore   int                 `json:"idleScore"`
-	Reasons     []string            `json:"reasons"`
-	ActiveProcs []computeActiveProc `json:"activeProcs"`
+	TempC          *float64               `json:"tempC,omitempty"`
+	MaxTempC       *float64               `json:"maxTempC,omitempty"`
+	BatteryPct     *int                   `json:"batteryPct,omitempty"`
+	Locked         *bool                  `json:"locked,omitempty"`
+	Status         string                 `json:"status"` // "idle" | "busy" | "hot" | "standby" | "offline"
+	IdleScore      int                    `json:"idleScore"`
+	Reasons        []string               `json:"reasons"`
+	Tools          []string               `json:"tools,omitempty"`
+	MaxSlots       int                    `json:"maxSlots"`
+	UsedSlots      int                    `json:"usedSlots"`
+	FreeSlots      int                    `json:"freeSlots"`
+	ReservedMemGB  float64                `json:"reservedMemGb"`
+	RemainingMemGB float64                `json:"remainingMemGb"`
+	CanAccept      []string               `json:"canAccept,omitempty"`
+	ActiveTasks    []ScheduledTaskSummary `json:"activeTasks,omitempty"`
+	ActiveProcs    []computeActiveProc    `json:"activeProcs"`
 }
 
 type ManagedJob struct {
@@ -72,6 +82,9 @@ type ManagedJob struct {
 	Cmd        string `json:"cmd"`
 	Cwd        string `json:"cwd,omitempty"`
 	Actor      string `json:"actor,omitempty"`
+	TaskID     string `json:"taskId,omitempty"`
+	LeaseID    string `json:"leaseId,omitempty"`
+	TimeoutSec int    `json:"timeoutSec,omitempty"`
 	Status     string `json:"status"` // "running" | "ok" | "error" | "cancelled"
 	ExitCode   int    `json:"exitCode"`
 	Stdout     string `json:"stdout,omitempty"`
@@ -209,9 +222,21 @@ func (s *managedJobStore) cancel(dataDir, id string) (ManagedJob, bool) {
 
 func capJobText(s string) string {
 	if len(s) > managedJobMaxOutBytes {
-		return s[:managedJobMaxOutBytes] + "\n...[truncated at 16KB]"
+		return s[:managedJobMaxOutBytes] + "\n...[truncated at 64KB]"
 	}
 	return s
+}
+
+func (s *managedJobStore) get(dataDir, id string) (ManagedJob, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureLoadedLocked(dataDir)
+	for i := range s.jobs {
+		if s.jobs[i].ID == id {
+			return s.jobs[i], true
+		}
+	}
+	return ManagedJob{}, false
 }
 
 func newManagedJobID() string {
@@ -485,14 +510,14 @@ func buildComputeNodeItem(
 		PowerMode: powerMode,
 		Cores: cores, Load1: load1, LoadRatio: loadRatio,
 		MemTotalGB: memTot, MemUsedGB: memUsed, MemAvailGB: memAvail,
-		TempC: tempC, MaxTempC: maxTempC, Locked: locked, ActiveProcs: procs,
+		TempC: tempC, MaxTempC: maxTempC, BatteryPct: hd.BatteryPct, Locked: locked,
+		Tools: normalizeToolList(hd.Tools), ActiveProcs: procs,
 	}
 	scoreComputeNode(&item, isMac)
 	return item, procs
 }
 
-func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) map[string]any {
-	osFilter = strings.ToLower(strings.TrimSpace(osFilter))
+func collectComputeNodesRaw(a *Agent) ([]computeNodeCapacity, []computeActiveProc) {
 	site := a.siteConfig()
 	fleetMap, hostMap, opsMap := snapshotTerminalMaps(a)
 	rawOnlineMap := snapshotRawFleetOnline(a)
@@ -511,8 +536,6 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 
 	nodes := make([]computeNodeCapacity, 0, len(site.FleetNodes))
 	activeJobs := make([]computeActiveProc, 0, 8)
-	summary := map[string]int{"total": 0, "online": 0, "idle": 0, "busy": 0, "hot": 0, "standby": 0, "unmonitored": 0}
-
 	for _, fn := range site.FleetNodes {
 		id := strings.ToLower(strings.TrimSpace(fn.ID))
 		if id == "" || isSiteHostBlocked(site, id) {
@@ -520,7 +543,7 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 		}
 		hd := hostMap[id]
 		osName := normalizeTerminalOS(fn.OS, hd.OS)
-		if isNonComputeNode(fn, osName) || (osFilter != "" && osName != osFilter) {
+		if isNonComputeNode(fn, osName) {
 			continue
 		}
 		ft, hasFleet := fleetMap[id]
@@ -528,10 +551,34 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 		op, hasOp := opsMap[id]
 		th, hasTh := thermalMap[id]
 		item, procs := buildComputeNodeItem(fn, osName, hd, ft, hasFleet, rawOnline, hasRawFleet, op, hasOp, th, hasTh)
-		if minMemGB > 0 && item.MemAvailGB < minMemGB {
+		activeJobs = append(activeJobs, procs...)
+		nodes = append(nodes, item)
+	}
+	return nodes, activeJobs
+}
+
+func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64, needTools []string, needSlots int) map[string]any {
+	osFilter = strings.ToLower(strings.TrimSpace(osFilter))
+	wantTools := normalizeToolList(needTools)
+
+	rawNodes, activeJobs := collectComputeNodesRaw(a)
+	enrichedAll, schedSnap := globalComputeScheduler.EnrichNodesAndSnapshot(a.life.cfg.DataDir, rawNodes)
+
+	nodes := make([]computeNodeCapacity, 0, len(enrichedAll))
+	summary := map[string]int{"total": 0, "online": 0, "idle": 0, "busy": 0, "hot": 0, "standby": 0, "unmonitored": 0}
+	for _, item := range enrichedAll {
+		if osFilter != "" && item.OS != osFilter {
 			continue
 		}
-		activeJobs = append(activeJobs, procs...)
+		if minMemGB > 0 && item.RemainingMemGB < minMemGB {
+			continue
+		}
+		if len(wantTools) > 0 && !nodeHasAllTools(item.Tools, wantTools) {
+			continue
+		}
+		if needSlots > 0 && item.FreeSlots < needSlots {
+			continue
+		}
 		summary["total"]++
 		if item.Online {
 			summary["online"]++
@@ -546,8 +593,11 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 		if nodes[i].IdleScore != nodes[j].IdleScore {
 			return nodes[i].IdleScore > nodes[j].IdleScore
 		}
-		if nodes[i].MemAvailGB != nodes[j].MemAvailGB {
-			return nodes[i].MemAvailGB > nodes[j].MemAvailGB
+		if nodes[i].FreeSlots != nodes[j].FreeSlots {
+			return nodes[i].FreeSlots > nodes[j].FreeSlots
+		}
+		if nodes[i].RemainingMemGB != nodes[j].RemainingMemGB {
+			return nodes[i].RemainingMemGB > nodes[j].RemainingMemGB
 		}
 		return nodes[i].ID < nodes[j].ID
 	})
@@ -555,7 +605,7 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 
 	recommended := make([]computeNodeCapacity, 0, 3)
 	for _, n := range nodes {
-		if n.Status == "idle" && n.MemAvailGB >= 4.0 {
+		if n.Status == "idle" && n.FreeSlots > 0 && n.RemainingMemGB >= 4.0 && n.BatteryPct == nil {
 			recommended = append(recommended, n)
 			if len(recommended) >= 3 {
 				break
@@ -564,7 +614,7 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 	}
 	if len(recommended) < 3 {
 		for _, n := range nodes {
-			if n.Status == "idle" && n.MemAvailGB < 4.0 {
+			if n.Status == "idle" && n.FreeSlots > 0 && !slices.ContainsFunc(recommended, func(r computeNodeCapacity) bool { return r.ID == n.ID }) {
 				recommended = append(recommended, n)
 				if len(recommended) >= 3 {
 					break
@@ -581,6 +631,7 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 		"nodes":       nodes,
 		"activeJobs":  activeJobs,
 		"managedJobs": globalJobStore.list(a.life.cfg.DataDir),
+		"scheduler":   schedSnap,
 	}
 }
 
@@ -592,9 +643,14 @@ func (h servicesRoutes) handleV2ComputeCapacity(w http.ResponseWriter, r *http.R
 	q := r.URL.Query()
 	osFilter := strings.ToLower(strings.TrimSpace(q.Get("os")))
 	minMemGB, _ := strconv.ParseFloat(strings.TrimSpace(q.Get("minMemGb")), 64)
+	needSlots, _ := strconv.Atoi(strings.TrimSpace(q.Get("needSlots")))
+	var needTools []string
+	if raw := strings.TrimSpace(q.Get("tools")); raw != "" {
+		needTools = strings.Split(raw, ",")
+	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, buildComputeCapacityPayload(h.a, osFilter, minMemGB))
+	writeJSON(w, buildComputeCapacityPayload(h.a, osFilter, minMemGB, needTools, needSlots))
 }
 
 func (h servicesRoutes) handleV2Jobs(w http.ResponseWriter, r *http.Request) {
@@ -607,6 +663,47 @@ func (h servicesRoutes) handleV2Jobs(w http.ResponseWriter, r *http.Request) {
 		"ok":   true,
 		"jobs": globalJobStore.list(h.a.life.cfg.DataDir),
 	})
+}
+
+func (h servicesRoutes) handleV2JobsGet(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "id is required")
+		return
+	}
+	job, ok := globalJobStore.get(h.a.life.cfg.DataDir, id)
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "job not found")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"ok": true, "job": job})
+}
+
+func completeBoundTask(a *Agent, dataDir string, job ManagedJob, status string, exitCode int, errMsg string) {
+	if strings.TrimSpace(job.TaskID) == "" || strings.TrimSpace(job.LeaseID) == "" {
+		return
+	}
+	tStatus := "done"
+	switch status {
+	case "cancelled":
+		tStatus = "cancelled"
+	case "error":
+		tStatus = "failed"
+	}
+	sum := fmt.Sprintf("managed job %s finished (%s, exit=%d)", job.ID, status, exitCode)
+	if errMsg != "" {
+		sum += ": " + errMsg
+	}
+	nodes, _ := collectComputeNodesRaw(a)
+	_, _ = globalComputeScheduler.Complete(dataDir, TaskCompleteInput{
+		TaskID: job.TaskID, LeaseID: job.LeaseID, Status: tStatus,
+		ExitCode: &exitCode, Summary: sum,
+	}, nodes)
 }
 
 func runManagedJobWorker(a *Agent, dataDir string, job ManagedJob, localGw bool, jobCtx context.Context, cancel context.CancelFunc) {
@@ -622,6 +719,7 @@ func runManagedJobWorker(a *Agent, dataDir string, job ManagedJob, localGw bool,
 			status = "error"
 		}
 		globalJobStore.finish(dataDir, job.ID, status, res.ExitCode, res.Stdout, res.Stderr, errMsg)
+		completeBoundTask(a, dataDir, job, status, res.ExitCode, errMsg)
 		return
 	}
 	args := map[string]any{"host": job.Host, "cmd": job.Cmd}
@@ -635,6 +733,7 @@ func runManagedJobWorker(a *Agent, dataDir string, job ManagedJob, localGw bool,
 			status = "cancelled"
 		}
 		globalJobStore.finish(dataDir, job.ID, status, -1, "", "", err.Error())
+		completeBoundTask(a, dataDir, job, status, -1, err.Error())
 		return
 	}
 	var out terminalExecResponse
@@ -648,9 +747,14 @@ func runManagedJobWorker(a *Agent, dataDir string, job ManagedJob, localGw bool,
 		status = "error"
 	}
 	globalJobStore.finish(dataDir, job.ID, status, out.ExitCode, out.Stdout, out.Stderr, "")
+	completeBoundTask(a, dataDir, job, status, out.ExitCode, "")
 }
 
 func startManagedJob(a *Agent, rawHost, rawCmd, rawLabel, rawCwd, actorLabel string) (ManagedJob, int, string, error) {
+	return startManagedJobWithOpts(a, rawHost, rawCmd, rawLabel, rawCwd, actorLabel, 0, "", "")
+}
+
+func startManagedJobWithOpts(a *Agent, rawHost, rawCmd, rawLabel, rawCwd, actorLabel string, timeoutSec int, taskID, leaseID string) (ManagedJob, int, string, error) {
 	host := strings.ToLower(strings.TrimSpace(rawHost))
 	cmdStr := strings.TrimSpace(rawCmd)
 	cwd := strings.TrimSpace(rawCwd)
@@ -687,22 +791,41 @@ func startManagedJob(a *Agent, rawHost, rawCmd, rawLabel, rawCwd, actorLabel str
 	if len(label) > 80 {
 		label = label[:80]
 	}
-	job := ManagedJob{
-		ID:        newManagedJobID(),
-		Host:      host,
-		HostName:  hostName,
-		Label:     label,
-		Cmd:       cmdStr,
-		Cwd:       cwd,
-		Actor:     actorLabel,
-		Status:    "running",
-		StartedAt: time.Now().UnixMilli(),
+	timeout := managedJobTimeout
+	if timeoutSec >= 10 {
+		timeout = time.Duration(timeoutSec) * time.Second
+		if timeout > managedJobMaxTimeout {
+			timeout = managedJobMaxTimeout
+		}
 	}
-	jobCtx, cancel := context.WithTimeout(a.agentBaseContext(), managedJobTimeout)
+	effTimeoutSec := int(timeout.Seconds())
+	job := ManagedJob{
+		ID:         newManagedJobID(),
+		Host:       host,
+		HostName:   hostName,
+		Label:      label,
+		Cmd:        cmdStr,
+		Cwd:        cwd,
+		Actor:      actorLabel,
+		TaskID:     strings.TrimSpace(taskID),
+		LeaseID:    strings.TrimSpace(leaseID),
+		TimeoutSec: effTimeoutSec,
+		Status:     "running",
+		StartedAt:  time.Now().UnixMilli(),
+	}
 	dataDir := a.life.cfg.DataDir
+	if job.TaskID != "" && job.LeaseID != "" {
+		if _, err := globalComputeScheduler.Heartbeat(dataDir, TaskHeartbeatInput{
+			TaskID: job.TaskID, LeaseID: job.LeaseID, JobID: job.ID,
+			Progress: "running managed job " + job.ID, ExtendSec: effTimeoutSec + 60,
+		}); err != nil {
+			return ManagedJob{}, http.StatusConflict, httpx.CodeBadRequest, fmt.Errorf("bind task lease failed: %w", err)
+		}
+	}
+	jobCtx, cancel := context.WithTimeout(a.agentBaseContext(), timeout)
 	globalJobStore.addRunning(dataDir, job, cancel)
 	a.recordAudit("controlplane", "info", "managed remote job started", map[string]string{
-		"jobId": job.ID, "host": host, "actor": actorLabel,
+		"jobId": job.ID, "host": host, "actor": actorLabel, "taskId": job.TaskID,
 	})
 	go runManagedJobWorker(a, dataDir, job, localGw, jobCtx, cancel)
 	return job, http.StatusOK, "", nil
@@ -719,16 +842,19 @@ func (h servicesRoutes) handleV2JobsRun(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Host  string `json:"host"`
-		Cmd   string `json:"cmd"`
-		Label string `json:"label"`
-		Cwd   string `json:"cwd"`
+		Host       string `json:"host"`
+		Cmd        string `json:"cmd"`
+		Label      string `json:"label"`
+		Cwd        string `json:"cwd"`
+		TimeoutSec int    `json:"timeoutSec"`
+		TaskID     string `json:"taskId"`
+		LeaseID    string `json:"leaseId"`
 	}
 	if err := decodeJSONBody(w, r, &req, 8<<10); err != nil {
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid job request JSON")
 		return
 	}
-	job, status, code, err := startManagedJob(h.a, req.Host, req.Cmd, req.Label, req.Cwd, actor.Label)
+	job, status, code, err := startManagedJobWithOpts(h.a, req.Host, req.Cmd, req.Label, req.Cwd, actor.Label, req.TimeoutSec, req.TaskID, req.LeaseID)
 	if err != nil {
 		writeAPIError(w, status, code, err.Error())
 		return

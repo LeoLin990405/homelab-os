@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { ComputeActiveProc, ComputeNodeCapacity } from "../../engine/api/controlPlaneApi";
+import type {
+  ComputeActiveProc,
+  ComputeNodeCapacity,
+  ComputeSchedulerSnapshot,
+} from "../../engine/api/controlPlaneApi";
 
 export function ComputeOverviewStrip({
   nodes,
@@ -8,12 +12,14 @@ export function ComputeOverviewStrip({
   activeJobs,
   onlineCount,
   idleCount,
+  scheduler,
 }: {
   nodes: ComputeNodeCapacity[];
   recommended: ComputeNodeCapacity[];
   activeJobs: ComputeActiveProc[];
   onlineCount: number;
   idleCount: number;
+  scheduler?: ComputeSchedulerSnapshot;
 }) {
   const [showCli, setShowCli] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
@@ -70,10 +76,14 @@ export function ComputeOverviewStrip({
           <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("空闲可用节点")}</span>
           <div className="flex items-baseline gap-2">
             <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-              {idleCount}/{onlineCount}
+              {scheduler ? `${scheduler.freeSlots}/${scheduler.totalSlots}` : `${idleCount}/${onlineCount}`}
             </span>
-            <span className={`text-[length:var(--u5-fs-xs)] ${idleCount > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
-              {idleCount > 0 ? tr("算力充裕") : tr("节点较忙")}
+            <span className={`text-[length:var(--u5-fs-xs)] ${(scheduler ? scheduler.freeSlots : idleCount) > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
+              {scheduler
+                ? tr("并发槽位空闲 · {0} 台就绪", idleCount)
+                : idleCount > 0
+                  ? tr("算力充裕")
+                  : tr("节点较忙")}
             </span>
           </div>
           <div className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">

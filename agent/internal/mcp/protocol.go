@@ -394,15 +394,20 @@ type EgressAuditResult struct {
 }
 
 type ComputeCapacityRequest struct {
-	OS       string  `json:"os,omitempty"`
-	MinMemGB float64 `json:"minMemGb,omitempty"`
+	OS        string   `json:"os,omitempty"`
+	MinMemGB  float64  `json:"minMemGb,omitempty"`
+	Tools     []string `json:"tools,omitempty"`
+	NeedSlots int      `json:"needSlots,omitempty"`
 }
 
 type JobsRunRequest struct {
-	Host  string `json:"host"`
-	Cmd   string `json:"cmd"`
-	Cwd   string `json:"cwd,omitempty"`
-	Label string `json:"label,omitempty"`
+	Host       string `json:"host"`
+	Cmd        string `json:"cmd"`
+	Cwd        string `json:"cwd,omitempty"`
+	Label      string `json:"label,omitempty"`
+	TimeoutSec int    `json:"timeoutSec,omitempty"`
+	TaskID     string `json:"taskId,omitempty"`
+	LeaseID    string `json:"leaseId,omitempty"`
 }
 
 type MachineUpgradeRequest struct {
@@ -428,8 +433,14 @@ type Backend interface {
 	EgressAudit(ctx context.Context, force bool) EgressAuditResult
 	ComputeCapacity(ctx context.Context, req ComputeCapacityRequest) (any, error)
 	JobsList(ctx context.Context) (any, error)
+	JobsGet(ctx context.Context, jobID string) (any, error)
 	JobsRun(ctx context.Context, req JobsRunRequest, actor registry.Actor) (any, error)
 	JobsCancel(ctx context.Context, jobID string, actor registry.Actor) (any, error)
+	TaskQueue(ctx context.Context) (any, error)
+	TaskSubmit(ctx context.Context, req TaskSubmitRequest, actor registry.Actor) (any, error)
+	TaskClaim(ctx context.Context, req TaskClaimRequest, actor registry.Actor) (any, error)
+	TaskHeartbeat(ctx context.Context, req TaskHeartbeatRequest, actor registry.Actor) (any, error)
+	TaskComplete(ctx context.Context, req TaskCompleteRequest, actor registry.Actor) (any, error)
 	TopologyHome(ctx context.Context) (any, error)
 	UpdatesStatus(ctx context.Context, refresh bool) (any, error)
 	MachineUpgrade(ctx context.Context, req MachineUpgradeRequest, actor registry.Actor) (any, error)

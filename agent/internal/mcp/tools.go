@@ -231,16 +231,133 @@ var allTools = []struct {
 		scope: auth.ScopeRead,
 		def: toolDef{
 			Name:        "homelab_compute_capacity",
-			Description: "Inspect ranked Homelab compute idle capacity (summary, top idle recommendations, per-node load/RAM/temp/status, detected compile/agent/inference workloads, and recent managed jobs; blocked hosts excluded).",
+			Description: "Inspect ranked Homelab compute idle capacity and transactional slot headroom (per-node load/RAM/temp/tools, max/used/free slots, remainingMemGb, canAccept tiers, active leases, queued tasks, and wakeable standby nodes; blocked hosts excluded).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"os":       map[string]any{"type": "string", "enum": []string{"linux", "macos", "windows"}},
-					"minMemGb": map[string]any{"type": "number", "minimum": 0},
+					"os":        map[string]any{"type": "string", "enum": []string{"linux", "macos", "windows"}},
+					"minMemGb":  map[string]any{"type": "number", "minimum": 0},
+					"tools":     map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 32}, "maxItems": 10},
+					"needSlots": map[string]any{"type": "integer", "minimum": 1, "maximum": 8},
 				},
 				"additionalProperties": false,
 			},
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_task_queue",
+			Description: "Inspect the transactional compute task queue: active leases occupying each node, ready/queued tasks with queue positions and wait reasons, per-node slot/RAM headroom, wakeable standby nodes, and recent completed test evidence.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_task_submit",
+			Description: "Atomically submit a compute/test task to the Homelab transactional scheduler. With autoClaim=true, immediately reserves host slots and returns a leaseId if capacity is available, or atomically queues the task with queuePos and waitReason if full. Requires ops scope.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"title":         map[string]any{"type": "string", "minLength": 1, "maxLength": 120},
+					"repo":          map[string]any{"type": "string", "maxLength": 80},
+					"weight":        map[string]any{"type": "string", "enum": []string{"light", "medium", "heavy"}},
+					"needSlots":     map[string]any{"type": "integer", "minimum": 1, "maximum": 8},
+					"needMemGb":     map[string]any{"type": "number", "minimum": 0, "maximum": 64},
+					"needOs":        map[string]any{"type": "string", "enum": []string{"linux", "macos", "windows"}},
+					"needTools":     map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 32}, "maxItems": 10},
+					"preferredHost": map[string]any{"type": "string", "maxLength": 64},
+					"cmd":           map[string]any{"type": "string", "maxLength": 512},
+					"cwd":           map[string]any{"type": "string", "maxLength": 256},
+					"priority":      map[string]any{"type": "integer", "minimum": 1, "maximum": 100},
+					"ttlSec":        map[string]any{"type": "integer", "minimum": 30, "maximum": 3600},
+					"submittedBy":   map[string]any{"type": "string", "maxLength": 64},
+					"autoClaim":     map[string]any{"type": "boolean"},
+				},
+				"required":             []string{"title"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_task_claim",
+			Description: "Atomically claim a specific taskId or the next highest-priority runnable task from the queue and lock an eligible host lease (zero double-booking). Requires ops scope.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"taskId":  map[string]any{"type": "string", "maxLength": 64},
+					"agentId": map[string]any{"type": "string", "maxLength": 64},
+					"host":    map[string]any{"type": "string", "maxLength": 64},
+					"os":      map[string]any{"type": "string", "enum": []string{"linux", "macos", "windows"}},
+					"tools":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 32}, "maxItems": 10},
+					"repo":    map[string]any{"type": "string", "maxLength": 80},
+					"ttlSec":  map[string]any{"type": "integer", "minimum": 30, "maximum": 3600},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_task_heartbeat",
+			Description: "Renew an active task lease TTL, mark it running, and report progress so long-running tests are never prematurely reaped. Requires ops scope.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"taskId":    map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+					"leaseId":   map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+					"agentId":   map[string]any{"type": "string", "maxLength": 64},
+					"progress":  map[string]any{"type": "string", "maxLength": 200},
+					"jobId":     map[string]any{"type": "string", "maxLength": 64},
+					"extendSec": map[string]any{"type": "integer", "minimum": 30, "maximum": 3600},
+				},
+				"required":             []string{"taskId", "leaseId"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_task_complete",
+			Description: "Complete, fail, or cancel a scheduled task, atomically releasing its host slots/memory, promoting the next queued task, and appending structured test evidence if provided. Requires ops scope.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"taskId":       map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+					"leaseId":      map[string]any{"type": "string", "maxLength": 64},
+					"status":       map[string]any{"type": "string", "enum": []string{"done", "failed", "cancelled"}},
+					"exitCode":     map[string]any{"type": "integer"},
+					"summary":      map[string]any{"type": "string", "maxLength": 400},
+					"evidencePath": map[string]any{"type": "string", "maxLength": 256},
+					"testResult": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"passed":   map[string]any{"type": "integer", "minimum": 0},
+							"failed":   map[string]any{"type": "integer", "minimum": 0},
+							"skipped":  map[string]any{"type": "integer", "minimum": 0},
+							"reruns":   map[string]any{"type": "integer", "minimum": 0},
+							"category": map[string]any{"type": "string", "enum": []string{"pass", "product", "contract", "env", "flaky", "unfrozen"}},
+							"commit":   map[string]any{"type": "string", "maxLength": 64},
+							"manifest": map[string]any{"type": "string", "enum": []string{"verified", "mismatch", "none"}},
+							"failures": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 200}, "maxItems": 20},
+						},
+						"additionalProperties": false,
+					},
+				},
+				"required":             []string{"taskId", "status"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
 	{
@@ -253,17 +370,36 @@ var allTools = []struct {
 		},
 	},
 	{
-		scope: auth.ScopeOps,
+		scope: auth.ScopeRead,
 		def: toolDef{
-			Name:        "homelab_jobs_run",
-			Description: "Launch a managed remote command job on an authorized compute host (90s cancellable timeout, persisted history, blocked hosts rejected). Requires ops scope and writes an audit record.",
+			Name:        "homelab_jobs_get",
+			Description: "Inspect a single managed remote job by jobId, including full stdout/stderr (up to 64KB), exit code, and bound taskId.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"host":  map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
-					"cmd":   map[string]any{"type": "string", "minLength": 1, "maxLength": 512},
-					"cwd":   map[string]any{"type": "string", "maxLength": 256},
-					"label": map[string]any{"type": "string", "maxLength": 80},
+					"jobId": map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+				},
+				"required":             []string{"jobId"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_jobs_run",
+			Description: "Launch a managed remote command job on an authorized compute host (configurable 10-1800s cancellable timeout, optional taskId+leaseId binding for automatic slot release on completion). Requires ops scope and writes an audit record.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"host":       map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+					"cmd":        map[string]any{"type": "string", "minLength": 1, "maxLength": 512},
+					"cwd":        map[string]any{"type": "string", "maxLength": 256},
+					"label":      map[string]any{"type": "string", "maxLength": 80},
+					"timeoutSec": map[string]any{"type": "integer", "minimum": 10, "maximum": 1800},
+					"taskId":     map[string]any{"type": "string", "maxLength": 64},
+					"leaseId":    map[string]any{"type": "string", "maxLength": 64},
 				},
 				"required":             []string{"host", "cmd"},
 				"additionalProperties": false,
@@ -625,10 +761,10 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_jobs_list", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
-	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_machine_upgrade", "homelab_power_mode_switch":
+	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_task_submit", "homelab_task_claim", "homelab_task_heartbeat", "homelab_task_complete", "homelab_machine_upgrade", "homelab_power_mode_switch":
 		return s.handleOpsToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	default:
