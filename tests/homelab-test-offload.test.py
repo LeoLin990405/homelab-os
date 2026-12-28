@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,7 @@ SCRIPT_PATH = Path(__file__).resolve().parent.parent / "scripts" / "homelab_test
 spec = importlib.util.spec_from_file_location("homelab_test_offload", SCRIPT_PATH)
 mod = importlib.util.module_from_spec(spec)
 assert spec and spec.loader
+sys.modules[spec.name] = mod
 spec.loader.exec_module(mod)
 
 

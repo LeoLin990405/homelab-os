@@ -44,7 +44,7 @@ RSYNC_EXCLUDES = [
     ".pytest_cache/",
     ".mypy_cache/",
     ".ruff_cache/",
-    ".git/objects/pack/",
+    ".git/",
     "*.pyc",
     "*.db-wal",
     "*.db-shm",
@@ -662,6 +662,8 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
         # 3. Incremental rsync mirror of local working tree to isolated remote workspace.
         rsync_cmd = ["rsync", "-az", "--delete"]
         for ex in RSYNC_EXCLUDES:
+            if ex == ".git/" and args.include_git:
+                continue
             rsync_cmd.extend(["--exclude", ex])
         rsync_cmd.extend([f"{str(repo_root).rstrip('/')}/", f"{ssh_alias}:{remote_work}/"])
         subprocess.check_call(rsync_cmd, timeout=180)
@@ -846,6 +848,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_run.add_argument("--wait-timeout", type=int, default=600)
     sp_run.add_argument("--flaky-file", default="", help="Optional path to known-flaky test names")
     sp_run.add_argument("--skip-manifest", action="store_true")
+    sp_run.add_argument("--include-git", action="store_true", help="Include .git directory in rsync mirror")
     sp_run.add_argument("--keep-remote", action="store_true")
     sp_run.add_argument("--raw-output", action="store_true")
     return p
