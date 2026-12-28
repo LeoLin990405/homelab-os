@@ -91,6 +91,36 @@ func (h servicesRoutes) handleV2FleetAutoRegister(w http.ResponseWriter, r *http
 	writeJSON(w, map[string]any{"ok": true, "autoRegisterClients": req.Enabled})
 }
 
+func isUnidentifiedDiscovery(dm DiscoveredMachine) bool {
+	h := strings.TrimSpace(dm.Hostname)
+	if h == "" || h == "*" || strings.HasPrefix(dm.Name, "未命名") {
+		return true
+	}
+	return false
+}
+
+func shouldAutoRegisterDiscovered(site *config.SiteConfig, dm DiscoveredMachine, existingIDs map[string]bool) bool {
+	if dm.Ignored || !dm.Online || dm.PrimaryIP == "" {
+		return false
+	}
+	// Never blindly auto-register unidentified MACs/NICs as standalone machines;
+	// keep them in pending discovery so their parent host can be verified first.
+	if isUnidentifiedDiscovery(dm) {
+		return false
+	}
+	isLAN := false
+	for _, src := range dm.Sources {
+		if src == "lan" {
+			isLAN = true
+			break
+		}
+	}
+	if !isLAN || isBlockedDiscovery(site, dm.SuggestedID, dm.Name, dm.PrimaryIP) {
+		return false
+	}
+	return safeNodeIDRe.MatchString(dm.SuggestedID) && !existingIDs[dm.SuggestedID]
+}
+
 func maybeAutoRegisterClients(a *Agent) {
 	if a == nil || strings.TrimSpace(a.life.cfg.DataDir) == "" {
 		return
@@ -125,24 +155,13 @@ func maybeAutoRegisterClients(a *Agent) {
 	_, _, existingIDs := collectKnownSets(site, nodes)
 	added := 0
 	for _, dm := range discovered {
-		if dm.Ignored || !dm.Online || len(site.FleetNodes)+added >= autoRegisterMaxNodes {
-			continue
+		if len(site.FleetNodes)+added >= autoRegisterMaxNodes {
+			break
 		}
-		// Only auto-register devices actually present on the local home LAN.
-		isLAN := false
-		for _, src := range dm.Sources {
-			if src == "lan" {
-				isLAN = true
-				break
-			}
-		}
-		if !isLAN || dm.PrimaryIP == "" || isBlockedDiscovery(site, dm.SuggestedID, dm.Name, dm.PrimaryIP) {
+		if !shouldAutoRegisterDiscovered(site, dm, existingIDs) {
 			continue
 		}
 		id := dm.SuggestedID
-		if !safeNodeIDRe.MatchString(id) || existingIDs[id] {
-			continue
-		}
 		group := "家庭终端与手机"
 		isRec := dm.Priority == "recommended"
 		if isRec && dm.SuggestedGroup != "" && dm.SuggestedGroup != "普通终端" {

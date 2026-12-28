@@ -135,3 +135,68 @@ func TestDiscoveryDeduplicatesSleepingTailscalePeerViaMetricsURL(t *testing.T) {
 		t.Fatalf("expected sleeping peer matching metricsUrl to be deduplicated, got %+v", got)
 	}
 }
+
+func TestAutoRegisterBlocksUnnamedNICsAndAttachesWolMACInterfaces(t *testing.T) {
+	site := &config.SiteConfig{
+		AutoRegisterClients: true,
+		FleetNodes: []config.FleetNodeConfig{
+			{
+				ID:        "n305",
+				Name:      "Win11 N305",
+				Host:      "192.0.2.20",
+				MAC:       "02:00:00:00:00:20",
+				WolMAC:    "02:00:00:00:00:21",
+				ExtraMACs: []string{"02:00:00:00:00:22"},
+			},
+		},
+	}
+	existing := map[string]bool{"n305": true}
+
+	// Unnamed new wired NIC (e.g. second USB adapter on an existing NAS) must NOT auto-register as a ghost host.
+	unnamed := DiscoveredMachine{
+		SuggestedID: "147",
+		Name:        "未命名有线设备 #147",
+		Hostname:    "*",
+		PrimaryIP:   "192.0.2.147",
+		PrimaryMAC:  "02:00:00:00:01:47",
+		Sources:     []string{"lan"},
+		Online:      true,
+		Priority:    "recommended",
+	}
+	if shouldAutoRegisterDiscovered(site, unnamed, existing) {
+		t.Fatalf("expected unnamed NIC %+v to be blocked from auto-register", unnamed)
+	}
+
+	// Named host with explicit hostname is still eligible.
+	named := DiscoveredMachine{
+		SuggestedID: "mac-studio",
+		Name:        "Mac-Studio",
+		Hostname:    "Mac-Studio",
+		PrimaryIP:   "192.0.2.88",
+		PrimaryMAC:  "02:00:00:00:00:88",
+		Sources:     []string{"lan"},
+		Online:      true,
+		Priority:    "recommended",
+	}
+	if !shouldAutoRegisterDiscovered(site, named, existing) {
+		t.Fatalf("expected explicitly named host %+v to remain eligible", named)
+	}
+
+	// Multi-NIC attachMachineInterfaces must match MAC, WolMAC, and ExtraMACs and extract alias port labels.
+	nodes := []FleetNodeTelemetry{{ID: "n305", Name: "Win11 N305", Host: "192.0.2.20", MAC: "02:00:00:00:00:20", Online: true}}
+	clients := []ClientTelemetry{
+		{IP: "192.0.2.20", MAC: "02:00:00:00:00:20", Alias: "Win11 N305（USB 2.5G）", Band: "wired", Online: true},
+		{IP: "192.0.2.21", MAC: "02:00:00:00:00:21", Alias: "Win11 N305（板载 WoL）", Band: "wired", Online: true},
+		{IP: "192.0.2.22", MAC: "02:00:00:00:00:22", Alias: "Win11 N305（备口）", Band: "wired", Online: false},
+	}
+	attachMachineInterfaces(site, nodes, clients, nil)
+	if len(nodes[0].Interfaces) != 3 {
+		t.Fatalf("expected 3 attached interfaces (MAC + WolMAC + ExtraMAC), got %d: %+v", len(nodes[0].Interfaces), nodes[0].Interfaces)
+	}
+	wantLabels := []string{"USB 2.5G", "板载 WoL", "备口"}
+	for i, want := range wantLabels {
+		if nodes[0].Interfaces[i].Label != want {
+			t.Fatalf("interface[%d].Label = %q, want %q", i, nodes[0].Interfaces[i].Label, want)
+		}
+	}
+}

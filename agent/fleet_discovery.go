@@ -291,6 +291,9 @@ func attachMachineInterfaces(
 		if mac := strings.ToUpper(strings.TrimSpace(node.MAC)); mac != "" {
 			macSet[mac] = true
 		}
+		if mac := strings.ToUpper(strings.TrimSpace(cfg.WolMAC)); mac != "" {
+			macSet[mac] = true
+		}
 		for _, mac := range cfg.ExtraMACs {
 			if m := strings.ToUpper(strings.TrimSpace(mac)); m != "" {
 				macSet[m] = true
