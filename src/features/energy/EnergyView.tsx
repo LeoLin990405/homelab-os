@@ -96,7 +96,7 @@ function PlugSharePanel({
   totalPowerW: number;
 }) {
   return (
-    <div className="flex flex-col justify-between gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
+    <div className="flex flex-col gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
           {subPlugs.length > 0 ? tr("主进线功耗与串联支路") : tr("各插座功耗占比")}

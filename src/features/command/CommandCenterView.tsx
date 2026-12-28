@@ -158,7 +158,7 @@ function SmartInsightsColumn({
   onOpenCompute: () => void;
 }) {
   return (
-    <div className="flex flex-col justify-between gap-3 border-t border-[var(--u5-hairline)] pt-4 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
+    <div className="flex flex-col gap-3 border-t border-[var(--u5-hairline)] pt-4 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
@@ -183,7 +183,7 @@ function SmartInsightsColumn({
         </button>
       </div>
       {(insights?.items?.length ?? 0) > 0 ? (
-        <div className="flex flex-col divide-y divide-[var(--u5-hairline)]">
+        <div className="flex flex-col divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
           {insights!.items.slice(0, 3).map((it) => (
             <div key={it.id} className="flex flex-col gap-1 py-2 text-[length:var(--u5-fs-xs)]">
               <div className="flex items-center justify-between gap-2">
@@ -235,7 +235,7 @@ function SmartInsightsColumn({
           ))}
         </div>
       ) : alerts.length === 0 ? (
-        <div className="flex flex-1 items-center gap-2 rounded-[var(--u5-r-sm)] bg-[var(--u5-ok-soft)] px-4 py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ok)]">
+        <div className="flex items-center gap-2 rounded-[var(--u5-r-sm)] bg-[var(--u5-ok-soft)] px-4 py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ok)]">
           <span className="h-2 w-2 rounded-full bg-[var(--u5-ok)]" />
           <span>{insights?.summary || tr("全网正常")}</span>
         </div>
