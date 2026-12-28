@@ -17,6 +17,7 @@ import {
 import { MachineResourcePanel } from "../../components/MachineResourcePanel";
 import { MachineServicesSection } from "./MachineServicesSection";
 import { isOpenWrtRouterNode, OpenWrtRouterPanel } from "./OpenWrtRouterPanel";
+import { humanizeMountLabel } from "./machineHumanize";
 
 function formatSizeGb(gb: number): string {
   return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
@@ -166,9 +167,9 @@ function MachineStorageSection({
           <div className="flex flex-col gap-2.5 border-t border-[var(--u5-hairline)] pt-3">
             {volumes!.map((v) => (
               <div key={v.mount} className="flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-2 u5-mono text-[length:var(--u5-fs-xs)]">
-                  <span className="truncate text-[var(--u5-ink)]">{v.mount}</span>
-                  <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">
+                <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)]">
+                  <span className="truncate font-medium text-[var(--u5-ink)]">{humanizeMountLabel(v.mount)}</span>
+                  <span className="u5-mono shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">
                     {formatSizeGb(v.usedGb)} / {formatSizeGb(v.totalGb)} ({v.usedPct.toFixed(1)}%)
                   </span>
                 </div>
