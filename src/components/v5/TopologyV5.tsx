@@ -3,13 +3,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconSearch as Search } from "./KubaiIcons";
 import type { ClientDevice, NetworkSnapshot } from "../../types/network";
 import { createLiveBaseSnapshot } from "../../engine/liveAdapter";
-import { fetchHomeTopology, type HomeTopoNode, type HomeTopologyResponse } from "../../engine/api/controlPlaneApi";
+import { fetchHomeTopology, type HomeTopologyResponse } from "../../engine/api/controlPlaneApi";
 import { useCompactLayout } from "../../hooks/useCompactLayout";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { HomeFloorplan } from "../HomeFloorplan";
 import { UniFiFlowTopology, type TopologyGroupBy } from "../UniFiFlowTopology";
 import { HomeFullTopologyView } from "../../features/topology/HomeFullTopologyView";
-import type { HomeZoneScope } from "../../features/topology/homeFlowBuilder";
+import { pruneTreeByZone, type HomeZoneScope } from "../../features/topology/homeFlowBuilder";
+import { extractTopologyZones } from "../../features/topology/topologyScopeHelpers";
 import { CapsuleSeg, UniFiCheckbox } from "./UniFiPrimitives";
 
 export type TopologySubTab = "flow" | "floorplan";
@@ -49,31 +50,6 @@ type ScopeFilter =
 
 function isApInfra(c: ClientDevice): boolean {
   return c.kind === "router-ap" || c.kind === "mesh-ap";
-}
-
-function findZonesFromTree(root: HomeTopoNode | null, gatewayIp?: string) {
-  let primaryLabel = tr("主路由区域");
-  let modemLabel = tr("FTTR 光猫与节点");
-  const secondaryRouters: Array<{ id: string; label: string }> = [];
-  const seen = new Set<string>();
-  const walk = (n: HomeTopoNode) => {
-    if (n.kind === "modem") modemLabel = n.name;
-    else if (n.id === "gateway" || (gatewayIp && n.host === gatewayIp)) primaryLabel = n.name;
-    else if (n.kind === "router" && !seen.has(n.id)) {
-      seen.add(n.id);
-      secondaryRouters.push({ id: n.id, label: n.name });
-    }
-    for (const c of n.children ?? []) walk(c);
-  };
-  if (root) walk(root);
-  return { primaryLabel, modemLabel, secondaryRouters };
-}
-
-function countTreeLeaves(node: HomeTopoNode | null): number {
-  if (!node) return 0;
-  let total = node.kind === "group" || node.kind === "internet" ? 0 : 1;
-  for (const c of node.children ?? []) total += countTreeLeaves(c);
-  return total;
 }
 
 export function TopologyV5({
@@ -121,8 +97,6 @@ export function TopologyV5({
   }, [snapProp, loadHomeTopo]);
 
   const homeTree = homeState.data?.root ?? homeState.data?.tree ?? null;
-  const homeNodeTotal = useMemo(() => countTreeLeaves(homeTree), [homeTree]);
-  const zones = useMemo(() => findZonesFromTree(homeTree, snap.router.gatewayIp), [homeTree, snap.router.gatewayIp]);
 
   const nonInfraClients = useMemo(() => snap.clients.filter((c) => !isApInfra(c)), [snap.clients]);
 
@@ -135,43 +109,54 @@ export function TopologyV5({
     return {
       onlineTotal: nonInfraClients.filter((c) => c.online).length,
       offlineTotal: nonInfraClients.filter((c) => !c.online).length,
-      all: homeNodeTotal > 0 ? homeNodeTotal : visible.length,
+      visibleTotal: visible.length,
       g5: visible.filter((c) => c.band === "5g").length,
       g24: visible.filter((c) => c.band === "2.4g").length,
       iot: visible.filter((c) => c.band === "iot").length,
       wired: visible.filter((c) => c.band === "wired").length,
       apCounts,
     };
-  }, [nonInfraClients, snap.apNodes, filters.showOnline, filters.showOffline, homeNodeTotal]);
+  }, [nonInfraClients, snap.apNodes, filters.showOnline, filters.showOffline]);
 
-  const scopeOptions = useMemo(
-    () => [
-      { id: "zone:all" as ScopeFilter, label: tr("全屋全景"), count: counts.all },
-      { id: "zone:upstairs" as ScopeFilter, label: zones.primaryLabel },
-      ...zones.secondaryRouters.map((r) => ({
-        id: `zone:router:${r.id}` as ScopeFilter,
-        label: r.label,
-      })),
-      { id: "zone:fttr" as ScopeFilter, label: zones.modemLabel },
-      { id: "zone:vps" as ScopeFilter, label: tr("云端出口 VPS") },
-      { id: "5g" as ScopeFilter, label: "5 GHz", count: counts.g5 },
-      { id: "2.4g" as ScopeFilter, label: "2.4 GHz", count: counts.g24 },
-      { id: "iot" as ScopeFilter, label: tr("IoT 专网"), count: counts.iot },
-      { id: "wired" as ScopeFilter, label: tr("有线直连"), count: counts.wired },
+  const zoneOptions = useMemo(() => {
+    if (!homeTree) {
+      return [{ id: "zone:all" as ScopeFilter, label: tr("全屋全景"), count: counts.visibleTotal }];
+    }
+    return extractTopologyZones(homeTree, snap.router.gatewayIp, {
+      allLabel: tr("全屋全景"),
+      primaryFallback: tr("主路由区域"),
+      modemFallback: tr("FTTR 光猫与节点"),
+      vpsLabel: tr("云端出口 VPS"),
+    }) as Array<{ id: ScopeFilter; label: string; count: number }>;
+  }, [homeTree, snap.router.gatewayIp, counts.visibleTotal]);
+
+  const linkOptions = useMemo(() => {
+    const raw: Array<{ id: ScopeFilter; label: string; count: number }> = [
+      { id: "wired", label: tr("有线直连"), count: counts.wired },
+      { id: "5g", label: "5 GHz", count: counts.g5 },
+      { id: "2.4g", label: "2.4 GHz", count: counts.g24 },
+      { id: "iot", label: tr("IoT 专网"), count: counts.iot },
       ...snap.apNodes.map((ap) => ({
         id: `ap:${ap.id}` as ScopeFilter,
         label: ap.name || ap.id,
         count: counts.apCounts[ap.id] ?? 0,
       })),
-    ],
-    [counts, snap.apNodes, zones],
-  );
+    ];
+    return raw.filter((item) => item.count > 0 || scope === item.id);
+  }, [counts, snap.apNodes, scope]);
 
   const selectedApId = scope.startsWith("ap:") ? scope.slice(3) : null;
   const zoneScope: HomeZoneScope = scope.startsWith("zone:") ? (scope.slice(5) as HomeZoneScope) : "all";
   const bandFilter: "all" | "wired" | "5g" | "2.4g" | "iot" =
     scope === "wired" || scope === "5g" || scope === "2.4g" || scope === "iot" ? scope : "all";
   const useHomeVisual = Boolean(homeTree) && !selectedApId && bandFilter === "all";
+
+  const scopedHomeData = useMemo<HomeTopologyResponse | null>(() => {
+    if (!homeState.data) return null;
+    if (!homeTree || zoneScope === "all") return homeState.data;
+    const pruned = pruneTreeByZone(homeTree, zoneScope, snap.router.gatewayIp);
+    return { ...homeState.data, root: pruned, tree: pruned };
+  }, [homeState.data, homeTree, zoneScope, snap.router.gatewayIp]);
 
   const scopedSnap = useMemo(() => {
     if (!selectedApId) return snap;
@@ -256,25 +241,45 @@ export function TopologyV5({
               </div>
             )}
 
-            {/* Scope Filter (Zones + Bands + APs) */}
+            {/* Network Zones (Full-Home Topology Branches) */}
             <div className="flex flex-col gap-0.5">
               <div className="px-3 pb-1 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-                {tr("接入范围")}
+                {tr("网络分区")}
               </div>
-              {scopeOptions.map((item) => (
+              {zoneOptions.map((item) => (
                 <button
                   key={item.id}
                   type="button"
+                  title={item.label}
                   onClick={() => setScope(item.id)}
                   className={`u5-side-item ${scope === item.id ? "active" : ""}`}
                 >
                   <span className="truncate">{item.label}</span>
-                  {typeof item.count === "number" && (
-                    <span className="u5-mono ml-auto text-[length:var(--u5-fs-sm)] opacity-75">{item.count}</span>
-                  )}
+                  <span className="u5-mono ml-auto text-[length:var(--u5-fs-sm)] opacity-75">{item.count}</span>
                 </button>
               ))}
             </div>
+
+            {/* Active Link Mediums & APs (only non-empty or selected) */}
+            {linkOptions.length > 0 && (
+              <div className="flex flex-col gap-0.5 border-t border-[var(--u5-border)] pt-3">
+                <div className="px-3 pb-1 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
+                  {tr("链路与无线")}
+                </div>
+                {linkOptions.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.label}
+                    onClick={() => setScope(item.id)}
+                    className={`u5-side-item ${scope === item.id ? "active" : ""}`}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    <span className="u5-mono ml-auto text-[length:var(--u5-fs-sm)] opacity-75">{item.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Online / Offline / Active Rate Toggles */}
             <div className="flex flex-col gap-2.5 border-t border-[var(--u5-border)] px-2 pt-3">
@@ -340,7 +345,7 @@ export function TopologyV5({
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--u5-canvas)]">
             {viewMode === "list" ? (
               <HomeFullTopologyView
-                externalData={homeState.data}
+                externalData={scopedHomeData}
                 externalLoading={homeState.loading}
                 externalErr={homeState.err}
                 externalQuery={query}
@@ -367,7 +372,7 @@ export function TopologyV5({
         </div>
       ) : viewMode === "list" ? (
         <HomeFullTopologyView
-          externalData={homeState.data}
+          externalData={scopedHomeData}
           externalLoading={homeState.loading}
           externalErr={homeState.err}
           externalQuery={query}

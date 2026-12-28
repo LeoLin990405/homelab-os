@@ -235,7 +235,7 @@ func classifyTopoKind(fn config.FleetNodeConfig, osName string, isLocalGw bool) 
 	if nodeHasTag(fn.Tags, "modem") {
 		return "modem"
 	}
-	if isLocalGw || nodeHasTag(fn.Tags, "router") {
+	if isLocalGw {
 		return "router"
 	}
 	if nodeHasTag(fn.Tags, "ap") {
@@ -243,6 +243,9 @@ func classifyTopoKind(fn config.FleetNodeConfig, osName string, isLocalGw bool) 
 	}
 	if nodeHasTag(fn.Tags, "switch") {
 		return "switch"
+	}
+	if nodeHasTag(fn.Tags, "router") {
+		return "router"
 	}
 	if nodeHasTag(fn.Tags, "vps") || strings.HasPrefix(strings.ToLower(fn.ID), "vps-") {
 		return "vps"
@@ -275,7 +278,7 @@ func buildFleetTopoNode(fn config.FleetNodeConfig, osName string, isLocalGw bool
 			break
 		}
 	}
-	standby := !online && strings.EqualFold(strings.TrimSpace(fn.PowerMode), "on-demand")
+	standby := !online && (strings.EqualFold(strings.TrimSpace(fn.PowerMode), "on-demand") || strings.TrimSpace(fn.SleepMethod) != "")
 	node := HomeTopoNode{
 		ID:             id,
 		Name:           name,

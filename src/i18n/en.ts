@@ -3224,4 +3224,6 @@ export const EN: Record<string, string> = {
   "CrossDesk 全部桌面": "All CrossDesk Desktops",
   "查看全部桌面 ({0})": "View All Desktops ({0})",
   "全部折叠": "Collapse All",
+  "网络分区": "Network Zones",
+  "链路与无线": "Links & Wi-Fi",
 };

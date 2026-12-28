@@ -160,7 +160,7 @@ function buildClientLookup(clients: ClientDevice[]) {
   };
 }
 
-function pruneTreeByZone(root: HomeTopoNode, zoneScope: HomeZoneScope, gatewayIp?: string): HomeTopoNode {
+export function pruneTreeByZone(root: HomeTopoNode, zoneScope: HomeZoneScope, gatewayIp?: string): HomeTopoNode {
   if (zoneScope === "all") return root;
   const filterChildren = (n: HomeTopoNode): HomeTopoNode => {
     const raw = n.children ?? [];
@@ -176,7 +176,12 @@ function pruneTreeByZone(root: HomeTopoNode, zoneScope: HomeZoneScope, gatewayIp
         if (zoneScope === "fttr") {
           if (c.kind === "ap" || (!isGw && !isSecRouter)) kept.push(c);
         } else if (zoneScope === "upstairs") {
-          if (isGw) kept.push(c);
+          if (isGw) {
+            kept.push({
+              ...c,
+              children: (c.children ?? []).filter((gc) => gc.id !== "group-cloud-egress" && gc.kind !== "vps"),
+            });
+          }
         } else if (zoneScope.startsWith("router:")) {
           const targetId = zoneScope.slice(7).toLowerCase();
           if (isSecRouter && (c.id.toLowerCase() === targetId || (c.machineId ?? "").toLowerCase() === targetId)) {
