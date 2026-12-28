@@ -5,10 +5,13 @@ import {
   isNoiseCacheItem,
   isNoiseProcess,
   isNoiseRouterIface,
+  resolveComputeNodeStatus,
+  resolveComputeRoleSummary,
   resolveEgressLane,
   resolveFieldLabel,
   resolveJobStatus,
   resolveMountLabel,
+  resolveOsDisplayName,
   resolvePortPurpose,
   resolveProxyGroup,
   resolveProxyMode,
@@ -57,6 +60,12 @@ test("compute and field ontologies translate job statuses, categories, and telem
   assert.equal(resolveJobStatus("error").label, "执行失败");
   assert.equal(resolveWorkloadCategory("agent"), "AI 代理");
   assert.equal(resolveWorkloadCategory("compile"), "代码编译");
+  assert.equal(resolveComputeNodeStatus("idle", 32).label, "空闲可用");
+  assert.equal(resolveComputeNodeStatus("idle", 1.9).label, "轻量空闲");
+  assert.equal(resolveComputeNodeStatus("unmonitored").label, "待接入监控");
+  assert.equal(resolveOsDisplayName("macos"), "macOS");
+  assert.equal(resolveComputeRoleSummary("24×7 常驻分身 (macOS)", "macos"), "24×7 常驻分身 (macOS)");
+  assert.equal(resolveComputeRoleSummary("香港节点", "linux"), "香港节点 · Linux");
   assert.equal(resolveFieldLabel("durationMs"), "耗时(毫秒)");
   assert.equal(resolveFieldLabel("unknown_future_field"), "unknown_future_field");
 });

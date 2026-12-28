@@ -678,10 +678,16 @@ if platform.system() == "Darwin":
         seen.add(k)
         out["ports"].append({"port": port, "process": p[0], "addr": addr})
     r = subprocess.run(["ps", "-Ao", "pid=,pcpu=,pmem=,comm=", "-r"], capture_output=True, text=True, timeout=4)
-    for line in r.stdout.splitlines()[:8]:
+    skip_pids = {os.getpid(), os.getppid()}
+    for line in r.stdout.splitlines():
+        if len(out["topProcs"]) >= 8: break
         p = line.split(None, 3)
         if len(p) == 4:
-            try: out["topProcs"].append({"pid": int(p[0]), "cpuPct": float(p[1]), "memPct": float(p[2]), "name": p[3].rsplit("/", 1)[-1]})
+            try:
+                pid = int(p[0])
+                name = p[3].rsplit("/", 1)[-1]
+                if pid in skip_pids or name in ("ps", "sh"): continue
+                out["topProcs"].append({"pid": pid, "cpuPct": float(p[1]), "memPct": float(p[2]), "name": name})
             except: pass
 else:
     if shutil.which("systemctl"):
@@ -710,10 +716,16 @@ else:
             out["ports"].append({"port": port, "process": proc, "addr": addr})
         out["ports"] = sorted(out["ports"], key=lambda x: x["port"])[:24]
     r = subprocess.run(["ps", "-eo", "pid=,pcpu=,pmem=,comm=", "--sort=-pcpu"], capture_output=True, text=True, timeout=4)
-    for line in r.stdout.splitlines()[:8]:
+    skip_pids = {os.getpid(), os.getppid()}
+    for line in r.stdout.splitlines():
+        if len(out["topProcs"]) >= 8: break
         p = line.split(None, 3)
         if len(p) == 4:
-            try: out["topProcs"].append({"pid": int(p[0]), "cpuPct": float(p[1]), "memPct": float(p[2]), "name": p[3]})
+            try:
+                pid = int(p[0])
+                name = p[3].rsplit("/", 1)[-1]
+                if pid in skip_pids or name in ("ps", "sh"): continue
+                out["topProcs"].append({"pid": pid, "cpuPct": float(p[1]), "memPct": float(p[2]), "name": name})
             except: pass
 out["services"] = out["services"][:32]
 print(json.dumps(out))

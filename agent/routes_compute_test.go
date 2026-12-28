@@ -69,7 +69,7 @@ func buildV41TestAgent(t *testing.T) (*Agent, servicesRoutes) {
 		{ID: "nas-notel", Online: true},
 		{ID: "svc-probe", Online: true},
 		{ID: "bmc-ilo", Online: true},
-		{ID: "vps-1", Online: true, Load1: f64p(0.2), MemTotalGB: f64p(4), MemUsedGB: f64p(1), TempC: f64p(40)},
+		{ID: "vps-1", Online: true, Load1: f64p(0.05), MemTotalGB: f64p(1.9), MemUsedGB: f64p(0.3), TempC: f64p(40)},
 	}
 	a.cache.cachedClients = []ClientTelemetry{
 		{MAC: "02:00:00:00:00:11", IP: "192.0.2.11", Hostname: "k3s-idle-eth0", MachineID: "k3s-idle", Online: true, Band: "wired"},
@@ -82,9 +82,11 @@ func buildV41TestAgent(t *testing.T) (*Agent, servicesRoutes) {
 		UpdatedAt:     time.Now().UnixMilli(),
 		StaleAfterSec: 3600,
 		Hosts: []model.SpokeHostDetail{
-			{HostID: "k3s-idle", OS: "linux", Cores: 8},
+			{HostID: "k3s-idle", OS: "linux", Cores: 8, TopProcs: []model.SpokeHostProc{{PID: 9910, Name: "python3", CPUPct: 45.0, MemPct: 0.4}}},
 			{HostID: "k3s-hot", OS: "linux", Cores: 8, TopProcs: []model.SpokeHostProc{{PID: 4201, Name: "rustc", CPUPct: 88.0, MemPct: 18.0}}},
 			{HostID: "mac-1", OS: "macos", Cores: 16, TopProcs: []model.SpokeHostProc{{PID: 7001, Name: "ollama", CPUPct: 25.0, MemPct: 15.0}}},
+			{HostID: "vps-1", OS: "linux", Cores: 4, TopProcs: []model.SpokeHostProc{{PID: 9920, Name: "python3", CPUPct: 55.0, MemPct: 0.6}}},
+			{HostID: "win-standby", OS: "windows", Cores: 4, TopProcs: []model.SpokeHostProc{{PID: 9930, Name: "python3", CPUPct: 40.0, MemPct: 0.2}}},
 		},
 		RouterClients: map[string][]model.SpokeRouterClient{
 			"router-2": {
@@ -127,8 +129,14 @@ func TestComputeCapacityScoringFilteringAndExclusions(t *testing.T) {
 	if byID["k3s-idle"].Status != "idle" || byID["k3s-hot"].Status != "hot" || byID["win-standby"].Status != "standby" {
 		t.Fatalf("unexpected statuses: idle=%+v hot=%+v standby=%+v", byID["k3s-idle"], byID["k3s-hot"], byID["win-standby"])
 	}
-	if notel := byID["nas-notel"]; notel.Status == "idle" || notel.IdleScore > 45 {
-		t.Fatalf("node without RAM telemetry must not be idle or score >45: %+v", notel)
+	if notel := byID["nas-notel"]; notel.Status != "unmonitored" || notel.IdleScore > 45 {
+		t.Fatalf("node without RAM telemetry must be unmonitored and score <=45: %+v", notel)
+	}
+	if vps := byID["vps-1"]; vps.Status != "idle" || len(vps.ActiveProcs) != 0 {
+		t.Fatalf("lightweight idle 2GB VPS must be idle with probe python3 filtered: %+v", vps)
+	}
+	if st := byID["win-standby"]; len(st.ActiveProcs) != 0 {
+		t.Fatalf("standby node must not attach stale activeProcs: %+v", st)
 	}
 	for _, r := range resp.Recommended {
 		if r.ID == "nas-notel" {

@@ -243,6 +243,18 @@ func isNonComputeNode(fn config.FleetNodeConfig, osName string) bool {
 	return false
 }
 
+func isEphemeralProbeProc(p model.SpokeHostProc, loadRatio float64) bool {
+	low := strings.ToLower(strings.TrimSpace(p.Name))
+	if slash := strings.LastIndexAny(low, `/\`); slash >= 0 {
+		low = low[slash+1:]
+	}
+	low = strings.TrimSuffix(low, ".exe")
+	isGenericPython := low == "python" || low == "python3" || strings.HasPrefix(low, "python3.")
+	// Remote SSH telemetry collector runs `python3 - <<'PY'` which briefly spikes
+	// 20-60% CPU with <2% RAM while capturing `ps` output on an otherwise idle host.
+	return isGenericPython && p.MemPct < 2.0 && loadRatio < 0.20
+}
+
 func classifyComputeProc(name string) (string, bool) {
 	low := strings.ToLower(strings.TrimSpace(name))
 	if slash := strings.LastIndexAny(low, `/\`); slash >= 0 {
@@ -293,11 +305,22 @@ func scoreComputeNode(n *computeNodeCapacity, isMac bool) {
 	}
 	hasTelemetry := n.MemTotalGB > 0 && (n.Load1 != nil || n.OS == "windows")
 	isHot := (n.TempC != nil && *n.TempC >= tempHot) || n.LoadRatio >= 0.85
-	isIdle := hasTelemetry && n.LoadRatio < 0.35 && n.MemAvailGB >= 4.0 && (n.TempC == nil || *n.TempC < tempHot)
+	memAvailPct := 0.0
+	if n.MemTotalGB > 0 {
+		memAvailPct = n.MemAvailGB / n.MemTotalGB
+	}
+	isHeavyIdle := hasTelemetry && !isHot && n.LoadRatio < 0.35 && n.MemAvailGB >= 4.0
+	isLightIdle := hasTelemetry && !isHot && n.LoadRatio < 0.30 && memAvailPct >= 0.45 && n.MemAvailGB >= 0.4 && len(n.ActiveProcs) == 0
+	isIdle := isHeavyIdle || isLightIdle
 
 	score := 100 - int(n.LoadRatio*45.0)
 	if n.MemTotalGB > 0 {
 		score -= int((n.MemUsedGB / n.MemTotalGB) * 25.0)
+		if n.MemTotalGB < 1.5 {
+			score -= 18
+		} else if n.MemTotalGB < 4.0 {
+			score -= 10
+		}
 	}
 	if n.TempC != nil && *n.TempC > 55 {
 		score -= int((*n.TempC - 55.0) * 1.2)
@@ -320,7 +343,7 @@ func scoreComputeNode(n *computeNodeCapacity, isMac bool) {
 			reasons = append(reasons, fmt.Sprintf("Saturated load %.2fx", n.LoadRatio))
 		}
 	case !hasTelemetry:
-		n.Status = "busy"
+		n.Status = "unmonitored"
 		if score > 45 {
 			score = 45
 		}
@@ -334,6 +357,8 @@ func scoreComputeNode(n *computeNodeCapacity, isMac bool) {
 		reasons = append(reasons, fmt.Sprintf("Low load %.2fx", n.LoadRatio))
 		if n.MemAvailGB >= 4.0 {
 			reasons = append(reasons, fmt.Sprintf("%.1f GB RAM free", n.MemAvailGB))
+		} else {
+			reasons = append(reasons, fmt.Sprintf("Lightweight idle %.1f GB free", n.MemAvailGB))
 		}
 	default:
 		n.Status = "busy"
@@ -343,7 +368,7 @@ func scoreComputeNode(n *computeNodeCapacity, isMac bool) {
 		if n.LoadRatio >= 0.35 {
 			reasons = append(reasons, fmt.Sprintf("Active load %.2fx", n.LoadRatio))
 		}
-		if n.MemTotalGB > 0 && n.MemAvailGB < 4.0 {
+		if n.MemTotalGB > 0 && n.MemAvailGB < 4.0 && memAvailPct < 0.45 {
 			reasons = append(reasons, fmt.Sprintf("Low free RAM %.1f GB", n.MemAvailGB))
 		}
 		if len(reasons) == 0 {
@@ -425,18 +450,6 @@ func buildComputeNodeItem(
 	if name == "" {
 		name = id
 	}
-	procs := make([]computeActiveProc, 0)
-	for _, p := range hd.TopProcs {
-		if p.CPUPct < 12 && p.MemPct < 10 {
-			continue
-		}
-		if cat, ok := classifyComputeProc(p.Name); ok {
-			procs = append(procs, computeActiveProc{
-				HostID: id, HostName: name, PID: p.PID, Name: p.Name,
-				Category: cat, CPUPct: round1(p.CPUPct), MemPct: round1(p.MemPct), TempC: tempC,
-			})
-		}
-	}
 	var locked *bool
 	if hasOp {
 		locked = op.Locked
@@ -444,6 +457,23 @@ func buildComputeNodeItem(
 	online := (hasFleet && ft.Online) || (hasOp && op.SSHOk)
 	if hasRawFleet {
 		online = rawOnline
+	}
+	procs := make([]computeActiveProc, 0)
+	if online {
+		for _, p := range hd.TopProcs {
+			if p.CPUPct < 12 && p.MemPct < 10 {
+				continue
+			}
+			if isEphemeralProbeProc(p, loadRatio) {
+				continue
+			}
+			if cat, ok := classifyComputeProc(p.Name); ok {
+				procs = append(procs, computeActiveProc{
+					HostID: id, HostName: name, PID: p.PID, Name: p.Name,
+					Category: cat, CPUPct: round1(p.CPUPct), MemPct: round1(p.MemPct), TempC: tempC,
+				})
+			}
+		}
 	}
 	powerMode := strings.ToLower(strings.TrimSpace(fn.PowerMode))
 	if powerMode == "" && strings.TrimSpace(fn.SleepMethod) != "" {
@@ -481,7 +511,7 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 
 	nodes := make([]computeNodeCapacity, 0, len(site.FleetNodes))
 	activeJobs := make([]computeActiveProc, 0, 8)
-	summary := map[string]int{"total": 0, "online": 0, "idle": 0, "busy": 0, "hot": 0, "standby": 0}
+	summary := map[string]int{"total": 0, "online": 0, "idle": 0, "busy": 0, "hot": 0, "standby": 0, "unmonitored": 0}
 
 	for _, fn := range site.FleetNodes {
 		id := strings.ToLower(strings.TrimSpace(fn.ID))
@@ -525,10 +555,20 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 
 	recommended := make([]computeNodeCapacity, 0, 3)
 	for _, n := range nodes {
-		if n.Status == "idle" {
+		if n.Status == "idle" && n.MemAvailGB >= 4.0 {
 			recommended = append(recommended, n)
 			if len(recommended) >= 3 {
 				break
+			}
+		}
+	}
+	if len(recommended) < 3 {
+		for _, n := range nodes {
+			if n.Status == "idle" && n.MemAvailGB < 4.0 {
+				recommended = append(recommended, n)
+				if len(recommended) >= 3 {
+					break
+				}
 			}
 		}
 	}

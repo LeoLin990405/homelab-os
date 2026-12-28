@@ -73,3 +73,79 @@ export function resolveWorkloadCategory(cat?: string): string {
   if (c === "sync") return tr("文件同步");
   return tr("高负载任务");
 }
+
+export function resolveComputeNodeStatus(status: string, memTotalGb?: number): SemanticStatus {
+  const s = (status || "").trim().toLowerCase();
+  if (s === "idle") {
+    const isLight = typeof memTotalGb === "number" && memTotalGb > 0 && memTotalGb < 4;
+    return {
+      label: isLight ? tr("轻量空闲") : tr("空闲可用"),
+      badgeCls: "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]",
+      toneCls: "text-[var(--u5-ok)]",
+      dotCls: "bg-[var(--u5-ok)]",
+      isError: false,
+    };
+  }
+  if (s === "busy") {
+    return {
+      label: tr("运行中"),
+      badgeCls: "bg-[var(--u5-selected)] text-[var(--u5-blue)]",
+      toneCls: "text-[var(--u5-blue)]",
+      dotCls: "bg-[var(--u5-blue)]",
+      isError: false,
+    };
+  }
+  if (s === "hot") {
+    return {
+      label: tr("高温避让"),
+      badgeCls: "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]",
+      toneCls: "text-[var(--u5-bad)]",
+      dotCls: "bg-[var(--u5-bad)]",
+      isError: true,
+    };
+  }
+  if (s === "unmonitored") {
+    return {
+      label: tr("待接入监控"),
+      badgeCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]",
+      toneCls: "text-[var(--u5-ink-3)]",
+      dotCls: "bg-[var(--u5-ink-3)]",
+      isError: false,
+    };
+  }
+  if (s === "standby") {
+    return {
+      label: tr("按需休眠"),
+      badgeCls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]",
+      toneCls: "text-[var(--u5-ink-3)]",
+      dotCls: "bg-[var(--u5-offline)]",
+      isError: false,
+    };
+  }
+  return {
+    label: tr("离线"),
+    badgeCls: "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]",
+    toneCls: "text-[var(--u5-bad)]",
+    dotCls: "bg-[var(--u5-bad)]",
+    isError: true,
+  };
+}
+
+export function resolveOsDisplayName(os?: string): string {
+  const s = (os || "").trim().toLowerCase();
+  if (!s) return "";
+  if (s === "macos" || s === "darwin") return "macOS";
+  if (s === "linux") return "Linux";
+  if (s === "windows") return "Windows";
+  if (s === "openwrt") return "OpenWrt";
+  return os!.trim();
+}
+
+export function resolveComputeRoleSummary(role?: string, os?: string): string {
+  const r = (role || "").trim();
+  const osLabel = resolveOsDisplayName(os);
+  if (!r) return osLabel;
+  if (!osLabel) return r;
+  if (r.toLowerCase().includes(osLabel.toLowerCase())) return r;
+  return `${r} · ${osLabel}`;
+}
