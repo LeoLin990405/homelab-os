@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   dedupeHumanMounts,
+  formatHumanJobDuration,
   isNoiseCacheItem,
   isNoiseProcess,
   isNoiseRouterIface,
@@ -10,6 +11,7 @@ import {
   resolveEgressLane,
   resolveFieldLabel,
   resolveJobStatus,
+  resolveManagedJobSummary,
   resolveMountLabel,
   resolveOsDisplayName,
   resolvePortPurpose,
@@ -66,6 +68,12 @@ test("compute and field ontologies translate job statuses, categories, and telem
   assert.equal(resolveOsDisplayName("macos"), "macOS");
   assert.equal(resolveComputeRoleSummary("24×7 常驻分身 (macOS)", "macos"), "24×7 常驻分身 (macOS)");
   assert.equal(resolveComputeRoleSummary("香港节点", "linux"), "香港节点 · Linux");
+  assert.equal(resolveServiceOrProcess("python").label, "Python 计算进程");
+  assert.equal(resolveServiceOrProcess("rustc").label, "Rust 编译器");
+  assert.equal(resolveManagedJobSummary({ label: "upgrade:nucbox", cmd: "machine.upgrade nucbox" }).title, "执行系统软件更新");
+  assert.equal(resolveManagedJobSummary({ label: "mcp-v42-smoke", cmd: "uname -s" }).title, "远程通道连通性自检");
+  assert.equal(resolveManagedJobSummary({ label: "omarchy-hello", cmd: "omarchy-version" }).title, "查询 Omarchy 系统版本");
+  assert.equal(formatHumanJobDuration(295000), "4 分 55 秒");
   assert.equal(resolveFieldLabel("durationMs"), "耗时(毫秒)");
   assert.equal(resolveFieldLabel("unknown_future_field"), "unknown_future_field");
 });

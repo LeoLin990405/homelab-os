@@ -6,16 +6,12 @@ import {
   type ManagedJob,
 } from "../../engine/api/controlPlaneApi";
 import {
+  formatHumanJobDuration,
   resolveJobStatus,
+  resolveManagedJobSummary,
   resolveServiceOrProcess,
   resolveWorkloadCategory,
 } from "../../semantic/index.ts";
-
-function fmtDuration(ms?: number, startedAt?: number): string {
-  const val = typeof ms === "number" && ms > 0 ? ms : startedAt ? Math.max(0, Date.now() - startedAt) : 0;
-  if (val < 1000) return `${Math.round(val)}ms`;
-  return `${(val / 1000).toFixed(1)}s`;
-}
 
 export function ComputeJobsPanel({
   activeJobs,
@@ -88,7 +84,7 @@ export function ComputeJobsPanel({
                   </div>
                   <div className="flex shrink-0 items-center gap-2.5 u5-mono whitespace-nowrap">
                     <span className={p.cpuPct >= 50 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}>
-                      CPU {p.cpuPct.toFixed(0)}%
+                      {tr("处理器")} {p.cpuPct.toFixed(0)}%
                     </span>
                     <span className="text-[var(--u5-ink-3)]">
                       {tr("内存")} {p.memPct.toFixed(1)}%
@@ -131,18 +127,21 @@ export function ComputeJobsPanel({
               const expanded = expandedId === job.id;
               const st = resolveJobStatus(job.status);
               const hostLabel = job.hostName || hostNameMap[job.host.toLowerCase()] || job.host;
+              const summary = resolveManagedJobSummary(job);
               return (
                 <div key={job.id} className="flex flex-col gap-2 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className={`u5-badge shrink-0 ${st.badgeCls}`}>{st.label}</span>
                       <span className="shrink-0 font-medium text-[var(--u5-ink-2)]">{hostLabel}</span>
-                      <span className="truncate u5-mono text-[var(--u5-ink)]">
-                        {job.label ? `${job.label}: ${job.cmd}` : job.cmd}
+                      <span className="truncate font-medium text-[var(--u5-ink)]" title={summary.technical}>
+                        {summary.title}
                       </span>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2.5 u5-mono">
-                      <span className="text-[var(--u5-ink-3)]">{fmtDuration(job.durationMs, job.startedAt)}</span>
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="u5-mono text-[var(--u5-ink-3)]">
+                        {formatHumanJobDuration(job.durationMs, job.startedAt)}
+                      </span>
                       <button
                         type="button"
                         onClick={() => setExpandedId(expanded ? null : job.id)}
@@ -162,10 +161,15 @@ export function ComputeJobsPanel({
                     </div>
                   </div>
                   {expanded && (
-                    <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-all rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5 u5-mono text-[var(--u5-ink)]">
-                      {[job.stdout, job.stderr, job.error].filter(Boolean).join("\n") ||
-                        (isRunning ? tr("作业正在运行中…") : tr("无输出"))}
-                    </pre>
+                    <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5">
+                      <div className="truncate u5-mono text-[var(--u5-ink-3)]">
+                        {tr("执行命令：{0}", summary.technical)}
+                      </div>
+                      <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-all u5-mono text-[var(--u5-ink)]">
+                        {[job.stdout, job.stderr, job.error].filter(Boolean).join("\n") ||
+                          (isRunning ? tr("作业正在运行中…") : tr("无输出"))}
+                      </pre>
+                    </div>
                   )}
                 </div>
               );

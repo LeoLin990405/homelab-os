@@ -78,6 +78,26 @@ const SERVICE_GLOSSARY: Record<string, () => string> = {
   lancedb: () => tr("LanceDB 检索服务"),
   crossdesk: () => tr("CrossDesk 远程桌面"),
   "ego-lite": () => tr("Ego-lite 浏览器分身"),
+  python: () => tr("Python 计算进程"),
+  python3: () => tr("Python 计算进程"),
+  pytest: () => tr("Python 自动测试"),
+  uv: () => tr("Python 环境工具"),
+  rustc: () => tr("Rust 编译器"),
+  cargo: () => tr("Rust 构建工具"),
+  go: () => tr("Go 编译器"),
+  node: () => tr("Node.js 运行时"),
+  vite: () => tr("前端构建工具"),
+  tsc: () => tr("TypeScript 编译"),
+  ffmpeg: () => tr("音视频转码任务"),
+  claude: () => tr("AI 编程代理"),
+  codex: () => tr("AI 编程代理"),
+  gcc: () => tr("C/C++ 编译器"),
+  "g++": () => tr("C/C++ 编译器"),
+  clang: () => tr("C/C++ 编译器"),
+  cmake: () => tr("项目构建工具"),
+  make: () => tr("项目构建工具"),
+  llama: () => tr("本地模型推理"),
+  mlx: () => tr("Apple 芯片模型推理"),
 };
 
 export function resolveServiceOrProcess(raw: string): SemanticTerm {
@@ -92,6 +112,8 @@ export function resolveServiceOrProcess(raw: string): SemanticTerm {
   if (base.includes("qdrant")) return { label: tr("Qdrant 向量数据库"), technical: trimmed };
   if (base.includes("ollama")) return { label: tr("本地大模型引擎"), technical: trimmed };
   if (base.includes("ego")) return { label: tr("Ego-lite 浏览器分身"), technical: trimmed };
+  if (/^python3?(\.\d+)*$/.test(base)) return { label: tr("Python 计算进程"), technical: trimmed };
+  if (base.startsWith("go1.")) return { label: tr("Go 编译器"), technical: trimmed };
   return { label: trimmed };
 }
 

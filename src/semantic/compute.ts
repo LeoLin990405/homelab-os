@@ -149,3 +149,61 @@ export function resolveComputeRoleSummary(role?: string, os?: string): string {
   if (r.toLowerCase().includes(osLabel.toLowerCase())) return r;
   return `${r} · ${osLabel}`;
 }
+
+export interface HumanManagedJob {
+  title: string;
+  technical: string;
+}
+
+export function resolveManagedJobSummary(job: { label?: string; cmd: string }): HumanManagedJob {
+  const rawLabel = (job.label || "").trim();
+  const rawCmd = (job.cmd || "").trim();
+  const technical = rawLabel ? `${rawLabel}: ${rawCmd}` : rawCmd;
+  const hay = `${rawLabel} ${rawCmd}`.toLowerCase();
+
+  if (hay.includes("machine.upgrade") || rawLabel.toLowerCase().startsWith("upgrade:")) {
+    return { title: tr("执行系统软件更新"), technical };
+  }
+  if (hay.includes("smoke")) {
+    return { title: tr("远程通道连通性自检"), technical };
+  }
+  if (hay.includes("omarchy-version")) {
+    return { title: tr("查询 Omarchy 系统版本"), technical };
+  }
+  if (/\buname\b|\buptime\b|\bhostname\b/.test(hay)) {
+    return { title: tr("查询主机系统信息"), technical };
+  }
+  if (/\bpytest\b|\bgo test\b|\bnode --test\b|\bpnpm test\b|\bnpm test\b/.test(hay)) {
+    return { title: tr("运行自动化测试"), technical };
+  }
+  if (/\bcargo build\b|\bgo build\b|\bvite build\b|\bpnpm (run )?build\b|\bnpm run build\b|\btsc\b/.test(hay)) {
+    return { title: tr("执行项目编译构建"), technical };
+  }
+  if (/\bdocker\b|\bkubectl\b|\bk3s\b/.test(hay)) {
+    return { title: tr("执行容器与集群维护"), technical };
+  }
+  if (/\brsync\b|\btar\b|homelab-offload/.test(hay)) {
+    return { title: tr("执行文件归档与传输"), technical };
+  }
+  if (/\bollama\b|\blancedb\b|\bqdrant\b|\bmemfw\b|\bqmd\b/.test(hay)) {
+    return { title: tr("执行知识库与向量化任务"), technical };
+  }
+  if (rawLabel && /[\u4e00-\u9fff]/.test(rawLabel)) {
+    return { title: rawLabel, technical };
+  }
+  const firstToken = rawCmd.split(/\s+/)[0]?.replace(/^.*\//, "") || "";
+  return {
+    title: firstToken ? tr("执行远程任务（{0}）", firstToken) : tr("执行远程托管任务"),
+    technical,
+  };
+}
+
+export function formatHumanJobDuration(ms?: number, startedAt?: number): string {
+  const val = typeof ms === "number" && ms > 0 ? ms : startedAt ? Math.max(0, Date.now() - startedAt) : 0;
+  if (val < 1000) return tr("{0} 毫秒", Math.round(val));
+  const totalSec = val / 1000;
+  if (totalSec < 60) return tr("{0} 秒", totalSec.toFixed(1));
+  const mins = Math.floor(totalSec / 60);
+  const secs = Math.round(totalSec % 60);
+  return secs > 0 ? tr("{0} 分 {1} 秒", mins, secs) : tr("{0} 分钟", mins);
+}
