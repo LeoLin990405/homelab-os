@@ -633,9 +633,9 @@ export function ClientListView({
 
           {(
             [
-              { id: "2.4g", label: "2.4G", count: counts.g24 },
-              { id: "managed", label: tr("已管控"), count: counts.managed },
-            ] as const
+              ...(counts.g24 > 0 || scope === "2.4g" ? [{ id: "2.4g" as const, label: "2.4G", count: counts.g24 }] : []),
+              { id: "managed" as const, label: tr("已管控"), count: counts.managed },
+            ]
           ).map((chip) => {
             const active = scope === chip.id;
             return (
@@ -664,7 +664,7 @@ export function ClientListView({
           options={[
             { id: "all", label: tr("全部 ({0})", counts.all) },
             { id: "online", label: tr("在线 ({0})", counts.online) },
-            { id: "5g", label: `5G (${counts.g5})` },
+            ...(counts.g5 > 0 || scope === "5g" ? [{ id: "5g" as ClientScope, label: `5G (${counts.g5})` }] : []),
             { id: "wired", label: tr("有线 ({0})", counts.wired) },
           ]}
         />
@@ -678,8 +678,8 @@ export function ClientListView({
             options={[
               { id: "all", label: tr("全部 {0}", counts.all) },
               { id: "online", label: tr("在线 {0}", counts.online) },
-              { id: "5g", label: `5G ${counts.g5}` },
-              { id: "2.4g", label: `2.4G ${counts.g24}` },
+              ...(counts.g5 > 0 || scope === "5g" ? [{ id: "5g" as ClientScope, label: `5G ${counts.g5}` }] : []),
+              ...(counts.g24 > 0 || scope === "2.4g" ? [{ id: "2.4g" as ClientScope, label: `2.4G ${counts.g24}` }] : []),
               { id: "wired", label: tr("有线 {0}", counts.wired) },
               { id: "managed", label: tr("已管控 {0}", counts.managed) },
             ]}

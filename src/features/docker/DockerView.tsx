@@ -13,6 +13,7 @@ import { K3sClusterPanel } from "../k3s/K3sClusterPanel";
 
 const selectDocker = (s: TelemetryState) => s.snap.docker;
 const selectSpoke = (s: TelemetryState) => s.snap.spoke;
+const selectFleetNodes = (s: TelemetryState) => s.snap.fleetNodes;
 
 export interface DockerV5Props {
   snap?: NetworkSnapshot;
@@ -23,8 +24,10 @@ export interface DockerV5Props {
 export function DockerV5({ snap, initialScope = "k3s", onDockerAction }: DockerV5Props) {
   const storeDocker = useTelemetrySlice(selectDocker);
   const storeSpoke = useTelemetrySlice(selectSpoke);
+  const storeFleetNodes = useTelemetrySlice(selectFleetNodes);
   const docker = snap ? snap.docker : storeDocker;
   const spoke = snap ? snap.spoke : storeSpoke;
+  const fleetNodes = snap ? snap.fleetNodes : storeFleetNodes;
   const compact = useCompactLayout();
   const hasCluster = Boolean(spoke?.k3s || (spoke?.nas ?? []).some((n) => n.dockerAvailable));
   const [scopeMode, setScopeMode] = useState<"k3s" | "nas-docker" | "local">(initialScope);
@@ -227,7 +230,7 @@ export function DockerV5({ snap, initialScope = "k3s", onDockerAction }: DockerV
       </div>
 
       {activeScope !== "local" ? (
-        <K3sClusterPanel spoke={spoke} view={activeScope} compact={compact} />
+        <K3sClusterPanel spoke={spoke} fleetNodes={fleetNodes} view={activeScope} compact={compact} />
       ) : (
         <>
           {actionError && !active && (

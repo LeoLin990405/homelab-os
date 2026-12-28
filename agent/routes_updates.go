@@ -304,6 +304,7 @@ type updateManagedTarget struct {
 func collectManagedUpdateTargets(a *Agent) []updateManagedTarget {
 	site := a.siteConfig()
 	fleetMap, hostMap, opsMap := snapshotTerminalMaps(a)
+	rawOnlineMap := snapshotRawFleetOnline(a)
 	if site == nil {
 		return nil
 	}
@@ -320,8 +321,19 @@ func collectManagedUpdateTargets(a *Agent) []updateManagedTarget {
 			continue
 		}
 		ft, hasFleet := fleetMap[id]
+		rawOnline, hasRawFleet := rawOnlineMap[id]
 		op, hasOp := opsMap[id]
-		online := localGw || (hasFleet && ft.Online) || (hasOp && op.SSHOk)
+		online := localGw
+		if !online {
+			if hasRawFleet {
+				online = rawOnline
+			} else {
+				online = (hasFleet && ft.Online) || (hasOp && op.SSHOk)
+			}
+		}
+		if !localGw && strings.EqualFold(strings.TrimSpace(fn.PowerMode), "on-demand") && strings.TrimSpace(fn.SSHAlias) == "" && !fn.Sweep && fn.Port != 22 {
+			continue
+		}
 		name := strings.TrimSpace(fn.Name)
 		if name == "" {
 			name = id
@@ -507,9 +519,7 @@ func buildFleetUpdatesPayload(ctx context.Context, a *Agent, refresh bool) Fleet
 				defer func() { <-sem }()
 				st := inspectSingleHostUpdates(ctx, a, target)
 				results[pos] = st
-				if st.Error == "" || target.riskTier == "readonly" || !target.online {
-					globalUpdatesCache.set(target.id, st, time.Now())
-				}
+				globalUpdatesCache.set(target.id, st, time.Now())
 			}(idx, targets[idx])
 		}
 		wg.Wait()

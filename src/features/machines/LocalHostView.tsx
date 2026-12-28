@@ -78,7 +78,7 @@ export function LocalHostView({
             onClick={onOpenMachines}
             className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
           >
-            {tr("查看全部 23 机")}
+            {list.length > 0 ? tr("查看全部 {0} 机", list.length) : tr("全部机器详情")}
           </button>
         </div>
       }

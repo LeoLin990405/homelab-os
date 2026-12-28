@@ -217,6 +217,19 @@ func isNonSSHHardwareNode(fn config.FleetNodeConfig, isLocalGw bool) bool {
 	return false
 }
 
+func snapshotRawFleetOnline(a *Agent) map[string]bool {
+	a.cache.mu.RLock()
+	rawFleet := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)
+	a.cache.mu.RUnlock()
+	out := make(map[string]bool, len(rawFleet))
+	for _, f := range rawFleet {
+		if id := strings.ToLower(strings.TrimSpace(f.ID)); id != "" {
+			out[id] = f.Online
+		}
+	}
+	return out
+}
+
 func snapshotTerminalMaps(a *Agent) (map[string]FleetNodeTelemetry, map[string]model.SpokeHostDetail, map[string]model.SpokeOpsHost) {
 	a.cache.mu.RLock()
 	rawFleet := append([]FleetNodeTelemetry(nil), a.cache.fleetNodes...)

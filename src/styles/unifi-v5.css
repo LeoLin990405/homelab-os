@@ -28,8 +28,59 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   background: var(--u5-surface);
   border-bottom: 1px solid var(--u5-hairline);
+}
+
+.u5-top-nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0 8px 0 20px;
+}
+
+.u5-top-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.u5-power-pill {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--u5-r-sm);
+  font-size: var(--u5-fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid var(--u5-ctrl-line);
+  transition: background-color 140ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms cubic-bezier(0.23, 1, 0.32, 1), transform 100ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.u5-power-pill.low {
+  background: var(--u5-warn-soft);
+  border-color: transparent;
+  color: var(--u5-warn);
+}
+
+.u5-power-pill.full {
+  background: var(--u5-ok-soft);
+  border-color: transparent;
+  color: var(--u5-ok);
+}
+
+.u5-power-pill:hover {
+  filter: brightness(0.97);
+}
+
+.u5-power-pill:active {
+  transform: scale(0.97);
 }
 
 .u5-brand-cell {

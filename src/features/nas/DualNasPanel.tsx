@@ -22,9 +22,11 @@ function formatAge(ageSec?: number): string {
 export function DualNasPanel({
   spoke,
   fleetNodes,
+  hideKnowledge = false,
 }: {
   spoke?: SpokeSnapshot;
   fleetNodes?: FleetNode[];
+  hideKnowledge?: boolean;
 }) {
   const [inspectTitle, setInspectTitle] = useState("");
   const [inspectData, setInspectData] = useState<unknown>(null);
@@ -118,7 +120,7 @@ export function DualNasPanel({
 
       <PowerModePanel />
 
-      <KnowledgeMemoryPanel initial={spoke?.knowledge} />
+      {!hideKnowledge && <KnowledgeMemoryPanel initial={spoke?.knowledge} />}
 
       <StorageTierRegistryPanel tiers={spoke?.storageTiers} />
 

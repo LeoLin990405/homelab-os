@@ -99,9 +99,8 @@ const SettingsV5 = lazy(() => loadSettings().then((m) => ({ default: m.SettingsV
 
 const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   overview: [
-    { id: "command", label: tr("整机总控") },
-    { id: "dashboard", label: tr("网关概览") },
-    { id: "fleet", label: tr("全网集群") },
+    { id: "command", label: tr("总控概览") },
+    { id: "dashboard", label: tr("网关视图") },
   ],
   local: [{ id: "main", label: tr("本机状态") }],
   egress: [{ id: "main", label: tr("出口与 VPS") }],
@@ -151,61 +150,77 @@ const NETWORK_MODULES: readonly V5Module[] = [
 
 function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; activeTab: string } {
   const mod = route.module;
-  if (mod === "machines" || mod === "local") {
+  // Compute & Tasks Domain (docker + system updates)
+  if (mod === "docker" || (mod === "machines" && route.tab === "updates")) {
+    return {
+      tabs: [
+        { id: "dom:docker-compute", label: tr("算力调度与作业") },
+        { id: "dom:docker-k3s", label: tr("K3s 与容器") },
+        { id: "dom:updates", label: tr("系统更新") },
+      ],
+      activeTab:
+        mod === "machines" && route.tab === "updates"
+          ? "dom:updates"
+          : route.tab === "compute"
+            ? "dom:docker-compute"
+            : "dom:docker-k3s",
+    };
+  }
+  // Devices & Workspace Domain (machines + portal + local)
+  if (mod === "machines" || mod === "local" || mod === "portal") {
     return {
       tabs: [
         { id: "dom:machines", label: tr("全网机器") },
-        { id: "dom:local", label: tr("本机状态") },
+        { id: "dom:portal", label: tr("系统工作台") },
         { id: "dom:desktop", label: tr("远程桌面") },
-        { id: "dom:updates", label: tr("系统更新") },
         { id: "dom:energy", label: tr("功耗与用电") },
+        { id: "dom:local", label: tr("本机状态") },
       ],
       activeTab:
-        mod === "local"
-          ? "dom:local"
-          : route.tab === "desktop"
-            ? "dom:desktop"
-            : route.tab === "updates"
-              ? "dom:updates"
+        mod === "portal"
+          ? "dom:portal"
+          : mod === "local"
+            ? "dom:local"
+            : route.tab === "desktop"
+              ? "dom:desktop"
               : route.tab === "energy"
                 ? "dom:energy"
                 : "dom:machines",
     };
   }
-  if (mod === "drive" || mod === "docker") {
+  // Data Center Domain (NAS + Knowledge/Vector + Gateway Files)
+  if (mod === "drive") {
     return {
       tabs: [
-        { id: "dom:drive-nas", label: tr("NAS 存储中心") },
-        { id: "dom:docker-compute", label: tr("算力调度") },
-        { id: "dom:docker-k3s", label: tr("K3s 集群") },
-        { id: "dom:docker-containers", label: tr("Docker 容器") },
-        { id: "dom:drive-files", label: tr("网关磁盘") },
+        { id: "dom:drive-nas", label: tr("NAS 与分级") },
+        { id: "dom:drive-knowledge", label: tr("知识与向量库") },
+        { id: "dom:drive-files", label: tr("网关文件") },
       ],
       activeTab:
-        mod === "docker"
-          ? route.tab === "compute"
-            ? "dom:docker-compute"
-            : route.tab === "containers"
-              ? "dom:docker-containers"
-              : "dom:docker-k3s"
+        route.tab === "knowledge"
+          ? "dom:drive-knowledge"
           : route.tab === "usage"
             ? "dom:drive-nas"
             : "dom:drive-files",
     };
   }
+  // Network & Egress Domain (strictly 5 tabs — zero topbar overflow)
   if (NETWORK_MODULES.includes(mod)) {
+    const netActive =
+      mod === "egress" || mod === "speed"
+        ? "dom:net-egress"
+        : mod === "policy" || mod === "hardware" || mod === "timeline"
+          ? "dom:net-policy"
+          : `dom:net-${mod}`;
     return {
       tabs: [
         { id: "dom:net-topology", label: tr("拓扑与户型") },
         { id: "dom:net-clients", label: tr("网络终端") },
         { id: "dom:net-proxy", label: tr("代理与分流") },
-        { id: "dom:net-egress", label: tr("出口情报室") },
-        { id: "dom:net-policy", label: tr("安全策略") },
-        { id: "dom:net-hardware", label: tr("网关硬件") },
-        { id: "dom:net-speed", label: tr("测速") },
-        { id: "dom:net-timeline", label: tr("时光机") },
+        { id: "dom:net-egress", label: tr("出口与测速") },
+        { id: "dom:net-policy", label: tr("策略与硬件") },
       ],
-      activeTab: `dom:net-${mod}`,
+      activeTab: netActive,
     };
   }
   const tabs = MODULE_TABS[mod];
@@ -576,6 +591,10 @@ export function App() {
         selectModule("local");
         return;
       }
+      if (tabId === "dom:portal") {
+        openPortal(null);
+        return;
+      }
       if (tabId === "dom:desktop") {
         handleOpenDesktop();
         return;
@@ -590,6 +609,10 @@ export function App() {
       }
       if (tabId === "dom:drive-nas") {
         navigate({ module: "drive", tab: "usage", clientId: null });
+        return;
+      }
+      if (tabId === "dom:drive-knowledge") {
+        navigate({ module: "drive", tab: "knowledge", clientId: null });
         return;
       }
       if (tabId === "dom:drive-files") {
@@ -614,7 +637,7 @@ export function App() {
       }
       selectTab(tabId);
     },
-    [handleOpenComputeScheduler, handleOpenDesktop, handleOpenEnergy, handleOpenUpdates, navigate, openMachine, selectModule, selectTab],
+    [handleOpenComputeScheduler, handleOpenDesktop, handleOpenEnergy, handleOpenUpdates, navigate, openMachine, openPortal, selectModule, selectTab],
   );
 
   const handleMobileConsoleNav = useCallback(
@@ -690,14 +713,38 @@ export function App() {
 
   const liveActive = live && !liveOffline && !pausedForSpeed;
   const domainTabs = resolveDomainTopTabs(route);
-  const showNetworkSubTabs = !compact && NETWORK_MODULES.includes(activeModule) && MODULE_TABS[activeModule].length > 1;
+  const netGroupStrip: Array<{ mod: V5Module; label: string }> =
+    activeModule === "egress" || activeModule === "speed"
+      ? [
+          { mod: "egress", label: tr("出口情报室") },
+          { mod: "speed", label: tr("即时测速") },
+        ]
+      : activeModule === "policy" || activeModule === "hardware" || activeModule === "timeline"
+        ? [
+            { mod: "policy", label: tr("安全策略") },
+            { mod: "hardware", label: tr("网关硬件") },
+            { mod: "timeline", label: tr("时光机") },
+          ]
+        : [];
+  const showSubStrip =
+    !compact &&
+    NETWORK_MODULES.includes(activeModule) &&
+    (netGroupStrip.length > 0 || MODULE_TABS[activeModule].length > 1);
 
   return (
     <>
       <N150Defs />
       <UniFiShell
         activeModule={activeModule}
-        onSelectModule={(mod) => selectModule(mod)}
+        routeTab={route.tab}
+        onSelectModule={(mod) => {
+          if (mod === "docker") {
+            handleOpenComputeScheduler();
+            return;
+          }
+          selectModule(mod);
+        }}
+        onOpenEnergy={handleOpenEnergy}
         tabs={domainTabs.tabs}
         activeTab={domainTabs.activeTab}
         onSelectTab={handleDomainTabSelect}
@@ -731,22 +778,40 @@ export function App() {
                   aria-label={MODULE_TABS[activeModule].find((t) => t.id === route.tab)?.label ?? MODULE_TABS[activeModule][0].label}
                   className="flex min-h-0 min-w-0 flex-1 flex-col"
                 >
-                  {showNetworkSubTabs && (
-                    <div className="flex shrink-0 items-center gap-2 border-b border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-5 py-1.5 text-[length:var(--u5-fs-xs)]">
-                      {MODULE_TABS[activeModule].map((sub) => (
+                  {showSubStrip && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-5 py-1.5 text-[length:var(--u5-fs-xs)]">
+                      {netGroupStrip.map((g) => (
                         <button
-                          key={sub.id}
+                          key={g.mod}
                           type="button"
-                          onClick={() => selectTab(sub.id)}
-                          className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 ${
-                            route.tab === sub.id
+                          onClick={() => selectModule(g.mod)}
+                          className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 font-medium ${
+                            activeModule === g.mod
                               ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                               : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
                           }`}
                         >
-                          {sub.label}
+                          {g.label}
                         </button>
                       ))}
+                      {netGroupStrip.length > 0 && MODULE_TABS[activeModule].length > 1 && (
+                        <span className="mx-1 h-3.5 w-px bg-[var(--u5-hairline)]" aria-hidden="true" />
+                      )}
+                      {MODULE_TABS[activeModule].length > 1 &&
+                        MODULE_TABS[activeModule].map((sub) => (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => selectTab(sub.id)}
+                            className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 ${
+                              route.tab === sub.id
+                                ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
+                                : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+                            }`}
+                          >
+                            {sub.label}
+                          </button>
+                        ))}
                     </div>
                   )}
                   <ActiveModuleView

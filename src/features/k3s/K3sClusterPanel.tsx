@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { SpokeSnapshot } from "../../types/network";
+import type { FleetNode, SpokeSnapshot } from "../../types/network";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 import { K3sStorageWorkloadsSection } from "./K3sStorageWorkloadsSection";
 
@@ -26,11 +26,75 @@ function formatAgeLabel(ageSec?: number): string {
   return tr("{0} 小时前", Math.round(ageSec / 3600));
 }
 
+function K3sSummaryKpis({
+  k3s,
+  k3sAllSleeping,
+  sleepNodeCount,
+}: {
+  k3s: NonNullable<SpokeSnapshot["k3s"]>;
+  k3sAllSleeping: boolean;
+  sleepNodeCount: number;
+}) {
+  return (
+    <>
+      {k3sAllSleeping && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-4 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--u5-ink-3)]" />
+            <span className="font-medium text-[var(--u5-ink)]">
+              {tr("K3s 集群当前处于低功耗休眠（0/{0} 节点在线）", sleepNodeCount)}
+            </span>
+          </div>
+          <span className="text-[var(--u5-ink-3)]">
+            {tr("下方为休眠前最后一次集群快照，唤醒全力模式后自动恢复实时同步")}
+          </span>
+        </div>
+      )}
+      <div className="u5-kpi-strip">
+        <div className="u5-kpi-cell">
+          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("K3s 节点")}</span>
+          <span
+            className={`u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight ${
+              k3sAllSleeping ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-ok)]"
+            }`}
+          >
+            {k3sAllSleeping ? `0/${sleepNodeCount}` : `${k3s.readyNodes}/${k3s.nodeCount}`}
+          </span>
+        </div>
+        <div className="u5-kpi-cell">
+          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("运行中 Pod")}</span>
+          <span
+            className={`u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight ${
+              k3sAllSleeping ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-ink)]"
+            }`}
+          >
+            {k3sAllSleeping ? tr("已休眠") : `${k3s.runningPods}/${k3s.totalPods}`}
+          </span>
+        </div>
+        <div className="u5-kpi-cell">
+          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("异常 Pod")}</span>
+          <span className={`u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight ${k3s.unhealthyCount > 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"}`}>
+            {k3s.unhealthyCount}
+          </span>
+        </div>
+        <div className="u5-kpi-cell">
+          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("命名空间")}</span>
+          <span className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ink)]">
+            {k3s.namespaces?.length ?? 0}
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function K3sClusterPanel({
   spoke,
+  fleetNodes,
   view = "k3s",
 }: {
   spoke?: SpokeSnapshot;
+  fleetNodes?: FleetNode[];
   compact?: boolean;
   view?: "k3s" | "nas-docker";
 }) {
@@ -41,6 +105,17 @@ export function K3sClusterPanel({
   const [actionMsg, setActionMsg] = useState<string>("");
 
   const k3s = spoke?.k3s;
+  const k3sFleetNodes = useMemo(
+    () =>
+      (fleetNodes ?? []).filter(
+        (n) =>
+          (n.tags ?? []).some((t) => t.toLowerCase() === "k3s") ||
+          (n.group ?? "").toLowerCase().includes("k3s"),
+      ),
+    [fleetNodes],
+  );
+  const k3sLiveOnlineCount = k3sFleetNodes.filter((n) => n.online).length;
+  const k3sAllSleeping = k3sFleetNodes.length > 0 && k3sLiveOnlineCount === 0;
   const dockerNasList = useMemo(
     () => (spoke?.nas ?? []).filter((n) => n.dockerAvailable && (n.containers?.length ?? 0) > 0),
     [spoke?.nas],
@@ -136,32 +211,7 @@ export function K3sClusterPanel({
 
       {view === "k3s" && k3s && (
         <div className="flex flex-col gap-6">
-          <div className="u5-kpi-strip">
-            <div className="u5-kpi-cell">
-              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("K3s 节点")}</span>
-              <span className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ok)]">
-                {k3s.readyNodes}/{k3s.nodeCount}
-              </span>
-            </div>
-            <div className="u5-kpi-cell">
-              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("运行中 Pod")}</span>
-              <span className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ink)]">
-                {k3s.runningPods}/{k3s.totalPods}
-              </span>
-            </div>
-            <div className="u5-kpi-cell">
-              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("异常 Pod")}</span>
-              <span className={`u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight ${k3s.unhealthyCount > 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"}`}>
-                {k3s.unhealthyCount}
-              </span>
-            </div>
-            <div className="u5-kpi-cell">
-              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("命名空间")}</span>
-              <span className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-tight text-[var(--u5-ink)]">
-                {k3s.namespaces?.length ?? 0}
-              </span>
-            </div>
-          </div>
+          <K3sSummaryKpis k3s={k3s} k3sAllSleeping={k3sAllSleeping} sleepNodeCount={k3sFleetNodes.length} />
 
           {(k3s.nodes?.length ?? 0) > 0 && (
             <section className="flex flex-col gap-2.5">

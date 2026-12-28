@@ -17,6 +17,7 @@ import {
   type HdIdleSummary,
 } from "./DriveOverviewSection";
 import { DualNasPanel } from "../nas/DualNasPanel";
+import { KnowledgeMemoryPanel } from "../nas/KnowledgeMemoryPanel";
 
 const selectStorage = (s: TelemetryState) => s.snap.storage;
 const selectGatewayIp = (s: TelemetryState) => s.snap.router.gatewayIp;
@@ -172,7 +173,7 @@ function DriveSambaMountBar({ snap }: { snap?: NetworkSnapshot }) {
   );
 }
 
-export type DriveSection = "usage" | "files" | "wake" | "smart" | "samba";
+export type DriveSection = "usage" | "knowledge" | "files" | "wake" | "smart" | "samba";
 
 export interface DriveV5Props {
   section: DriveSection;
@@ -218,7 +219,8 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
           <div className="pb-1 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("视图与运维")}</div>
           {(
             [
-              { id: "usage", label: tr("概览与空间") },
+              { id: "usage", label: tr("NAS 与分级") },
+              { id: "knowledge", label: tr("知识与向量库") },
               { id: "files", label: tr("在线文件管理") },
               { id: "wake", label: tr("休眠与唤醒") },
               { id: "smart", label: tr("SMART 健康") },
@@ -259,6 +261,7 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
             onChange={onSelectSection}
             options={[
               { id: "usage", label: tr("概览") },
+              { id: "knowledge", label: tr("向量库") },
               { id: "files", label: tr("文件") },
               { id: "wake", label: tr("休眠##页签") },
               { id: "smart", label: "SMART" },
@@ -270,7 +273,7 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
         <div role="tabpanel" className="mx-auto flex w-full max-w-[1320px] flex-1 flex-col gap-4 px-4 py-4 md:gap-6 md:px-8 md:py-6">
           {section === "usage" && (
             <>
-              <DualNasPanel spoke={spoke} fleetNodes={fleetNodes} />
+              <DualNasPanel spoke={spoke} fleetNodes={fleetNodes} hideKnowledge />
 
               <DriveUsageTelemetrySection
                 snap={snap}
@@ -298,6 +301,10 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
                 />
               </section>
             </>
+          )}
+
+          {section === "knowledge" && (
+            <KnowledgeMemoryPanel initial={spoke?.knowledge} />
           )}
 
           {section === "files" && (

@@ -157,7 +157,9 @@ function ProxyOverviewRail({
               onClick={() => onSubTabChange("policy")}
               className="u5-mono font-medium text-[var(--u5-ink)] hover:text-[var(--u5-blue)]"
             >
-              {tr("{0} 组 / {1} 条", snap.proxyGroups.length, totalRules.toLocaleString())}
+              {totalRules > 0
+                ? tr("{0} 组 / {1} 条", snap.proxyGroups.length, totalRules.toLocaleString())
+                : tr("{0} 个策略组", snap.proxyGroups.length)}
             </button>
           </div>
         </div>

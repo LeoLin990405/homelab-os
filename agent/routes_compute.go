@@ -363,6 +363,8 @@ func buildComputeNodeItem(
 	hd model.SpokeHostDetail,
 	ft FleetNodeTelemetry,
 	hasFleet bool,
+	rawOnline bool,
+	hasRawFleet bool,
 	op model.SpokeOpsHost,
 	hasOp bool,
 	th model.SpokeThermalHost,
@@ -439,10 +441,18 @@ func buildComputeNodeItem(
 	if hasOp {
 		locked = op.Locked
 	}
+	online := (hasFleet && ft.Online) || (hasOp && op.SSHOk)
+	if hasRawFleet {
+		online = rawOnline
+	}
+	powerMode := strings.ToLower(strings.TrimSpace(fn.PowerMode))
+	if powerMode == "" && strings.TrimSpace(fn.SleepMethod) != "" {
+		powerMode = "on-demand"
+	}
 	item := computeNodeCapacity{
 		ID: id, Name: name, Role: strings.TrimSpace(fn.Role), Group: strings.TrimSpace(fn.Group),
-		OS: osName, Online: (hasFleet && ft.Online) || (hasOp && op.SSHOk),
-		PowerMode: strings.ToLower(strings.TrimSpace(fn.PowerMode)),
+		OS: osName, Online: online,
+		PowerMode: powerMode,
 		Cores: cores, Load1: load1, LoadRatio: loadRatio,
 		MemTotalGB: memTot, MemUsedGB: memUsed, MemAvailGB: memAvail,
 		TempC: tempC, MaxTempC: maxTempC, Locked: locked, ActiveProcs: procs,
@@ -455,6 +465,7 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 	osFilter = strings.ToLower(strings.TrimSpace(osFilter))
 	site := a.siteConfig()
 	fleetMap, hostMap, opsMap := snapshotTerminalMaps(a)
+	rawOnlineMap := snapshotRawFleetOnline(a)
 	a.cache.mu.RLock()
 	spoke := a.cache.spoke.WithFreshness(time.Now())
 	a.cache.mu.RUnlock()
@@ -483,9 +494,10 @@ func buildComputeCapacityPayload(a *Agent, osFilter string, minMemGB float64) ma
 			continue
 		}
 		ft, hasFleet := fleetMap[id]
+		rawOnline, hasRawFleet := rawOnlineMap[id]
 		op, hasOp := opsMap[id]
 		th, hasTh := thermalMap[id]
-		item, procs := buildComputeNodeItem(fn, osName, hd, ft, hasFleet, op, hasOp, th, hasTh)
+		item, procs := buildComputeNodeItem(fn, osName, hd, ft, hasFleet, rawOnline, hasRawFleet, op, hasOp, th, hasTh)
 		if minMemGB > 0 && item.MemAvailGB < minMemGB {
 			continue
 		}

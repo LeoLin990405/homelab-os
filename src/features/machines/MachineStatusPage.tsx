@@ -597,12 +597,15 @@ export function MachineStatusPage({
 
             <div className="u5-kpi-cell">
               <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("负载与温控")}</span>
-              <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-                {typeof load1 === "number" ? load1.toFixed(2) : "-"}
+              <span className="u5-mono flex items-baseline gap-2 text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
+                <span>{typeof load1 === "number" ? load1.toFixed(2) : "-"}</span>
                 {typeof cpuTemp === "number" && (
-                  <span className={`ml-2 text-[length:var(--u5-fs-md)] ${cpuTemp >= 75 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}`}>
-                    {Math.round(cpuTemp)}°C
-                  </span>
+                  <>
+                    <span className="text-[length:var(--u5-fs-xs)] font-normal text-[var(--u5-ink-3)]">/</span>
+                    <span className={`text-[length:var(--u5-fs-md)] ${cpuTemp >= 75 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}`}>
+                      {Math.round(cpuTemp)}°C
+                    </span>
+                  </>
                 )}
               </span>
               {(thermalParts.length > 0 || typeof batteryPct === "number" || effectiveHost?.cores) && (

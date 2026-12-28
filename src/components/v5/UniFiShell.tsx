@@ -20,6 +20,7 @@ import { useShellTelemetry } from "../../store/telemetryStore";
 import { mergeNasNodes } from "../../features/nas/mergeNasNodes";
 import { GlobalSearch, type SearchTarget } from "../GlobalSearch";
 import { HomeLabBrandH } from "./UniFiPrimitives";
+import { TopbarPowerPill } from "./TopbarPowerPill";
 
 export type V5Module =
   | "overview"
@@ -48,7 +49,9 @@ export interface TopTabItem {
 interface UniFiShellProps {
   snap?: NetworkSnapshot;
   activeModule: V5Module;
+  routeTab?: string;
   onSelectModule: (mod: V5Module) => void;
+  onOpenEnergy?: () => void;
   tabs: TopTabItem[];
   activeTab: string;
   onSelectTab: (tabId: string) => void;
@@ -77,19 +80,29 @@ const NETWORK_DOMAIN_MODULES: readonly V5Module[] = [
   "timeline",
 ];
 
-// 6-Domain OS Navigation Rail
+// 6-Domain Middle-Platform OS Navigation Rail (Command / Data / Compute & Tasks / Devices & Portal / Network / AI)
 const RAIL_DOMAINS: Array<{
   id: V5Module;
   label: string;
   icon: React.ComponentType<UIIconProps>;
-  matches: (mod: V5Module) => boolean;
+  matches: (mod: V5Module, tab?: string) => boolean;
 }> = [
-  { id: "overview", label: tr("整机总控"), icon: IconHome, matches: (m) => m === "overview" },
-  { id: "machines", label: tr("机器与桌面"), icon: IconLaptop, matches: (m) => m === "machines" || m === "local" },
-  { id: "portal", label: tr("系统工作台"), icon: IconGrid, matches: (m) => m === "portal" },
-  { id: "drive", label: tr("存储与算力"), icon: IconHardDrive, matches: (m) => m === "drive" || m === "docker" },
+  { id: "overview", label: tr("总控台"), icon: IconHome, matches: (m) => m === "overview" },
+  { id: "drive", label: tr("数据中心"), icon: IconHardDrive, matches: (m) => m === "drive" },
+  {
+    id: "docker",
+    label: tr("算力与任务"),
+    icon: IconCpu,
+    matches: (m, t) => m === "docker" || (m === "machines" && t === "updates"),
+  },
+  {
+    id: "machines",
+    label: tr("设备与工作台"),
+    icon: IconLaptop,
+    matches: (m, t) => m === "local" || m === "portal" || (m === "machines" && t !== "updates"),
+  },
   { id: "topology", label: tr("网络与出口"), icon: IconGlobe, matches: (m) => NETWORK_DOMAIN_MODULES.includes(m) },
-  { id: "ai", label: tr("AI 控制面"), icon: IconCpu, matches: (m) => m === "ai" },
+  { id: "ai", label: tr("AI 控制面"), icon: IconGrid, matches: (m) => m === "ai" },
 ];
 
 // Mobile 5-Icon Floating Bottom Dock: Overview | Hardware | Clients | Proxy | Console/Settings
@@ -112,6 +125,7 @@ function HalfMoonIcon({ size = 15 }: { size?: number }) {
 
 function DesktopRail({
   activeModule,
+  routeTab,
   onSelectModule,
   fleetOnline,
   fleetTotal,
@@ -121,6 +135,7 @@ function DesktopRail({
   k3sTotal,
 }: {
   activeModule: V5Module;
+  routeTab?: string;
   onSelectModule: (mod: V5Module) => void;
   fleetOnline: number;
   fleetTotal: number;
@@ -131,10 +146,8 @@ function DesktopRail({
 }) {
   const railBadge = (id: V5Module): string | null => {
     if (id === "machines" && fleetTotal > 0) return `${fleetOnline}/${fleetTotal}`;
-    if (id === "drive") {
-      if (nasTotal > 0) return `${nasOnline}/${nasTotal}`;
-      if (k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
-    }
+    if (id === "drive" && nasTotal > 0) return `${nasOnline}/${nasTotal}`;
+    if (id === "docker" && k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
     return null;
   };
   return (
@@ -142,7 +155,7 @@ function DesktopRail({
       <div className="u5-rail-section">{tr("整机控制面")}</div>
       {RAIL_DOMAINS.map((item) => {
         const Icon = item.icon;
-        const on = item.matches(activeModule);
+        const on = item.matches(activeModule, routeTab);
         const badge = railBadge(item.id);
         return (
           <button
@@ -180,7 +193,9 @@ function DesktopRail({
 export function UniFiShell({
   snap,
   activeModule,
+  routeTab,
   onSelectModule,
+  onOpenEnergy,
   tabs,
   activeTab,
   onSelectTab,
@@ -298,7 +313,7 @@ export function UniFiShell({
       {/* ==================== DESKTOP TOP BAR ==================== */}
       {!compact && (
       <header className="u5-topbar hidden md:flex">
-        <div className="flex min-w-0 items-center">
+        <div className="flex min-w-0 flex-1 items-center">
           <button
             type="button"
             onClick={handleBrandReload}
@@ -312,13 +327,13 @@ export function UniFiShell({
             </span>
           </button>
 
-          <nav className="flex items-center gap-5 pl-5" aria-label={tr("模块页面")}>
+          <nav className="u5-top-nav" aria-label={tr("模块页面")}>
             {tabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
-                className={`u5-top-tab ${activeTab === tab.id ? "on" : ""}`}
+                className={`u5-top-tab shrink-0 ${activeTab === tab.id ? "on" : ""}`}
                 aria-current={activeTab === tab.id ? "page" : undefined}
               >
                 {tab.label}
@@ -328,6 +343,8 @@ export function UniFiShell({
         </div>
 
         <div className="flex shrink-0 items-center gap-2 pr-3.5">
+          <TopbarPowerPill onClick={onOpenEnergy} />
+
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("homelab:open-search"))}
@@ -335,7 +352,7 @@ export function UniFiShell({
             aria-label={tr("全局搜索")}
           >
             <IconSearch size={13} />
-            <span>{tr("搜索节点、服务、命令…")}</span>
+            <span className="hidden xl:inline">{tr("搜索节点、服务、命令…")}</span>
             <kbd className="u5-mono rounded-[4px] bg-[var(--u5-surface)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
               ⌘K
             </kbd>
@@ -345,7 +362,7 @@ export function UniFiShell({
             <button
               type="button"
               onClick={() => onSelectModule("hardware")}
-              className="u5-mono mr-1 hidden items-center gap-1.5 rounded-[var(--u5-r-xs)] px-2 py-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] xl:inline-flex"
+              className="u5-mono hidden items-center gap-1.5 rounded-[var(--u5-r-xs)] px-2 py-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] 2xl:inline-flex"
               title={tr("查看硬件与温控")}
             >
               {tempStr && <span>{tempStr}</span>}
@@ -412,6 +429,7 @@ export function UniFiShell({
         {!compact && (
           <DesktopRail
             activeModule={activeModule}
+            routeTab={routeTab}
             onSelectModule={onSelectModule}
             fleetOnline={fleetOnline}
             fleetTotal={fleetTotal}
