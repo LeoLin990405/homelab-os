@@ -74,11 +74,15 @@ function MachineSidebarBlock({
   machine,
   activeId,
   openIds,
+  expanded,
+  onToggleExpand,
   onSelectEntry,
 }: {
   machine: PortalMachineItem;
   activeId: string | null;
   openIds: string[];
+  expanded: boolean;
+  onToggleExpand: () => void;
   onSelectEntry: (entry: PortalEntryAction) => void;
 }) {
   const dotCls = statusDotClass(machine.online, machine.powerMode);
@@ -113,45 +117,69 @@ function MachineSidebarBlock({
   }
 
   const hasActiveChild = machine.entries.some((e) => e.tabId === activeId);
+  const hasOpenChild = machine.entries.some((e) => openIds.includes(e.tabId));
+  const badgeSummary = Array.from(new Set(machine.entries.map((e) => e.badge))).join(" / ");
+
   return (
     <div
-      className={`rounded-[var(--u5-r-xs)] px-1.5 py-1 transition-colors ${
-        hasActiveChild ? "bg-[var(--u5-canvas)]" : ""
+      className={`rounded-[var(--u5-r-xs)] transition-colors ${
+        expanded && hasActiveChild ? "bg-[var(--u5-canvas)] pb-1" : ""
       }`}
     >
-      <div className="flex items-center gap-2 px-1 py-0.5 text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        title={`${machine.name} (${badgeSummary})`}
+        onClick={onToggleExpand}
+        className={`u5-tactile flex w-full items-center gap-2 rounded-[var(--u5-r-xs)] px-2 py-1.5 text-left text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
+          !expanded && hasActiveChild
+            ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
+            : "text-[var(--u5-ink)] hover:bg-[var(--u5-subtle)]"
+        }`}
+      >
         <span className={`h-2 w-2 shrink-0 rounded-full ${dotCls}`} />
         <span className="min-w-0 flex-1 truncate">{machine.name}</span>
-      </div>
-      <div className="ml-[7px] mt-0.5 flex flex-col gap-0.5 border-l border-[var(--u5-hairline)] pl-2.5">
-        {machine.entries.map((entry) => {
-          const isActive = activeId === entry.tabId;
-          const isOpen = openIds.includes(entry.tabId);
-          return (
-            <button
-              key={entry.tabId}
-              type="button"
-              onClick={() => onSelectEntry(entry)}
-              className={`u5-tactile flex w-full items-center justify-between gap-2 rounded-[var(--u5-r-xs)] px-2 py-1 text-left text-[length:var(--u5-fs-xs)] transition-colors ${
-                isActive
-                  ? "bg-[var(--u5-blue-soft)] font-medium text-[var(--u5-blue)]"
-                  : "text-[var(--u5-ink-2)] hover:bg-[var(--u5-subtle)] hover:text-[var(--u5-ink)]"
-              }`}
-            >
-              <span className="min-w-0 flex-1 truncate">{translateEntryLabel(entry.label)}</span>
-              <span
-                className={`shrink-0 rounded-[4px] px-1.5 py-0.5 u5-mono text-[length:var(--u5-fs-xs)] ${entryBadgeClass(
-                  entry.badge,
-                  isActive,
-                  isOpen,
-                )}`}
+        <span
+          className={`shrink-0 rounded-[4px] px-1.5 py-0.5 u5-mono text-[length:var(--u5-fs-xs)] ${
+            hasActiveChild || hasOpenChild
+              ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
+              : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+          }`}
+        >
+          {machine.entries.length} {expanded ? "▾" : "▸"}
+        </span>
+      </button>
+      {expanded && (
+        <div className="ml-[11px] mt-0.5 flex flex-col gap-0.5 border-l border-[var(--u5-hairline)] pl-2.5 pr-1">
+          {machine.entries.map((entry) => {
+            const isActive = activeId === entry.tabId;
+            const isOpen = openIds.includes(entry.tabId);
+            return (
+              <button
+                key={entry.tabId}
+                type="button"
+                onClick={() => onSelectEntry(entry)}
+                className={`u5-tactile flex w-full items-center justify-between gap-2 rounded-[var(--u5-r-xs)] px-2 py-1 text-left text-[length:var(--u5-fs-xs)] transition-colors ${
+                  isActive
+                    ? "bg-[var(--u5-blue-soft)] font-medium text-[var(--u5-blue)]"
+                    : "text-[var(--u5-ink-2)] hover:bg-[var(--u5-subtle)] hover:text-[var(--u5-ink)]"
+                }`}
               >
-                {entry.badge}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                <span className="min-w-0 flex-1 truncate">{translateEntryLabel(entry.label)}</span>
+                <span
+                  className={`shrink-0 rounded-[4px] px-1.5 py-0.5 u5-mono text-[length:var(--u5-fs-xs)] ${entryBadgeClass(
+                    entry.badge,
+                    isActive,
+                    isOpen,
+                  )}`}
+                >
+                  {entry.badge}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -186,7 +214,8 @@ export function PortalSidebar({
   onOpenDesktop: (hostId?: string) => void;
 }) {
   const [kindFilter, setKindFilter] = useState<PortalKindFilter>("all");
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [machineOpen, setMachineOpen] = useState<Record<string, boolean>>({});
 
   const groups = useMemo(
     () =>
@@ -200,6 +229,27 @@ export function PortalSidebar({
     [apps, termHosts, desktopHosts, search, kindFilter],
   );
 
+  const multiEntryKeys = useMemo(
+    () =>
+      groups.flatMap((g) => g.machines.filter((m) => m.entries.length > 1).map((m) => m.key)),
+    [groups],
+  );
+
+  const isMachineExpanded = (m: PortalMachineItem): boolean => {
+    if (search.trim() || kindFilter !== "all") return true;
+    const explicit = machineOpen[m.key];
+    if (typeof explicit === "boolean") return explicit;
+    return m.entries.some((e) => e.tabId === activeId);
+  };
+
+  const anyExpanded = multiEntryKeys.some((k) => {
+    const explicit = machineOpen[k];
+    if (typeof explicit === "boolean") return explicit;
+    return groups.some((g) =>
+      g.machines.some((m) => m.key === k && m.entries.some((e) => e.tabId === activeId)),
+    );
+  });
+
   const handleSelectEntry = (entry: PortalEntryAction) => {
     if (entry.kind === "web") onOpenWeb(entry.targetId);
     else if (entry.kind === "ssh") onOpenTerm(entry.targetId);
@@ -207,7 +257,19 @@ export function PortalSidebar({
   };
 
   const toggleGroup = (groupKey: string) => {
-    setCollapsed((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+    setCollapsedGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+  };
+
+  const toggleMachine = (m: PortalMachineItem) => {
+    const cur = isMachineExpanded(m);
+    setMachineOpen((prev) => ({ ...prev, [m.key]: !cur }));
+  };
+
+  const toggleAllMachines = () => {
+    const nextVal = !anyExpanded;
+    const next: Record<string, boolean> = {};
+    for (const k of multiEntryKeys) next[k] = nextVal;
+    setMachineOpen(next);
   };
 
   return (
@@ -217,13 +279,24 @@ export function PortalSidebar({
           <span className="text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
             {tr("系统工作台")}
           </span>
-          <button
-            type="button"
-            onClick={onRefresh}
-            className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
-          >
-            {tr("刷新")}
-          </button>
+          <div className="flex items-center gap-2.5">
+            {multiEntryKeys.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAllMachines}
+                className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] hover:text-[var(--u5-blue)]"
+              >
+                {anyExpanded ? tr("全部折叠") : tr("全部展开")}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
+            >
+              {tr("刷新")}
+            </button>
+          </div>
         </div>
         <input
           type="search"
@@ -277,7 +350,7 @@ export function PortalSidebar({
           </div>
         ) : (
           groups.map((grp) => {
-            const isCollapsed = Boolean(collapsed[grp.groupKey]) && !search.trim();
+            const isCollapsed = Boolean(collapsedGroups[grp.groupKey]) && !search.trim();
             return (
               <div key={grp.groupKey} className="mb-3">
                 <button
@@ -291,13 +364,15 @@ export function PortalSidebar({
                   </span>
                 </button>
                 {!isCollapsed && (
-                  <div className="mt-0.5 flex flex-col gap-1">
+                  <div className="mt-0.5 flex flex-col gap-0.5">
                     {grp.machines.map((m) => (
                       <MachineSidebarBlock
                         key={m.key}
                         machine={m}
                         activeId={activeId}
                         openIds={openIds}
+                        expanded={isMachineExpanded(m)}
+                        onToggleExpand={() => toggleMachine(m)}
                         onSelectEntry={handleSelectEntry}
                       />
                     ))}
