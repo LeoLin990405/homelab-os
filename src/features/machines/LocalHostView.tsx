@@ -70,7 +70,7 @@ export function LocalHostView({
               onClick={() => onOpenMachine(p.id)}
               className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
             >
-              {p.id}
+              {p.name}
             </button>
           ))}
           <button

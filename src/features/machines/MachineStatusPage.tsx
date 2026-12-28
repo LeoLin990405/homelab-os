@@ -14,7 +14,6 @@ import {
   runControlPlaneAction,
   type FleetHistorySample,
 } from "../../engine/api/controlPlaneApi";
-import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { MachineResourcePanel } from "../../components/MachineResourcePanel";
 import { MachineServicesSection } from "./MachineServicesSection";
 import { isOpenWrtRouterNode, OpenWrtRouterPanel } from "./OpenWrtRouterPanel";
@@ -247,13 +246,8 @@ function MachineActionControls({
   osInspectChips,
   ops,
   thermal,
-  busyAction,
   copiedId,
-  errMsg,
-  actionResult,
   onCopyCrossDesk,
-  onExec,
-  onCloseResult,
 }: {
   node: FleetNode;
   showWol: boolean;
@@ -261,137 +255,94 @@ function MachineActionControls({
   osInspectChips: OsInspectChip[];
   ops?: SpokeOpsHost;
   thermal?: SpokeThermalHost;
-  busyAction: string | null;
   copiedId: boolean;
-  errMsg: string;
-  actionResult: { title: string; data: unknown } | null;
   onCopyCrossDesk: () => void;
-  onExec: (action: string, args: Record<string, unknown>) => void;
-  onCloseResult: () => void;
 }) {
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+
+  const hints: Array<{ label: string; cmd: string }> = [];
+  if (showWol && !node.online) {
+    hints.push({
+      label: tr("远程唤醒此设备"),
+      cmd: `hl action run machine.wake '{"nodeId":"${node.id}","mac":"${node.mac}"}'`,
+    });
+  }
+  if (osInspectChips.length > 0) {
+    hints.push({
+      label: tr("巡检系统与可更新包"),
+      cmd: `hl action run machine.os_inspect '{"host":"${node.id}","kind":"${osInspectChips[0].kind}"}'`,
+    });
+  }
+  hints.push({
+    label: tr("检查内存与磁盘缓存"),
+    cmd: `hl action run machine.memory_inspect '{"host":"${node.id}"}'`,
+  });
+  if (thermal && ((node.tags ?? []).includes("macos") || typeof thermal.fanRpm === "number")) {
+    hints.push({
+      label: tr("查看或调节硬件风扇"),
+      cmd: `hl action run thermal.fan_control '{"host":"${thermal.host}","mode":"status"}'`,
+    });
+  } else if (thermal) {
+    hints.push({
+      label: tr("诊断硬件温控状态"),
+      cmd: `hl action run thermal.diagnose '{"host":"${thermal.host}"}'`,
+    });
+  }
+  if (isBrowserNode) {
+    hints.push({
+      label: tr("检查浏览器分身就绪态"),
+      cmd: `hl action run ops.ego_check '{"node":"${node.id.toLowerCase()}"}'`,
+    });
+  } else if (ops) {
+    hints.push({
+      label: tr("执行三层连通体检"),
+      cmd: `hl action run ops.tri_layer_status '{"only":"${ops.host}"}'`,
+    });
+  }
+
+  const copyCmd = async (cmd: string) => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedCmd(cmd);
+      window.setTimeout(() => setCopiedCmd((cur) => (cur === cmd ? null : cur)), 1800);
+    } catch (err) {
+      console.warn("Failed to copy host CLI hint", err);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-2.5 lg:col-span-6 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-6">
-      <span className="text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">{tr("运维与温控操作")}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {showWol && (
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={() => onExec("machine.wake", { mac: node.mac, nodeId: node.id })}
-            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-          >
-            {tr("WoL 远程唤醒")}
-          </button>
-        )}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
+          {tr("AI 运维指令参考（CLI / MCP）")}
+        </span>
         {node.crossdeskId && (
           <button
             type="button"
             onClick={onCopyCrossDesk}
-            className="u5-tactile u5-badge min-w-[126px] justify-center bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
+            className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
           >
-            {copiedId ? tr("已复制 CrossDesk ID") : tr("复制 CrossDesk ID")}
+            {copiedId ? tr("已复制远程码") : tr("远程码 {0}", node.crossdeskId)}
           </button>
-        )}
-        {isBrowserNode && (
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={() => onExec("ops.ego_check", { node: node.id.toLowerCase() })}
-            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-          >
-            {tr("Ego-lite 测活")}
-          </button>
-        )}
-        {osInspectChips.map((chip) => (
-          <button
-            key={chip.kind}
-            type="button"
-            disabled={busyAction !== null}
-            onClick={() => onExec("machine.os_inspect", { host: node.id, kind: chip.kind })}
-            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-          >
-            {chip.label}
-          </button>
-        ))}
-        {ops && (
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={() => onExec("ops.tri_layer_status", { only: ops.host })}
-            className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-          >
-            {tr("实时三层体检")}
-          </button>
-        )}
-        {thermal && (
-          <>
-            {((node.tags ?? []).includes("macos") || typeof thermal.fanRpm === "number") && (
-              <>
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => onExec("thermal.fan_control", { host: thermal.host, mode: "boost", ttlMin: 30 })}
-                  className="u5-tactile u5-badge bg-[var(--u5-blue-soft)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                >
-                  {tr("风扇: 强冷 72% (30m)")}
-                </button>
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => onExec("thermal.fan_control", { host: thermal.host, mode: "max", ttlMin: 15 })}
-                  className="u5-tactile u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                >
-                  {tr("风扇: 满速 95% (15m)")}
-                </button>
-                <button
-                  type="button"
-                  disabled={busyAction !== null}
-                  onClick={() => onExec("thermal.fan_control", { host: thermal.host, mode: "auto" })}
-                  className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-                >
-                  {tr("风扇: 还原自动")}
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => onExec("thermal.diagnose", { host: thermal.host })}
-              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-            >
-              {tr("实时温控诊断")}
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => onExec("thermal.set_policy", { host: thermal.host, thermal: "server_balanced", ttl: 120 })}
-              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-            >
-              {tr("温控: 均衡")}
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => onExec("thermal.set_policy", { host: thermal.host, thermal: "heavy_compute", ttl: 120 })}
-              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-            >
-              {tr("温控: 重算")}
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => onExec("thermal.set_policy", { host: thermal.host, thermal: "meeting_quiet", ttl: 120 })}
-              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-50"
-            >
-              {tr("温控: 静音")}
-            </button>
-          </>
         )}
       </div>
-      {errMsg && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{errMsg}</div>}
-      {actionResult && (
-        <StructuredResultView title={actionResult.title} data={actionResult.data} onClose={onCloseResult} />
-      )}
+      <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
+        {hints.slice(0, 4).map((h) => (
+          <div key={h.cmd} className="flex items-center justify-between gap-3 py-2 text-[length:var(--u5-fs-xs)]">
+            <div className="min-w-0">
+              <div className="font-medium text-[var(--u5-ink)]">{h.label}</div>
+              <div className="truncate u5-mono text-[var(--u5-ink-3)]">{h.cmd}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void copyCmd(h.cmd)}
+              className="u5-tactile shrink-0 text-[var(--u5-blue)] hover:underline"
+            >
+              {copiedCmd === h.cmd ? tr("已复制") : tr("复制给 AI")}
+            </button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -407,7 +358,6 @@ export function MachineStatusPage({
   autoTriage = false,
   onConsumedAutoTriage,
   onOpenPortal,
-  onOpenTerminal,
   onBack,
   headerExtra,
 }: {
@@ -428,14 +378,10 @@ export function MachineStatusPage({
   const [history, setHistory] = useState<FleetHistorySample[]>([]);
   const [liveHostDetail, setLiveHostDetail] = useState<SpokeHostDetail | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [actionResult, setActionResult] = useState<{ title: string; data: unknown } | null>(null);
-  const [errMsg, setErrMsg] = useState("");
   const [copiedId, setCopiedId] = useState(false);
 
   useEffect(() => {
     setLiveHostDetail(null);
-    setActionResult(null);
-    setErrMsg("");
     const ctrl = new AbortController();
     fetchFleetHistory(node.id, ctrl.signal)
       .then((res) => {
@@ -487,18 +433,13 @@ export function MachineStatusPage({
 
   const execAction = async (action: string, args: Record<string, unknown>) => {
     setBusyAction(action);
-    setErrMsg("");
-    setActionResult(null);
     try {
       const rec = await runControlPlaneAction(action, args);
       if (action === "machine.services" && rec.result && typeof rec.result === "object") {
         setLiveHostDetail(rec.result as SpokeHostDetail);
-      } else {
-        const kindTag = typeof args.kind === "string" ? ` (${args.kind})` : "";
-        setActionResult({ title: `${action}${kindTag} · ${node.id}`, data: rec.result ?? { ok: true, id: rec.id } });
       }
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : tr("操作失败"));
+      console.warn("Deep service probe failed", err);
     } finally {
       setBusyAction(null);
     }
@@ -549,33 +490,14 @@ export function MachineStatusPage({
 
           <div className="flex flex-wrap items-center gap-2">
             {headerExtra}
-            {onOpenTerminal && !(node.tags ?? []).includes("ap") && (
-              <button
-                type="button"
-                onClick={onOpenTerminal}
-                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
-              >
-                {tr("免密终端")}
-              </button>
-            )}
             {node.webUrl && /^https?:\/\//i.test(node.webUrl) && onOpenPortal && (
               <button
                 type="button"
                 onClick={onOpenPortal}
-                className="u5-btn u5-btn-primary h-[30px] text-[length:var(--u5-fs-xs)]"
-              >
-                {tr("站内工作台打开")}
-              </button>
-            )}
-            {node.webUrl && /^https?:\/\//i.test(node.webUrl) && (
-              <a
-                href={node.webUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
               >
-                {tr("打开 Web 控制台")}
-              </a>
+                {tr("站内工作台")}
+              </button>
             )}
           </div>
         </header>
@@ -695,13 +617,8 @@ export function MachineStatusPage({
               osInspectChips={osInspectChips}
               ops={ops}
               thermal={thermal}
-              busyAction={busyAction}
               copiedId={copiedId}
-              errMsg={errMsg}
-              actionResult={actionResult}
               onCopyCrossDesk={copyCrossDesk}
-              onExec={(act, args) => void execAction(act, args)}
-              onCloseResult={() => setActionResult(null)}
             />
           )}
         </section>

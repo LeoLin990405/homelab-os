@@ -4,6 +4,7 @@ import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../stor
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { SpokeHealthStrip } from "../overview/SpokeHealthStrip";
 import { DiscoveryPanel } from "./DiscoveryPanel";
+import { MachinesOverviewStrip } from "./MachinesOverviewStrip";
 import { MachineStatusPage } from "./MachineStatusPage";
 import { MachinesRankTable, type MachineSortKey } from "./MachinesRankTable";
 import { RemoteDesktopView } from "../portal/RemoteDesktopView";
@@ -17,16 +18,12 @@ function MachineCardItem({
   hd,
   nas,
   onSelect,
-  onOpenTerminal,
-  onOpenPortal,
 }: {
   node: FleetNode;
   th?: SpokeThermalHost;
   hd?: SpokeHostDetail;
   nas?: SpokeNASSnapshot;
   onSelect: () => void;
-  onOpenTerminal?: () => void;
-  onOpenPortal?: () => void;
 }) {
   const isStandby = !node.online && node.powerMode === "on-demand";
   const hot = node.maxTempC ?? node.tempC ?? th?.cpuMaxC;
@@ -56,8 +53,6 @@ function MachineCardItem({
     memPct !== null ||
     Boolean(topVol) ||
     svcCount > 0;
-  const canTerm = Boolean(onOpenTerminal && node.online && !(node.tags ?? []).includes("ap"));
-  const canWeb = Boolean(onOpenPortal && node.webUrl && /^https?:\/\//i.test(node.webUrl));
 
   return (
     <div
@@ -135,7 +130,7 @@ function MachineCardItem({
               {(node.failedUnits ?? 0) > 0 && (
                 <span className="text-[var(--u5-bad)]">{tr("异常单元 {0}", node.failedUnits!)}</span>
               )}
-              {node.crossdeskId && <span className="text-[var(--u5-ink-3)]">CD</span>}
+              {node.crossdeskId && <span className="text-[var(--u5-ink-3)]">{tr("远程桌面")}</span>}
             </div>
 
             {(memPct !== null || topVol) && (
@@ -175,46 +170,16 @@ function MachineCardItem({
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            <span className="truncate">{node.role || tr("网络 / Web 端点探活")}</span>
-            <span className="u5-mono shrink-0 text-[var(--u5-ok)]">HTTP OK</span>
+            <span className="truncate">{node.role || tr("网络端点监控")}</span>
+            <span className="shrink-0 text-[var(--u5-ok)]">{tr("探活正常")}</span>
           </div>
         )
       ) : (
-        isStandby &&
-        node.mac && (
+        isStandby && (
           <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("点击进入状态页 / WoL 唤醒")}
+            {tr("按需休眠中，需要时可由 AI 唤醒")}
           </div>
         )
-      )}
-
-      {(canTerm || canWeb) && (
-        <div className="flex items-center gap-1.5 border-t border-[var(--u5-hairline)] pt-2">
-          {canTerm && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenTerminal?.();
-              }}
-              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]"
-            >
-              {tr("终端")}
-            </button>
-          )}
-          {canWeb && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenPortal?.();
-              }}
-              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
-            >
-              {tr("工作台")}
-            </button>
-          )}
-        </div>
       )}
     </div>
   );
@@ -363,14 +328,14 @@ export function MachinesView({
   return (
     <div className="u5-pane-scroll flex-1">
       <div className="u5-studio-page">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--u5-hairline)] pb-4">
-          <div className="flex items-center gap-3">
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-col gap-1">
             <h1 className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
-              {tr("全网机器矩阵")}
+              {tr("全网设备看板")}
             </h1>
-            <span className="u5-mono u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">
-              {tr("{0}/{1} 在线", list.filter((n) => n.online).length, list.length)}
-            </span>
+            <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+              {tr("集中观测家庭服务器、NAS、桌面节点与云端 VPS 的实时态势，点击卡片查看详情")}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -401,15 +366,18 @@ export function MachinesView({
                 {tr("排行表")}
               </button>
             </div>
-            <div className="max-w-full overflow-x-auto">
-              {compact ? (
-                <OutlineSeg ariaLabel={tr("机器分组筛选")} value={groupFilter} onChange={setGroupFilter} options={options} />
-              ) : (
-                <CapsuleSeg value={groupFilter} onChange={setGroupFilter} options={options} />
-              )}
-            </div>
           </div>
         </header>
+
+        <MachinesOverviewStrip nodes={list} thermalByHost={thermalByHost} />
+
+        <div className="max-w-full overflow-x-auto">
+          {compact ? (
+            <OutlineSeg ariaLabel={tr("机器分组筛选")} value={groupFilter} onChange={setGroupFilter} options={options} />
+          ) : (
+            <CapsuleSeg value={groupFilter} onChange={setGroupFilter} options={options} />
+          )}
+        </div>
 
         <DiscoveryPanel />
 
@@ -445,8 +413,6 @@ export function MachinesView({
                       hd={hostDetailById.get(lowId)}
                       nas={nasById.get(lowId)}
                       onSelect={() => onSelectMachine(node.id)}
-                      onOpenTerminal={onOpenTerminal ? () => onOpenTerminal(node.id) : undefined}
-                      onOpenPortal={onOpenPortal ? () => onOpenPortal(node.id) : undefined}
                     />
                   );
                 })}

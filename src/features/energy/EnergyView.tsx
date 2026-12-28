@@ -2,11 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import {
   fetchFleetEnergy,
-  fetchPortalApps,
   updateEnergyConfig,
   type EnergyPlugItem,
   type FleetEnergyResponse,
-  type PortalAppItem,
 } from "../../engine/api/controlPlaneApi";
 import {
   buildPlugShareSegments,
@@ -14,13 +12,11 @@ import {
   formatCurrency,
   formatKwh,
   formatPowerW,
-  resolveSmartHomePortalTargets,
   sortPlugsByPower,
   type PlugShareSegment,
 } from "./energyHelpers";
 
 let cachedEnergyData: FleetEnergyResponse | null = null;
-let cachedPortalList: PortalAppItem[] = [];
 
 function EnergyPowerChart({
   data,
@@ -33,7 +29,7 @@ function EnergyPowerChart({
     <div className="flex flex-col gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-          {tr("24h 实时功率趋势")}
+          {tr("24 小时功率趋势")}
         </span>
         {geom.count > 0 && (
           <div className="flex flex-wrap items-center gap-3 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
@@ -314,7 +310,7 @@ function EnergyPlugRow({
             </span>
             <span className="text-[var(--u5-ink-3)]">
               {typeof plug.tempC === "number" ? `${Math.round(plug.tempC)}°C` : "-"}
-              {" · "}LQI {typeof plug.lqi === "number" ? plug.lqi : "-"}
+              {" · "}{tr("信号")} {typeof plug.lqi === "number" ? plug.lqi : "-"}
             </span>
           </div>
         </div>
@@ -323,13 +319,8 @@ function EnergyPlugRow({
   );
 }
 
-export function EnergyView({
-  onOpenPortal,
-}: {
-  onOpenPortal?: (appId: string) => void;
-}) {
+export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
   const [data, setData] = useState<FleetEnergyResponse | null>(() => cachedEnergyData);
-  const [portalApps, setPortalApps] = useState<PortalAppItem[]>(() => cachedPortalList);
   const [loadPhase, setLoadPhase] = useState<"initial" | "refresh" | "idle">(() =>
     cachedEnergyData ? "idle" : "initial",
   );
@@ -359,17 +350,6 @@ export function EnergyView({
 
   useEffect(() => {
     loadEnergy(false);
-    const ctrl = new AbortController();
-    fetchPortalApps(ctrl.signal)
-      .then((res) => {
-        if (!ctrl.signal.aborted) {
-          cachedPortalList = res.apps ?? [];
-          setPortalApps(cachedPortalList);
-        }
-      })
-      .catch((err) => {
-        if (!ctrl.signal.aborted) console.warn("Failed to load portal apps for energy view", err);
-      });
     const timer = window.setInterval(() => {
       fetchFleetEnergy(false)
         .then((res) => {
@@ -379,7 +359,6 @@ export function EnergyView({
         .catch((err) => console.warn("Background energy poll failed", err));
     }, 30000);
     return () => {
-      ctrl.abort();
       window.clearInterval(timer);
     };
   }, [loadEnergy]);
@@ -388,7 +367,6 @@ export function EnergyView({
   const subPlugs = useMemo(() => sortedPlugs.filter((p) => p.excludedFromTotal), [sortedPlugs]);
   const segments = useMemo(() => buildPlugShareSegments(sortedPlugs), [sortedPlugs]);
   const colorByPlug = useMemo(() => new Map(segments.map((s) => [s.id, s.colorVar])), [segments]);
-  const portalTargets = useMemo(() => resolveSmartHomePortalTargets(portalApps), [portalApps]);
 
   const handleSaveTariff = async () => {
     const val = Number(tariffDraft);
@@ -430,27 +408,16 @@ export function EnergyView({
   return (
     <div className="u5-pane-scroll flex-1">
       <div className="u5-studio-page">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--u5-hairline)] pb-4">
+        <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
-              {tr("机房功耗与用电监控")}
+              {tr("机房功耗与用电看板")}
             </h1>
             <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-              {tr("实时汇聚 Zigbee2MQTT 智能计量插座功率、24h 负荷曲线与电费估算（仅只读监控，防止误断电）")}
+              {tr("只读观测主进线功率、串联支路去重读数、24 小时负荷曲线与电费估算，防误断电")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {onOpenPortal &&
-              portalTargets.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => onOpenPortal(t.appId ?? "")}
-                  className="u5-btn u5-btn-secondary h-[30px] px-2.5 text-[length:var(--u5-fs-xs)]"
-                >
-                  {t.key === "xzg" ? tr("XZG 网关") : t.label}
-                </button>
-              ))}
             <button
               type="button"
               onClick={() => {
@@ -459,13 +426,13 @@ export function EnergyView({
               }}
               className="u5-btn u5-btn-secondary h-[30px] px-3 text-[length:var(--u5-fs-xs)]"
             >
-              {tr("电价与命名")}
+              {tr("电价设置")}
             </button>
             <button
               type="button"
               disabled={loadPhase !== "idle"}
               onClick={() => loadEnergy(true)}
-              className="u5-btn u5-btn-primary h-[30px] px-3 text-[length:var(--u5-fs-xs)]"
+              className="u5-btn u5-btn-secondary h-[30px] px-3 text-[length:var(--u5-fs-xs)]"
             >
               {loadPhase === "refresh" ? tr("刷新中…") : tr("刷新")}
             </button>
