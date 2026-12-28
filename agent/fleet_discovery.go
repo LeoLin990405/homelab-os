@@ -359,18 +359,6 @@ func attachMachineInterfaces(
 			})
 			seenIP[primaryIP] = true
 		}
-		for _, extra := range cfg.ExtraIPs {
-			eip := hostIPOnly(extra)
-			if eip != "" && !seenIP[eip] {
-				ifaces = append(ifaces, model.FleetInterfaceTelemetry{
-					Label:  "扩展网口",
-					IP:     eip,
-					Kind:   "wired",
-					Online: false,
-				})
-				seenIP[eip] = true
-			}
-		}
 		if matchedPeer != nil && matchedPeer.TailscaleIP != "" && !seenIP[matchedPeer.TailscaleIP] {
 			uplink := "Tailscale 直连"
 			if matchedPeer.DirectIP == "" && matchedPeer.Relay != "" {
@@ -384,6 +372,24 @@ func attachMachineInterfaces(
 				Online: matchedPeer.Online,
 			})
 			seenIP[matchedPeer.TailscaleIP] = true
+		}
+		for _, extra := range cfg.ExtraIPs {
+			eip := hostIPOnly(extra)
+			if eip != "" && !seenIP[eip] {
+				kind := "wired"
+				label := "扩展网口"
+				if strings.HasPrefix(eip, "100.") {
+					kind = "tailscale"
+					label = "Tailscale 隧道"
+				}
+				ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+					Label:  label,
+					IP:     eip,
+					Kind:   kind,
+					Online: false,
+				})
+				seenIP[eip] = true
+			}
 		}
 		if oob, ok := oobByParent[lowID]; ok {
 			oobIP := hostIPOnly(oob.Host)
