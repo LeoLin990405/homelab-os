@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { FleetNode, SpokeKnowledgeSnapshot, SpokeOpsHost } from "../../types/network";
+import type { FleetNode, SpokeK3sSnapshot, SpokeKnowledgeSnapshot, SpokeOpsHost } from "../../types/network";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { fmtCompactRate } from "../../lib/format";
 import {
@@ -362,6 +362,40 @@ function CommandQuickActions({
   );
 }
 
+function K3sKpiCell({
+  k3s,
+  nodes,
+  onClick,
+}: {
+  k3s?: SpokeK3sSnapshot;
+  nodes: FleetNode[];
+  onClick: () => void;
+}) {
+  const k3sFleet = nodes.filter(
+    (n) => (n.tags ?? []).some((t) => t.toLowerCase() === "k3s") || (n.group ?? "").toLowerCase().includes("k3s"),
+  );
+  const sleeping = k3sFleet.length > 0 && k3sFleet.every((n) => !n.online);
+  return (
+    <button type="button" onClick={onClick} className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]">
+      <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("K3s 与容器")}</span>
+      <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
+        {sleeping
+          ? `0/${k3sFleet.length} ${tr("节点")}`
+          : k3s
+            ? `${k3s.readyNodes}/${k3s.nodeCount} ${tr("节点")}`
+            : tr("待同步")}
+      </span>
+      <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+        {sleeping
+          ? tr("低功耗休眠中")
+          : k3s
+            ? `${k3s.runningPods}/${k3s.totalPods} Pod · ${k3s.longhorn?.length ?? 0} Longhorn`
+            : "-"}
+      </span>
+    </button>
+  );
+}
+
 function KnowledgeKpiCell({ knowledge, onClick }: { knowledge?: SpokeKnowledgeSnapshot; onClick: () => void }) {
   const primary = knowledge?.lancedb?.online
     ? `${knowledge.lancedb.chunks.toLocaleString("en-US")} Lance`
@@ -599,15 +633,7 @@ export function CommandCenterView({
             </span>
           </button>
 
-          <button type="button" onClick={onOpenCompute} className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]">
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("K3s 与容器")}</span>
-            <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-              {k3s ? `${k3s.readyNodes}/${k3s.nodeCount} ${tr("节点")}` : tr("待同步")}
-            </span>
-            <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              {k3s ? `${k3s.runningPods}/${k3s.totalPods} Pod · ${k3s.longhorn?.length ?? 0} Longhorn` : "-"}
-            </span>
-          </button>
+          <K3sKpiCell k3s={k3s} nodes={nodes} onClick={onOpenCompute} />
 
           <KnowledgeKpiCell knowledge={knowledge} onClick={onOpenStorage} />
 

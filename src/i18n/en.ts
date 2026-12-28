@@ -3246,4 +3246,5 @@ export const EN: Record<string, string> = {
   "{0} 个策略组": "{0} policy groups",
   "K3s 集群当前处于低功耗休眠（0/{0} 节点在线）": "K3s cluster is in low-power sleep (0/{0} nodes online)",
   "下方为休眠前最后一次集群快照，唤醒全力模式后自动恢复实时同步": "Showing last pre-sleep snapshot; live sync resumes when Full Mode is restored",
+  "低功耗休眠中": "Sleeping (Low-Power)",
 };

@@ -347,6 +347,10 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
     if (nas.online) nasOnline += 1;
   }
   const k3s = state.snap.spoke?.k3s;
+  const k3sFleet = fleet.filter(
+    (n) => (n.tags ?? []).some((t) => t.toLowerCase() === "k3s") || (n.group ?? "").toLowerCase().includes("k3s"),
+  );
+  const k3sAllSleeping = k3sFleet.length > 0 && k3sFleet.every((n) => !n.online);
   return {
     routerTempC,
     powerWatts,
@@ -355,8 +359,8 @@ const selectShellTelemetry = (state: TelemetryState): ShellTelemetrySlice => {
     fleetTotal: fleet.length,
     nasOnline,
     nasTotal: nasList.length,
-    k3sReady: k3s?.readyNodes ?? 0,
-    k3sTotal: k3s?.nodeCount ?? 0,
+    k3sReady: k3sAllSleeping ? 0 : (k3s?.readyNodes ?? 0),
+    k3sTotal: k3sAllSleeping ? k3sFleet.length : (k3s?.nodeCount ?? 0),
     freshness: state.snap.freshness,
   };
 };
