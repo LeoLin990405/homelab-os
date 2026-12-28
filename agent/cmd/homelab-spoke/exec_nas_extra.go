@@ -44,10 +44,10 @@ func enrichNASDiskHealth(ctx context.Context, profile string, profiles []string,
 	// otherwise sleeping drives wake up every 60 seconds.
 	powerStates := fetchNASHDDPowerStates(ctx, profile)
 
-	limit := min(len(disks), 8)
+	smartDispatched := 0
 	sem := make(chan struct{}, 3)
 	var wg sync.WaitGroup
-	for i := 0; i < limit; i++ {
+	for i := range disks {
 		name := strings.TrimSpace(disks[i].Name)
 		if name == "" {
 			continue
@@ -62,7 +62,14 @@ func enrichNASDiskHealth(ctx context.Context, profile string, profiles []string,
 			continue
 		} else if strings.HasPrefix(low, "sd") || strings.HasPrefix(low, "hd") {
 			continue
+		} else {
+			// Skip virtual RAID/DM/loop/eMMC devices for SMART health queries.
+			continue
 		}
+		if smartDispatched >= 8 {
+			continue
+		}
+		smartDispatched++
 		wg.Add(1)
 		go func(idx int) {
 			defer recoverTask("nas.smart")
