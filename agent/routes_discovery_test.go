@@ -112,3 +112,26 @@ func TestDiscoveryAdoptAndIgnoreRoutes(t *testing.T) {
 		t.Fatalf("unexpected ignore response: %s", rec3.Body.String())
 	}
 }
+
+func TestDiscoveryDeduplicatesSleepingTailscalePeerViaMetricsURL(t *testing.T) {
+	site := &config.SiteConfig{
+		FleetNodes: []config.FleetNodeConfig{
+			{
+				ID:         "k3s-a",
+				Name:       "Ubuntu K3s-A",
+				Host:       "192.0.2.10",
+				MetricsURL: "http://100.64.0.10:9100/metrics",
+				WolMAC:     "02:00:00:00:00:10",
+			},
+		},
+	}
+	// Sleeping peer has no DirectIP, only TailscaleIP matching metricsUrl.
+	peers := []tailscalePeerEntry{
+		{HostName: "lab-k3s-a", TailscaleIP: "100.64.0.10", OS: "linux", Online: false},
+		{HostName: "new-box", TailscaleIP: "100.64.0.99", OS: "linux", Online: true},
+	}
+	got := buildDiscoveredMachines(site, nil, nil, peers, map[string]bool{})
+	if len(got) != 1 || got[0].PrimaryIP != "100.64.0.99" {
+		t.Fatalf("expected sleeping peer matching metricsUrl to be deduplicated, got %+v", got)
+	}
+}

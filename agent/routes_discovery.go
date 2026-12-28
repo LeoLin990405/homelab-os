@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -169,6 +170,18 @@ func isBlockedDiscovery(site *config.SiteConfig, tokens ...string) bool {
 	return false
 }
 
+func urlHostIP(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u == nil {
+		return ""
+	}
+	return hostIPOnly(u.Hostname())
+}
+
 func collectKnownSets(site *config.SiteConfig, nodes []FleetNodeTelemetry) (ips, macs, ids map[string]bool) {
 	ips = make(map[string]bool, 64)
 	macs = make(map[string]bool, 64)
@@ -198,7 +211,15 @@ func collectKnownSets(site *config.SiteConfig, nodes []FleetNodeTelemetry) (ips,
 					ips[ip] = true
 				}
 			}
+			for _, rawURL := range []string{fn.MetricsURL, fn.URL, fn.WebURL} {
+				if ip := urlHostIP(rawURL); ip != "" {
+					ips[ip] = true
+				}
+			}
 			if m := strings.ToUpper(strings.TrimSpace(fn.MAC)); m != "" {
+				macs[m] = true
+			}
+			if m := strings.ToUpper(strings.TrimSpace(fn.WolMAC)); m != "" {
 				macs[m] = true
 			}
 			for _, em := range fn.ExtraMACs {
