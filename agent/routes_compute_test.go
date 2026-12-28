@@ -560,3 +560,48 @@ func TestHomeTopologySecondaryAPWithCGNATMultiRouter(t *testing.T) {
 		t.Fatalf("expected routers=3 secondaryClients=1, got %+v", resp.Summary)
 	}
 }
+
+func TestTopologyHomeDeduplicatesVXLANBridgedPrimarySubnetClients(t *testing.T) {
+	a, h := buildV41TestAgent(t)
+	// Simulate an L2 VXLAN-bridged secondary router (router-2) whose ARP table sees primary LAN (192.0.2.0/24) peers.
+	a.cache.spoke.RouterClients["router-2"] = []model.SpokeRouterClient{
+		{IP: "192.0.2.1", MAC: "02:00:00:00:00:01", Hostname: "primary-gw", Online: true, Source: "arp"},
+		{IP: "192.0.2.11", MAC: "02:00:00:00:00:11", Hostname: "k3s-idle", Online: true, Source: "arp"},
+		{IP: "192.0.2.99", MAC: "02:00:00:00:00:99", Hostname: "upstairs-mac", Online: true, Source: "arp"},
+	}
+
+	rec := httptest.NewRecorder()
+	h.handleV2TopologyHome(rec, httptest.NewRequest(http.MethodGet, "/api/v2/topology/home", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("topology/home want 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK      bool           `json:"ok"`
+		Summary map[string]int `json:"summary"`
+		Tree    HomeTopoNode   `json:"tree"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.OK {
+		t.Fatalf("decode topology/home: %v", err)
+	}
+
+	var r2 *HomeTopoNode
+	var walk func(*HomeTopoNode)
+	walk = func(n *HomeTopoNode) {
+		if n.ID == "router-2" {
+			cp := *n
+			r2 = &cp
+		}
+		for i := range n.Children {
+			walk(&n.Children[i])
+		}
+	}
+	walk(&resp.Tree)
+	if r2 == nil {
+		t.Fatalf("router-2 missing from topology tree")
+	}
+	for _, ch := range r2.Children {
+		if strings.HasPrefix(ch.ID, "router-2-client-192-0-2-") {
+			t.Fatalf("bridged primary-subnet client must not duplicate under router-2: %+v", ch)
+		}
+	}
+}

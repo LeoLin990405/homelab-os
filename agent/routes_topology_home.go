@@ -556,6 +556,10 @@ func attachSecondaryRouterClients(
 ) int {
 	secondaryClientsCount := 0
 	zoneTags := fleetNodeZoneTags(site)
+	primaryPrefix := ""
+	if site != nil {
+		primaryPrefix = ipv4Slash24(site.GatewayIP)
+	}
 	attachedAP := make(map[string]bool)
 	for i := range b.secondaryRouters {
 		rid := b.secondaryRouters[i].ID
@@ -596,6 +600,9 @@ func attachSecondaryRouterClients(
 			ip := strings.TrimSpace(rc.IP)
 			mac := strings.TrimSpace(rc.MAC)
 			nm := normTopoMAC(mac)
+			if primaryPrefix != "" && ip != "" && ipv4Slash24(ip) == primaryPrefix {
+				continue
+			}
 			if (ip != "" && secIPs[ip]) || (nm != "" && secMACs[nm]) {
 				continue
 			}
