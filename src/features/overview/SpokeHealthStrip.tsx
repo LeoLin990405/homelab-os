@@ -1,15 +1,39 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import type { SpokeSnapshot } from "../../types/network";
+import type { FleetNode, SpokeSnapshot } from "../../types/network";
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
-import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
+import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
+import {
+  resolveOpsDetailText,
+  resolveThermalDriver,
+  resolveThermalGuardStatus,
+  resolveThermalPolicy,
+} from "../../semantic/index.ts";
 
-const BROWSER_FLEET = [
-  { id: "m5", label: "MacBook Pro M5", getRole: () => tr("日常交互 / 扫码 / 2FA") },
-  { id: "m4a", label: "Mac mini M4a", getRole: () => tr("24×7 后台定时网页首选") },
-  { id: "n305", label: "Win11 N305", getRole: () => tr("微信联动 / 独立第二账号") },
-  { id: "nucbox", label: "Win11 NucBox", getRole: () => tr("网银与 Windows 专属插件") },
-] as const;
+const BROWSER_ROLES: Array<{ id: string; fallbackName: string; getRole: () => string }> = [
+  { id: "m5", fallbackName: "MacBook Pro M5", getRole: () => tr("日常交互 / 扫码 / 双重验证") },
+  { id: "m4a", fallbackName: "Mac mini M4a", getRole: () => tr("全天候后台定时网页首选") },
+  { id: "n305", fallbackName: "Windows N305", getRole: () => tr("微信联动 / 独立第二账号") },
+  { id: "nucbox", fallbackName: "Omarchy NucBox (N100)", getRole: () => tr("独立浏览器分身与插件环境") },
+];
+
+function selectFleetNodes(state: TelemetryState) {
+  return { fleetNodes: state.snap.fleetNodes ?? [] };
+}
+
+function buildFleetLookup(nodes: FleetNode[]): Map<string, FleetNode> {
+  const map = new Map<string, FleetNode>();
+  for (const n of nodes) {
+    if (n.id) map.set(n.id.toLowerCase(), n);
+  }
+  return map;
+}
+
+function findFleetNode(map: Map<string, FleetNode>, host: string): FleetNode | undefined {
+  const k = (host || "").trim().toLowerCase();
+  if (!k) return undefined;
+  return map.get(k) || map.get(k.replace(/-direct$/, ""));
+}
 
 export function SpokeHealthStrip({
   spoke,
@@ -18,45 +42,27 @@ export function SpokeHealthStrip({
   spoke?: SpokeSnapshot;
   compact?: boolean;
 }) {
+  const { fleetNodes } = useTelemetrySlice(selectFleetNodes, shallowEqual);
   const [pane, setPane] = useState<"thermal" | "ops" | "browser">("thermal");
-  const [busyNode, setBusyNode] = useState<string | null>(null);
-  const [checkResults, setCheckResults] = useState<Record<string, { ok: boolean; text: string }>>({});
   const thermal = spoke?.thermal ?? [];
   const ops = spoke?.ops ?? [];
+
+  const fleetLookup = useMemo(() => buildFleetLookup(fleetNodes), [fleetNodes]);
+  const opsByHost = useMemo(() => new Map(ops.map((o) => [o.host.toLowerCase(), o])), [ops]);
+
   if (thermal.length === 0 && ops.length === 0) return null;
-
-  const opsByHost = new Map(ops.map((o) => [o.host.toLowerCase(), o]));
-
-  const runBrowserCheck = async (nodeId: string) => {
-    setBusyNode(nodeId);
-    try {
-      const rec = await runControlPlaneAction("ops.ego_check", { node: nodeId });
-      const res = rec.result as { ready?: boolean; output?: string } | undefined;
-      setCheckResults((prev) => ({
-        ...prev,
-        [nodeId]: { ok: Boolean(res?.ready), text: res?.ready ? tr("就绪") : tr("异常") },
-      }));
-    } catch (err) {
-      setCheckResults((prev) => ({
-        ...prev,
-        [nodeId]: { ok: false, text: err instanceof Error ? err.message.slice(0, 32) : tr("异常") },
-      }));
-    } finally {
-      setBusyNode(null);
-    }
-  };
 
   const opts = [
     { id: "thermal" as const, label: `${tr("硬件温控")} (${thermal.length})` },
-    { id: "ops" as const, label: `${tr("三层运维态")} (${ops.length})` },
-    { id: "browser" as const, label: `${tr("浏览器分身")} (${BROWSER_FLEET.length})` },
+    { id: "ops" as const, label: `${tr("连通与控制通道")} (${ops.length})` },
+    { id: "browser" as const, label: `${tr("浏览器分身")} (${BROWSER_ROLES.length})` },
   ];
 
   return (
     <section className="flex flex-col gap-3 border-t border-[var(--u5-hairline)] pt-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="u5-sec-title">{tr("Spoke 深度遥测")}</span>
+          <span className="u5-sec-title">{tr("硬件温控与运维巡检")}</span>
           {spoke?.stale && (
             <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-warn)]">
               {tr("缓存陈旧")}
@@ -64,7 +70,7 @@ export function SpokeHealthStrip({
           )}
         </div>
         {compact ? (
-          <OutlineSeg ariaLabel={tr("Spoke 遥测切换")} value={pane} onChange={setPane} options={opts} />
+          <OutlineSeg ariaLabel={tr("巡检视角切换")} value={pane} onChange={setPane} options={opts} />
         ) : (
           <CapsuleSeg value={pane} onChange={setPane} options={opts} />
         )}
@@ -73,35 +79,55 @@ export function SpokeHealthStrip({
       {pane === "thermal" && (
         <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-hairline)] sm:grid-cols-2 lg:grid-cols-4">
           {thermal.map((t) => {
-            const hot = (t.cpuMaxC ?? 0) >= 75 || (t.storageMaxC ?? 0) >= 60;
+            const node = findFleetNode(fleetLookup, t.host);
+            const displayName = node?.name || t.host;
+            const hasReading =
+              typeof t.cpuMaxC === "number" ||
+              typeof t.gpuMaxC === "number" ||
+              typeof t.storageMaxC === "number" ||
+              typeof t.fanRpm === "number" ||
+              typeof t.batteryPct === "number";
+            const isStandby = Boolean(node && !node.online && node.powerMode === "on-demand");
+            const isHot = (t.cpuMaxC ?? 0) >= 75 || (t.storageMaxC ?? 0) >= 60;
+            const guard = resolveThermalGuardStatus({
+              hardGuard: t.hardGuard,
+              isHot,
+              isStandby,
+              hasReading,
+            });
+            const driverLabel = resolveThermalDriver(t.driver);
+            const policyLabel = resolveThermalPolicy(t.policy);
+            const footerText = [driverLabel, policyLabel].filter(Boolean).join(" · ");
+            const rawFooter = [t.driver, t.policy].filter(Boolean).join(" · ");
+
             return (
               <div key={t.host} className="flex flex-col gap-1.5 bg-[var(--u5-surface)] p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="u5-mono text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {t.host}
+                  <span className="truncate text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]" title={t.host}>
+                    {displayName}
                   </span>
-                  <span
-                    className={`u5-mono whitespace-nowrap text-[length:var(--u5-fs-xs)] ${
-                      t.hardGuard && t.hardGuard !== "clear"
-                        ? "text-[var(--u5-bad)]"
-                        : hot
-                          ? "text-[var(--u5-warn)]"
-                          : "text-[var(--u5-ok)]"
-                    }`}
-                  >
-                    {t.hardGuard || "clear"}
+                  <span className={`whitespace-nowrap text-[length:var(--u5-fs-xs)] font-medium ${guard.toneCls}`}>
+                    {guard.label}
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-0.5 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                  {typeof t.cpuMaxC === "number" && <span>CPU {Math.round(t.cpuMaxC)}°C</span>}
-                  {typeof t.gpuMaxC === "number" && <span>GPU {Math.round(t.gpuMaxC)}°C</span>}
-                  {typeof t.storageMaxC === "number" && <span>SSD {Math.round(t.storageMaxC)}°C</span>}
-                  {typeof t.fanRpm === "number" && <span>{t.fanRpm} RPM</span>}
-                  {typeof t.batteryPct === "number" && <span>{t.batteryPct}%</span>}
-                </div>
-                {t.driver && (
-                  <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                    {t.driver}{t.policy ? ` · ${t.policy}` : ""}
+
+                {hasReading ? (
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                    {typeof t.cpuMaxC === "number" && <span>{tr("处理器")} {Math.round(t.cpuMaxC)}°C</span>}
+                    {typeof t.gpuMaxC === "number" && <span>{tr("显卡")} {Math.round(t.gpuMaxC)}°C</span>}
+                    {typeof t.storageMaxC === "number" && <span>{tr("硬盘")} {Math.round(t.storageMaxC)}°C</span>}
+                    {typeof t.fanRpm === "number" && <span>{tr("风扇 {0} 转", t.fanRpm)}</span>}
+                    {typeof t.batteryPct === "number" && <span>{tr("电量 {0}%", t.batteryPct)}</span>}
+                  </div>
+                ) : (
+                  <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                    {isStandby ? tr("设备已休眠，暂停温控采集") : tr("暂未读取到温度传感器数据")}
+                  </span>
+                )}
+
+                {footerText && (
+                  <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]" title={rawFooter}>
+                    {footerText}
                   </span>
                 )}
               </div>
@@ -113,29 +139,54 @@ export function SpokeHealthStrip({
       {pane === "ops" && (
         <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-hairline)] sm:grid-cols-2 lg:grid-cols-4">
           {ops.map((o) => {
+            const node = findFleetNode(fleetLookup, o.host);
+            const displayName = node?.name || o.host;
+            const isStandby = Boolean(node && !node.online && node.powerMode === "on-demand" && !o.sshOk);
             const hasDup = Boolean(o.detail && o.detail.includes("DUP!"));
+            const detailText = resolveOpsDetailText(o.detail);
+            const dotCls = isStandby
+              ? "bg-[var(--u5-offline)]"
+              : hasDup || o.locked
+                ? "bg-[var(--u5-warn)]"
+                : o.sshOk
+                  ? "bg-[var(--u5-ok)]"
+                  : "bg-[var(--u5-bad)]";
+
             return (
               <div key={o.host} className="flex flex-col gap-1.5 bg-[var(--u5-surface)] p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="u5-mono text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {o.host}
+                  <span className="truncate text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]" title={o.host}>
+                    {displayName}
                   </span>
-                  <span className={`h-2 w-2 rounded-full ${hasDup || o.locked ? "bg-[var(--u5-warn)]" : o.sshOk ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${dotCls}`} />
                 </div>
-                <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 u5-mono text-[length:var(--u5-fs-xs)]">
-                  <span className={o.sshOk ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>SSH</span>
-                  <span className={hasDup ? "text-[var(--u5-warn)]" : o.crossdeskOk ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}>
-                    {hasDup ? "CrossDesk DUP!" : "CrossDesk"}
+
+                {isStandby ? (
+                  <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                    {tr("按需休眠，唤醒后自动恢复通道")}
                   </span>
-                  {typeof o.egoOk === "boolean" && (
-                    <span className={o.egoOk ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}>Ego</span>
-                  )}
-                  {o.locked === true && <span className="text-[var(--u5-warn)]">{tr("已锁屏")}</span>}
-                </div>
-                {o.detail && (
-                  <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                    {o.detail}
-                  </span>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[length:var(--u5-fs-xs)]">
+                      <span className={o.sshOk ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
+                        {o.sshOk ? tr("命令行正常") : tr("命令行断开")}
+                      </span>
+                      <span className={hasDup ? "text-[var(--u5-warn)]" : o.crossdeskOk ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}>
+                        {hasDup ? tr("远程桌面冲突") : o.crossdeskOk ? tr("远程桌面就绪") : tr("无远程桌面")}
+                      </span>
+                      {typeof o.egoOk === "boolean" && (
+                        <span className={o.egoOk ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}>
+                          {o.egoOk ? tr("分身在线") : tr("分身未启动")}
+                        </span>
+                      )}
+                      {o.locked === true && <span className="text-[var(--u5-warn)]">{tr("已锁屏")}</span>}
+                    </div>
+                    {detailText && (
+                      <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]" title={o.detail}>
+                        {detailText}
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
             );
@@ -145,33 +196,42 @@ export function SpokeHealthStrip({
 
       {pane === "browser" && (
         <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-          {BROWSER_FLEET.map((b, idx) => {
+          {BROWSER_ROLES.map((b, idx) => {
+            const node = findFleetNode(fleetLookup, b.id);
+            const displayName = node?.name || b.fallbackName;
             const o = opsByHost.get(b.id);
-            const probe = checkResults[b.id];
-            const ready = o?.sshOk && o?.egoOk && !o?.locked;
+            const isStandby = Boolean(node && !node.online && node.powerMode === "on-demand");
+            const ready = Boolean(o?.sshOk && o?.egoOk && !o?.locked);
+            const statusText = o?.locked
+              ? tr("桌面已锁屏")
+              : ready
+                ? tr("分身就绪")
+                : isStandby
+                  ? tr("按需休眠")
+                  : tr("未连接");
+            const statusCls = o?.locked
+              ? "text-[var(--u5-warn)]"
+              : ready
+                ? "text-[var(--u5-ok)]"
+                : "text-[var(--u5-ink-3)]";
+
             return (
-              <div key={b.id} className={`flex flex-col justify-between gap-2.5 py-3.5 ${idx > 0 ? "lg:pl-5" : ""} ${idx < 3 ? "lg:pr-5" : ""}`}>
+              <div
+                key={b.id}
+                className={`flex flex-col justify-between gap-2 py-3.5 ${idx > 0 ? "lg:pl-5" : ""} ${idx < 3 ? "lg:pr-5" : ""}`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${o?.locked ? "bg-[var(--u5-warn)]" : ready ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-ink-3)]"}`} />
-                    <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{b.label}</span>
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${o?.locked ? "bg-[var(--u5-warn)]" : ready ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-offline)]"}`} />
+                    <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                      {displayName}
+                    </span>
                   </div>
-                  <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{b.id}</span>
-                </div>
-                <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{b.getRole()}</span>
-                <div className="flex items-center justify-between gap-2 pt-1 text-[length:var(--u5-fs-xs)]">
-                  <span className={`u5-mono whitespace-nowrap ${probe ? (probe.ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]") : o?.locked ? "text-[var(--u5-warn)]" : ready ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}>
-                    {probe ? probe.text : o?.locked ? tr("已锁屏") : ready ? "Ego-lite OK" : tr("离线")}
+                  <span className={`shrink-0 text-[length:var(--u5-fs-xs)] font-medium ${statusCls}`}>
+                    {statusText}
                   </span>
-                  <button
-                    type="button"
-                    disabled={busyNode !== null}
-                    onClick={() => void runBrowserCheck(b.id)}
-                    className="u5-tactile u5-badge min-w-[52px] justify-center bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)] disabled:opacity-40"
-                  >
-                    {busyNode === b.id ? "…" : tr("测活")}
-                  </button>
                 </div>
+                <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{b.getRole()}</span>
               </div>
             );
           })}

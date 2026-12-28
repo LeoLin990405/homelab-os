@@ -200,3 +200,60 @@ export function resolvePortPurpose(port: number, process?: string): string {
   if (process) return resolveServiceOrProcess(process).label;
   return tr("系统服务端口");
 }
+
+export function resolveThermalDriver(driver?: string): string {
+  const d = (driver || "").trim().toLowerCase();
+  if (!d) return "";
+  if (d === "macos-smc") return tr("苹果本机温控");
+  if (d === "macos-smc-ssh") return tr("苹果远程温控");
+  if (d === "linux-sysfs" || d === "linux-sysfs-ssh") return tr("Linux 硬件传感");
+  if (d === "router-sysfs" || d === "router-sysfs-ssh") return tr("路由器温度传感");
+  if (d.startsWith("windows")) return tr("Windows 硬件传感");
+  if (d.includes("ipmi") || d.includes("ilo")) return tr("服务器带外传感");
+  return driver!.trim();
+}
+
+export function resolveThermalPolicy(policy?: string): string {
+  const p = (policy || "").trim().toLowerCase();
+  if (!p) return "";
+  if (p === "server_balanced" || p === "balanced") return tr("均衡散热策略");
+  if (p === "quiet" || p === "silent") return tr("静音温控策略");
+  if (p === "performance" || p === "full" || p === "turbo") return tr("强冷散热策略");
+  if (p === "low_power" || p === "sleep" || p === "eco") return tr("节能温控策略");
+  return policy!.trim();
+}
+
+export function resolveThermalGuardStatus(opts: {
+  hardGuard?: string;
+  isHot?: boolean;
+  isStandby?: boolean;
+  hasReading?: boolean;
+}): { label: string; toneCls: string } {
+  if (opts.isStandby && !opts.hasReading) {
+    return { label: tr("按需休眠"), toneCls: "text-[var(--u5-ink-3)]" };
+  }
+  if (!opts.hasReading) {
+    return { label: tr("暂未采集"), toneCls: "text-[var(--u5-ink-3)]" };
+  }
+  const g = (opts.hardGuard || "").trim().toLowerCase();
+  if (g && g !== "clear" && g !== "ok" && g !== "normal") {
+    return { label: tr("过热保护"), toneCls: "text-[var(--u5-bad)]" };
+  }
+  if (opts.isHot) {
+    return { label: tr("温度偏高"), toneCls: "text-[var(--u5-warn)]" };
+  }
+  return { label: tr("正常"), toneCls: "text-[var(--u5-ok)]" };
+}
+
+export function resolveOpsDetailText(detail?: string): string {
+  const raw = (detail || "").trim();
+  if (!raw) return "";
+  const low = raw.toLowerCase();
+  if (raw.includes("DUP!")) return tr("检测到重复远程桌面实例");
+  if (low.includes("timeout") || low.includes("unreachable") || low.includes("refused")) {
+    return tr("主机当前不可达或连接超时");
+  }
+  if (low.includes("locked")) return tr("桌面处于锁屏状态");
+  if (low.includes("standby") || low.includes("sleep")) return tr("设备处于休眠节能状态");
+  return raw;
+}

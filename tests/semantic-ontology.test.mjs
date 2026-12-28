@@ -13,12 +13,16 @@ import {
   resolveJobStatus,
   resolveManagedJobSummary,
   resolveMountLabel,
+  resolveOpsDetailText,
   resolveOsDisplayName,
   resolvePortPurpose,
   resolveProxyGroup,
   resolveProxyMode,
   resolveRouterIface,
   resolveServiceOrProcess,
+  resolveThermalDriver,
+  resolveThermalGuardStatus,
+  resolveThermalPolicy,
   resolveWorkloadCategory,
   wanDisplayLabel,
 } from "../src/semantic/index.ts";
@@ -53,6 +57,12 @@ test("system ontology filters probe noise and translates services, mounts, and p
     { mount: "/tmp", fs: "tmpfs", usedGb: 0, totalGb: 1.9, usedPct: 0 },
   ]).length, 1);
   assert.equal(isNoiseCacheItem({ target: "tmp", label: "OpenWrt /tmp RAMFS", sizeMb: 0.3 }), true);
+  assert.equal(resolveThermalDriver("macos-smc"), "苹果本机温控");
+  assert.equal(resolveThermalDriver("router-sysfs-ssh"), "路由器温度传感");
+  assert.equal(resolveThermalPolicy("server_balanced"), "均衡散热策略");
+  assert.equal(resolveThermalGuardStatus({ hardGuard: "clear", hasReading: true }).label, "正常");
+  assert.equal(resolveThermalGuardStatus({ hardGuard: "clear", isStandby: true, hasReading: false }).label, "按需休眠");
+  assert.equal(resolveOpsDetailText("CrossDesk DUP!"), "检测到重复远程桌面实例");
 });
 
 test("compute and field ontologies translate job statuses, categories, and telemetry keys cleanly", () => {
