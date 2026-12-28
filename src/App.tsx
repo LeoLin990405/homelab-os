@@ -731,6 +731,7 @@ export function App() {
         : [];
   const showSubStrip =
     !compact &&
+    activeModule !== "topology" &&
     NETWORK_MODULES.includes(activeModule) &&
     (netGroupStrip.length > 0 || MODULE_TABS[activeModule].length > 1);
 

@@ -120,7 +120,7 @@ export function resolveMachineGlyph(
 
 function buildTelemetryText(n: HomeTopoNode): string | undefined {
   const parts: string[] = [];
-  if (typeof n.latencyMs === "number" && n.online) parts.push(`${Math.round(n.latencyMs)}ms`);
+  if (typeof n.latencyMs === "number" && n.latencyMs >= 1 && n.online) parts.push(`${Math.round(n.latencyMs)}ms`);
   if (typeof n.tempC === "number" && n.tempC > 0) parts.push(`${Math.round(n.tempC)}°C`);
   const nics = n.interfaceCount ?? n.interfaces?.length ?? 0;
   if (nics >= 2) parts.push(tr("{0} 网口", nics));
@@ -283,10 +283,10 @@ function buildFlowSpec(
   let badgeIcon: TopoNode["badgeIcon"];
 
   if (node.id === "internet") {
-    title = "Internet (WAN)";
+    title = tr("宽带外网");
   } else if (node.id === "group-wired-backbone") {
-    title = tr("有线直连 (ETH)");
-    badge = tr("有线直连 (ETH)");
+    title = tr("有线骨干设备");
+    badge = tr("有线骨干设备");
     badgeColor = "var(--u5-blue)";
     badgeIcon = "wired";
   } else if (node.id === "group-cloud-egress") {

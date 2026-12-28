@@ -249,11 +249,11 @@ export function FlowTree({
     const { width, height } = viewport();
     if (!width) return;
     userPositioned.current = false;
-    const next = fitTree(width, height, canvasW, canvasH, manual || (!narrow && !anchor.current));
+    const next = fitTree(width, height, canvasW, canvasH, manual);
     const target = nodesRef.current.find((n) => n.collapsibleKey === anchor.current) ?? nodesRef.current.find((n) => n.kind === "gateway");
     anchor.current = null;
     moveTo(next, !manual && target && canvasW * next > width - 24 ? target.x : canvasW / 2, !manual && target && canvasH * next > height - 24 ? target.y : canvasH / 2);
-  }, [canvasH, canvasW, moveTo, narrow, viewport]);
+  }, [canvasH, canvasW, moveTo, viewport]);
 
   useLayoutEffect(() => { userPositioned.current = false; anchor.current = null; }, [orientation, groupBy, narrow, zoneScope]);
   useLayoutEffect(() => {

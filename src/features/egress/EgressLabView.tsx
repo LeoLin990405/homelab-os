@@ -3,6 +3,7 @@ import { tr } from "../../i18n/index.ts";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { fetchEgressAudit, type EgressAuditResult } from "../../engine/api/controlPlaneApi";
 import { InlineProxySwitcher } from "./InlineProxySwitcher";
+import { EgressOverviewStrip } from "./EgressOverviewStrip";
 import { VpsMaintenanceLedger } from "./VpsMaintenanceLedger";
 import {
   ClaudeTrustPanel,
@@ -191,45 +192,52 @@ export function EgressLabView({
   );
 
   const sectionItems: Array<{ id: EgressSection; label: string }> = [
-    { id: "overview", label: tr("出口与 AI 纯净度") },
+    { id: "overview", label: tr("三路出口与纯净度") },
     { id: "split", label: tr("全球分流矩阵") },
     { id: "privacy", label: tr("隐私防泄露") },
     { id: "ping", label: tr("三路延迟实测") },
   ];
 
+  const humanLaneLabel = (id: string, fallback: string) => {
+    if (id === "direct") return tr("家宽直连");
+    if (id === "proxy") return tr("常规代理出口");
+    if (id === "residential") return tr("AI 住宅专线");
+    return fallback;
+  };
+
   return (
     <div className="u5-pane-scroll flex-1">
       <div className="u5-studio-page">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--u5-hairline)] pb-5">
+        <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
-              {tr("原生出口情报与家宽 VPS 诊断室")}
+              {tr("网络出口与纯净度看板")}
             </h1>
             <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-              {tr("全站原生融合：Claude 纯净度评分、28 站全球分流实测、WebRTC/DNS 防泄露与三路延迟对比")}
+              {tr("集中观测家宽直连、常规代理与 AI 专线状态、全球分流连通性与防泄露体检")}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={loading}
               onClick={() => loadAudit(true)}
-              className="u5-btn u5-btn-primary h-[30px] min-w-[104px] text-[length:var(--u5-fs-xs)]"
-            >
-              {loading ? tr("全项探测中…") : tr("重新全项探测")}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenProxy}
               className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
             >
-              {tr("切换 sing-box 节点")}
+              {loading ? tr("检测中…") : tr("重新检测")}
             </button>
           </div>
         </header>
 
-        {/* Native Diagnostic Room Sub-Tabs */}
-        <nav className="flex flex-wrap items-center gap-1.5 border-b border-[var(--u5-hairline)] pb-3" aria-label={tr("诊断模块")}>
+        <EgressOverviewStrip
+          audit={audit}
+          wanOnline={wanOnline}
+          loading={loading}
+          onSelectSection={setSection}
+        />
+
+        {/* Calm Sub-Section Switcher */}
+        <nav className="flex flex-wrap items-center gap-1" aria-label={tr("诊断模块")}>
           {sectionItems.map((it) => {
             const on = section === it.id;
             return (
@@ -237,10 +245,10 @@ export function EgressLabView({
                 key={it.id}
                 type="button"
                 onClick={() => setSection(it.id)}
-                className={`u5-tactile rounded-[var(--u5-r-xs)] px-3 py-1.5 text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
+                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 text-[length:var(--u5-fs-xs)] transition-colors ${
                   on
-                    ? "bg-[var(--u5-blue)] text-white"
-                    : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
+                    ? "bg-[var(--u5-selected)] font-medium text-[var(--u5-blue)]"
+                    : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
                 }`}
               >
                 {it.label}
@@ -268,16 +276,18 @@ export function EgressLabView({
 
               <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
                 {(audit?.lanes ?? [
-                  { id: "direct", label: tr("家宽直连 (Direct)"), online: wanOnline },
-                  { id: "proxy", label: tr("VPS 代理出口 (Auto)"), online: mihomo.online },
-                  { id: "residential", label: tr("AI 住宅专线 (:7899)"), online: false },
+                  { id: "direct", label: tr("家宽直连"), online: wanOnline },
+                  { id: "proxy", label: tr("常规代理出口"), online: mihomo.online },
+                  { id: "residential", label: tr("AI 住宅专线"), online: false },
                 ]).map((lane, idx) => (
                   <div key={lane.id} className={`flex flex-col justify-between gap-4 py-4 lg:py-5 ${idx > 0 ? "lg:pl-6" : ""} ${idx < 2 ? "lg:pr-6" : ""}`}>
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className={`h-2 w-2 shrink-0 rounded-full ${lane.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{lane.label}</span>
+                          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                            {humanLaneLabel(lane.id, lane.label)}
+                          </span>
                         </div>
                         <button
                           type="button"
@@ -306,16 +316,16 @@ export function EgressLabView({
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[var(--u5-ink-3)]">ASN / ISP</span>
+                        <span className="text-[var(--u5-ink-3)]">{tr("运营商归属")}</span>
                         <span className="truncate u5-mono text-[var(--u5-ink-2)]">
                           {lane.asn ? `AS${lane.asn} ` : ""}{lane.org || lane.isp || "-"}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[var(--u5-ink-3)]">{tr("探测延迟 / 边缘")}</span>
+                        <span className="text-[var(--u5-ink-3)]">{tr("响应延迟与节点")}</span>
                         <span className="u5-mono text-[var(--u5-ink-2)]">
                           {lane.latencyMs ? `${Math.round(lane.latencyMs)} ms` : "-"}
-                          {lane.colo ? ` / CF-${lane.colo}` : ""}
+                          {lane.colo ? ` / ${lane.colo}` : ""}
                         </span>
                       </div>
                     </div>
@@ -327,8 +337,8 @@ export function EgressLabView({
             {/* Native Claude / AI Trust Scorecard */}
             <ClaudeTrustPanel report={audit?.claudeTrust} loading={loading} />
 
-            {/* Inline sing-box Switcher */}
-            <InlineProxySwitcher groups={activeProxySummary} onSwitched={() => loadAudit(true)} />
+            {/* Read-only Routing Policy Strip with Copy-for-AI CLI */}
+            <InlineProxySwitcher groups={activeProxySummary} onOpenProxy={onOpenProxy} />
 
             {/* Home Broadband & VPS Ledger */}
             <VpsMaintenanceLedger

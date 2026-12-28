@@ -11,6 +11,7 @@ import { UniFiFlowTopology, type TopologyGroupBy } from "../UniFiFlowTopology";
 import { HomeFullTopologyView } from "../../features/topology/HomeFullTopologyView";
 import { pruneTreeByZone, type HomeZoneScope } from "../../features/topology/homeFlowBuilder";
 import { extractTopologyZones } from "../../features/topology/topologyScopeHelpers";
+import { TopologyOverviewStrip, type TopologyUnifiedView } from "../../features/topology/TopologyOverviewStrip";
 import { CapsuleSeg, UniFiCheckbox } from "./UniFiPrimitives";
 
 export type TopologySubTab = "flow" | "floorplan";
@@ -24,6 +25,8 @@ const selectTopologySlice = (s: TelemetryState) => ({
   flows: s.snap.flows,
   ports: s.snap.ports,
   wanOnline: s.snap.wanOnline,
+  mihomo: s.snap.mihomo,
+  proxyGroups: s.snap.proxyGroups,
   freshness: s.snap.freshness,
 });
 
@@ -68,7 +71,7 @@ export function TopologyV5({
   const compact = useCompactLayout();
   const [query, setQuery] = useState("");
   const [viewMode, setViewMode] = useState<"visual" | "list">("visual");
-  const [groupBy, setGroupBy] = useState<TopologyGroupBy>("type");
+  const groupBy: TopologyGroupBy = "type";
   const [scope, setScope] = useState<ScopeFilter>("zone:all");
   const [filters, setFilters] = useState({ showOnline: true, showOffline: false, onlyActiveRate: false });
   const [homeState, setHomeState] = useState<{ data: HomeTopologyResponse | null; loading: boolean; err: string }>({
@@ -166,8 +169,31 @@ export function TopologyV5({
     };
   }, [snap, selectedApId]);
 
+  const activeUnifiedView: TopologyUnifiedView = subTab === "floorplan" ? "floorplan" : viewMode;
+  const handleUnifiedViewChange = (next: TopologyUnifiedView) => {
+    if (next === "floorplan") {
+      onSubTabChange("floorplan");
+    } else {
+      if (subTab !== "flow") onSubTabChange("flow");
+      setViewMode(next);
+    }
+  };
+
   return (
     <div className={`flex flex-col ${subTab === "flow" && !compact ? "min-h-0 flex-1 overflow-hidden" : ""}`}>
+      {/* Desktop Unified Executive Dashboard Strip */}
+      {!compact && (
+        <TopologyOverviewStrip
+          snap={snap}
+          homeTree={homeTree}
+          onlineClients={counts.onlineTotal}
+          activeView={activeUnifiedView}
+          onChangeView={handleUnifiedViewChange}
+          onRefresh={loadHomeTopo}
+          loading={homeState.loading}
+        />
+      )}
+
       {/* Mobile Mode & View Strip */}
       <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2 md:hidden">
         <CapsuleSeg
@@ -207,39 +233,6 @@ export function TopologyV5({
                 aria-label={tr("筛选拓扑终端")}
               />
             </div>
-
-            {/* View Mode Toggle: Visual Flow vs Hierarchical List */}
-            <div className="flex flex-col gap-1.5 px-1">
-              <div className="px-2 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-                {tr("视图模式")}
-              </div>
-              <CapsuleSeg
-                className="w-full [&>button]:flex-1"
-                value={viewMode}
-                onChange={setViewMode}
-                options={[
-                  { id: "visual", label: tr("图形拓扑") },
-                  { id: "list", label: tr("层级清单") },
-                ]}
-              />
-            </div>
-
-            {viewMode === "visual" && !useHomeVisual && (
-              <div className="flex flex-col gap-1.5 px-1">
-                <div className="px-2 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-                  {tr("聚合方式")}
-                </div>
-                <CapsuleSeg
-                  className="w-full [&>button]:flex-1"
-                  value={groupBy}
-                  onChange={setGroupBy}
-                  options={[
-                    { id: "type", label: tr("按设备类型") },
-                    { id: "link", label: tr("按链路频段") },
-                  ]}
-                />
-              </div>
-            )}
 
             {/* Network Zones (Full-Home Topology Branches) */}
             <div className="flex flex-col gap-0.5">
@@ -284,7 +277,7 @@ export function TopologyV5({
             {/* Online / Offline / Active Rate Toggles */}
             <div className="flex flex-col gap-2.5 border-t border-[var(--u5-border)] px-2 pt-3">
               <div className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-                {tr("设备状态")}
+                {tr("终端状态筛选")}
               </div>
               <div
                 onClick={() => setFilters((f) => ({ ...f, showOnline: !f.showOnline }))}
@@ -296,7 +289,7 @@ export function TopologyV5({
                     onChange={(v) => setFilters((f) => ({ ...f, showOnline: v }))}
                     ariaLabel={tr("显示在线设备")}
                   />
-                  <span>{tr("在线设备 ({0})", counts.onlineTotal)}</span>
+                  <span>{tr("在线终端 ({0})", counts.onlineTotal)}</span>
                 </span>
                 <span className="h-2 w-2 rounded-full bg-[var(--u5-ok)]" />
               </div>
@@ -310,7 +303,7 @@ export function TopologyV5({
                     onChange={(v) => setFilters((f) => ({ ...f, showOffline: v }))}
                     ariaLabel={tr("显示离线设备")}
                   />
-                  <span>{tr("离线设备 ({0})", counts.offlineTotal)}</span>
+                  <span>{tr("离线终端 ({0})", counts.offlineTotal)}</span>
                 </span>
                 <span className="h-2 w-2 rounded-full bg-[var(--u5-offline)]" />
               </div>
