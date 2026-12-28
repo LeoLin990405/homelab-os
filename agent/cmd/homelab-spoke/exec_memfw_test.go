@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,7 +48,7 @@ func TestMemfwCandidateRejectLosslessAndBulkEmptyNightly(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(nightlyDir, "empty.md"), []byte("# Nightly\n## preference signals (0)\n## goal signals (0)\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(nightlyDir, "has_signal.md"), []byte("# Nightly\n## preference signals (2)\n- item\n"), 0o644)
 
-	res, err := execMemfwCandidateReject(vault, map[string]any{"relativePath": "_candidates/remember/c1.md"})
+	res, err := execMemfwCandidateReject(context.Background(), vault, map[string]any{"relativePath": "_candidates/remember/c1.md"})
 	if err != nil {
 		t.Fatalf("reject single failed: %v", err)
 	}
@@ -56,7 +57,7 @@ func TestMemfwCandidateRejectLosslessAndBulkEmptyNightly(t *testing.T) {
 	}
 	_ = res
 
-	bulkRes, err := execMemfwCandidateReject(vault, map[string]any{"bulkEmptyNightly": true})
+	bulkRes, err := execMemfwCandidateReject(context.Background(), vault, map[string]any{"bulkEmptyNightly": true})
 	if err != nil {
 		t.Fatalf("bulk empty nightly failed: %v", err)
 	}
@@ -139,7 +140,7 @@ func TestMemfwCandidateBatchReject(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(remDir, "b1.md"), []byte("---\ntitle: b1\n---\nbody1\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(remDir, "b2.md"), []byte("---\ntitle: b2\n---\nbody2\n"), 0o644)
 
-	res, err := execMemfwCandidateReject(vault, map[string]any{
+	res, err := execMemfwCandidateReject(context.Background(), vault, map[string]any{
 		"relativePaths": []any{"_candidates/remember/b1.md", "_candidates/remember/b2.md"},
 	})
 	if err != nil {

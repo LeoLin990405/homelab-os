@@ -476,13 +476,13 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
     let appliedTotal = 0;
     let alreadyTotal = 0;
     const failedMsgs: string[] = [];
-    const chunkSize = 4;
+    const chunkSize = 20;
     try {
       for (let i = 0; i < targets.length; i += chunkSize) {
         const chunk = targets.slice(i, i + chunkSize);
         setUiState((s) => ({
           ...s,
-          progress: tr("正在批量写入第 {0}–{1} / {2} 条…", i + 1, Math.min(i + chunk.length, targets.length), targets.length),
+          progress: tr("正在提交批准第 {0}–{1} / {2} 条…", i + 1, Math.min(i + chunk.length, targets.length), targets.length),
         }));
         const res = await applyMemfwCandidatesBatch(chunk);
         appliedTotal += res.appliedCount ?? 0;
@@ -491,10 +491,10 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
           failedMsgs.push(f.error || f.relativePath);
         }
       }
-      const parts = [tr("已批量采纳入库 {0} 条", appliedTotal)];
-      if (alreadyTotal > 0) parts.push(tr("{0} 条已在库中自动跳过", alreadyTotal));
+      const parts = [tr("已批量批准 {0} 条进入「已采纳」队列（已同步至权威库）", appliedTotal)];
+      if (alreadyTotal > 0) parts.push(tr("{0} 条已在已采纳队列中", alreadyTotal));
       if (failedMsgs.length > 0) parts.push(tr("{0} 条需人工复核", failedMsgs.length));
-      parts.push(tr("后续整理与冲突消解可交给 AI 接手"));
+      parts.push(tr("后续整理、去重与写入权威库交由 AI 接手"));
       setCheckedPaths([]);
       setUiState((s) => ({
         ...s,

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -439,7 +440,7 @@ func (c spokeConfig) execMemfwAction(ctx context.Context, action string, args ma
 	case "memfw.candidate_apply":
 		return execMemfwCandidateApply(ctx, bin, vaultDir, args)
 	case "memfw.candidate_reject":
-		return execMemfwCandidateReject(vaultDir, args)
+		return execMemfwCandidateReject(ctx, vaultDir, args)
 	case "memfw.search":
 		return execMemfwSearch(ctx, bin, vaultDir, args)
 	case "memfw.show":
@@ -580,6 +581,171 @@ func execMemfwCandidatePreview(ctx context.Context, bin, vaultDir string, args m
 	}, nil
 }
 
+var safeCandidateBaseRe = regexp.MustCompile(`^[A-Za-z0-9._-]+\.md$`)
+
+// discoverFleetCandAuthority reads FLEET_SYNC_CAND_REMOTE from the user's
+// com.memfw.fleet-vault-sync LaunchAgent when operating on the live fleet-vault mirror.
+func discoverFleetCandAuthority(vaultDir string) (sshHost, remoteCandDir string) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", ""
+	}
+	liveMirror := filepath.Clean(filepath.Join(home, ".local", "share", "memfw", "fleet-vault"))
+	if filepath.Clean(vaultDir) != liveMirror {
+		return "", ""
+	}
+	raw := strings.TrimSpace(os.Getenv("FLEET_SYNC_CAND_REMOTE"))
+	if raw == "" {
+		plistPath := filepath.Join(home, "Library", "LaunchAgents", "com.memfw.fleet-vault-sync.plist")
+		if b, err := os.ReadFile(plistPath); err == nil {
+			re := regexp.MustCompile(`<key>FLEET_SYNC_CAND_REMOTE</key>\s*<string>([^<]+)</string>`)
+			if m := re.FindSubmatch(b); len(m) == 2 {
+				raw = strings.TrimSpace(string(m[1]))
+			}
+		}
+	}
+	host, dir, ok := strings.Cut(raw, ":")
+	if !ok || strings.TrimSpace(host) == "" || !strings.HasPrefix(strings.TrimSpace(dir), "/") {
+		return "", ""
+	}
+	return strings.TrimSpace(host), strings.TrimRight(strings.TrimSpace(dir), "/")
+}
+
+type remoteDecideResp struct {
+	Applied []struct {
+		File string `json:"file"`
+		To   string `json:"to"`
+	} `json:"applied"`
+	Already []struct {
+		File string `json:"file"`
+	} `json:"already"`
+	Failed []struct {
+		File  string `json:"file"`
+		Error string `json:"error"`
+	} `json:"failed"`
+}
+
+func execRemoteFleetDecide(ctx context.Context, sshHost, remoteCandDir, vaultDir, decision string, relPaths []string) (*remoteDecideResp, error) {
+	type reqItem struct {
+		Rel  string `json:"rel"`
+		Base string `json:"base"`
+	}
+	items := make([]reqItem, 0, len(relPaths))
+	for _, rp := range relPaths {
+		_, rel, err := resolveCandidatePath(vaultDir, rp)
+		if err != nil {
+			return nil, err
+		}
+		base := filepath.Base(rel)
+		if !safeCandidateBaseRe.MatchString(base) {
+			return nil, fmt.Errorf("unsafe candidate filename: %s", base)
+		}
+		items = append(items, reqItem{Rel: rel, Base: base})
+	}
+	payload, err := json.Marshal(map[string]any{
+		"cand_dir": remoteCandDir,
+		"decision": decision,
+		"items":    items,
+	})
+	if err != nil {
+		return nil, err
+	}
+	encoded := base64.StdEncoding.EncodeToString(payload)
+	pyScript := fmt.Sprintf(`import base64, json, os, shutil, subprocess
+req = json.loads(base64.b64decode(%q).decode("utf-8"))
+cand_dir = req["cand_dir"]
+decision = req["decision"]
+root_dir = os.path.dirname(cand_dir)
+cli = os.path.join(root_dir, "bin", "fleet-candidates")
+approved_dir = os.path.join(cand_dir, "approved")
+rejected_dir = os.path.join(cand_dir, "rejected")
+out = {"applied": [], "already": [], "failed": []}
+
+for it in req["items"]:
+    rel = it["rel"]
+    base = it["base"]
+    if rel.startswith("_candidates/remember/") and os.path.isfile(cli):
+        p = subprocess.run([cli, "decide", base, decision, "--reason", "Homelab OS 网页工作台人工确认"], capture_output=True, text=True)
+        if p.returncode == 0:
+            to_path = ""
+            try:
+                to_path = json.loads(p.stdout).get("to", "")
+            except Exception:
+                pass
+            out["applied"].append({"file": rel, "to": to_path})
+            continue
+        target_dir = approved_dir if decision == "approve" else rejected_dir
+        if os.path.exists(os.path.join(target_dir, base)):
+            out["already"].append({"file": rel})
+            continue
+        err_msg = (p.stdout or p.stderr or "decide failed").strip()[:200]
+        out["failed"].append({"file": rel, "error": err_msg})
+    else:
+        sub = rel[len("_candidates/"):]
+        src = os.path.join(cand_dir, sub)
+        dst_root = approved_dir if decision == "approve" else rejected_dir
+        dst = os.path.join(dst_root, sub)
+        if not os.path.exists(src):
+            if os.path.exists(dst):
+                out["already"].append({"file": rel})
+            else:
+                out["failed"].append({"file": rel, "error": "not found on authority"})
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.move(src, dst)
+        out["applied"].append({"file": rel, "to": dst})
+print(json.dumps(out, ensure_ascii=False))
+`, encoded)
+
+	mCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(mCtx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", sshHost, "python3 -")
+	cmd.Stdin = strings.NewReader(pyScript)
+	raw, err := cmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("authority decide failed on %s: %s", sshHost, strings.TrimSpace(string(raw)))
+	}
+	j := extractJSONObject(string(raw))
+	if j == "" {
+		return nil, fmt.Errorf("invalid authority decide response from %s", sshHost)
+	}
+	var resp remoteDecideResp
+	if err := json.Unmarshal([]byte(j), &resp); err != nil {
+		return nil, err
+	}
+	// Mirror succeeded/already-decided moves locally so the UI reflects them immediately.
+	mirrorDir := "approved"
+	if decision == "reject" {
+		mirrorDir = "rejected"
+	}
+	mirrorOne := func(rel string) {
+		abs, cleanRel, err := resolveCandidatePath(vaultDir, rel)
+		if err != nil {
+			return
+		}
+		if _, err := os.Stat(abs); err != nil {
+			return
+		}
+		var dst string
+		if strings.HasPrefix(cleanRel, "_candidates/remember/") {
+			dst = filepath.Join(vaultDir, "_candidates", mirrorDir, filepath.Base(cleanRel))
+		} else {
+			sub := strings.TrimPrefix(cleanRel, "_candidates/")
+			dst = filepath.Join(vaultDir, "_candidates", mirrorDir, filepath.FromSlash(sub))
+		}
+		if os.MkdirAll(filepath.Dir(dst), 0o755) == nil {
+			_ = os.Rename(abs, dst)
+		}
+	}
+	for _, a := range resp.Applied {
+		mirrorOne(a.File)
+	}
+	for _, a := range resp.Already {
+		mirrorOne(a.File)
+	}
+	return &resp, nil
+}
+
 func extractCandidateRelPaths(args map[string]any) ([]string, bool) {
 	rawList, hasList := args["relativePaths"]
 	if !hasList {
@@ -654,10 +820,54 @@ func applySingleCandidate(ctx context.Context, bin, vaultDir, relPath string, ov
 
 func execMemfwCandidateApply(ctx context.Context, bin, vaultDir string, args map[string]any) (any, error) {
 	overrideTombstone, _ := args["overrideTombstone"].(bool)
-	if paths, isBatch := extractCandidateRelPaths(args); isBatch {
-		if len(paths) == 0 {
-			return nil, errors.New("relativePaths is empty")
+	paths, isBatch := extractCandidateRelPaths(args)
+	targetPaths := paths
+	if !isBatch {
+		rel := strings.TrimSpace(strField(args, "relativePath"))
+		if rel != "" {
+			targetPaths = []string{rel}
 		}
+	}
+	if len(targetPaths) == 0 {
+		return nil, errors.New("relativePath or relativePaths is required")
+	}
+
+	// Fast authoritative path: when fleet-vault is a mirror of ha500 authority,
+	// approve directly on the authority via fleet-candidates (~0.4s for 15 items!)
+	// so fleet-vault-sync never reverts decisions and Agents can consume approved/.
+	if sshHost, remoteCandDir := discoverFleetCandAuthority(vaultDir); sshHost != "" {
+		resp, err := execRemoteFleetDecide(ctx, sshHost, remoteCandDir, vaultDir, "approve", targetPaths)
+		invalidateMemfwOverviewCache()
+		if err != nil {
+			return nil, err
+		}
+		if !isBatch {
+			if len(resp.Failed) > 0 {
+				return nil, errors.New(resp.Failed[0].Error)
+			}
+			return map[string]any{
+				"ok":           true,
+				"authority":    sshHost,
+				"relativePath": targetPaths[0],
+				"staged":       true,
+			}, nil
+		}
+		return map[string]any{
+			"ok":                  true,
+			"batch":               true,
+			"authority":           sshHost,
+			"staged":              true,
+			"total":               len(targetPaths),
+			"appliedCount":        len(resp.Applied),
+			"alreadyAppliedCount": len(resp.Already),
+			"failedCount":         len(resp.Failed),
+			"applied":             resp.Applied,
+			"alreadyApplied":      resp.Already,
+			"failed":              resp.Failed,
+		}, nil
+	}
+
+	if isBatch {
 		applied := make([]map[string]any, 0, len(paths))
 		already := make([]map[string]any, 0)
 		failed := make([]map[string]any, 0)
@@ -687,7 +897,7 @@ func execMemfwCandidateApply(ctx context.Context, bin, vaultDir string, args map
 		}, nil
 	}
 
-	doc, isAlready, mid, err := applySingleCandidate(ctx, bin, vaultDir, strField(args, "relativePath"), overrideTombstone)
+	doc, isAlready, mid, err := applySingleCandidate(ctx, bin, vaultDir, targetPaths[0], overrideTombstone)
 	invalidateMemfwOverviewCache()
 	if err != nil {
 		return nil, err
@@ -721,15 +931,12 @@ func archiveOneCandidate(vaultDir, relPath string) (archivedTo string, alreadyRe
 	return filepath.ToSlash(dstRel), false, nil
 }
 
-func execMemfwCandidateReject(vaultDir string, args map[string]any) (any, error) {
+func execMemfwCandidateReject(ctx context.Context, vaultDir string, args map[string]any) (any, error) {
 	invalidateMemfwOverviewCache()
+	sshHost, remoteCandDir := discoverFleetCandAuthority(vaultDir)
 	if bulk, _ := args["bulkEmptyNightly"].(bool); bulk {
 		nightlyDir := filepath.Join(vaultDir, "_candidates", "nightly")
-		dstDir := filepath.Join(vaultDir, "_candidates", "rejected", "nightly")
-		if err := os.MkdirAll(dstDir, 0o755); err != nil {
-			return nil, err
-		}
-		moved := 0
+		var emptyPaths []string
 		_ = filepath.WalkDir(nightlyDir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
 				return nil
@@ -737,17 +944,52 @@ func execMemfwCandidateReject(vaultDir string, args map[string]any) (any, error)
 			rel, _ := filepath.Rel(vaultDir, path)
 			info := parseNightlySummary(path, filepath.ToSlash(rel))
 			if empty, _ := info["isEmpty"].(bool); empty {
-				dst := filepath.Join(dstDir, d.Name())
-				if os.Rename(path, dst) == nil {
-					moved++
-				}
+				emptyPaths = append(emptyPaths, filepath.ToSlash(rel))
 			}
 			return nil
 		})
+		if sshHost != "" && len(emptyPaths) > 0 {
+			moved := 0
+			for i := 0; i < len(emptyPaths); i += 50 {
+				end := min(i+50, len(emptyPaths))
+				resp, err := execRemoteFleetDecide(ctx, sshHost, remoteCandDir, vaultDir, "reject", emptyPaths[i:end])
+				if err != nil {
+					return nil, err
+				}
+				moved += len(resp.Applied)
+			}
+			return map[string]any{"ok": true, "bulkEmptyNightly": true, "authority": sshHost, "moved": moved}, nil
+		}
+		dstDir := filepath.Join(vaultDir, "_candidates", "rejected", "nightly")
+		if err := os.MkdirAll(dstDir, 0o755); err != nil {
+			return nil, err
+		}
+		moved := 0
+		for _, rel := range emptyPaths {
+			if _, alreadyRej, err := archiveOneCandidate(vaultDir, rel); err == nil && !alreadyRej {
+				moved++
+			}
+		}
 		return map[string]any{"ok": true, "bulkEmptyNightly": true, "moved": moved}, nil
 	}
 
 	if paths, isBatch := extractCandidateRelPaths(args); isBatch {
+		if sshHost != "" {
+			resp, err := execRemoteFleetDecide(ctx, sshHost, remoteCandDir, vaultDir, "reject", paths)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{
+				"ok":          true,
+				"batch":       true,
+				"authority":   sshHost,
+				"moved":       len(resp.Applied),
+				"skipped":     len(resp.Already),
+				"failedCount": len(resp.Failed),
+				"failed":      resp.Failed,
+				"reversible":  true,
+			}, nil
+		}
 		moved := 0
 		skipped := 0
 		failed := make([]map[string]any, 0)
@@ -775,6 +1017,21 @@ func execMemfwCandidateReject(vaultDir string, args map[string]any) (any, error)
 	}
 
 	rel := strField(args, "relativePath")
+	if sshHost != "" {
+		resp, err := execRemoteFleetDecide(ctx, sshHost, remoteCandDir, vaultDir, "reject", []string{rel})
+		if err != nil {
+			return nil, err
+		}
+		if len(resp.Failed) > 0 {
+			return nil, errors.New(resp.Failed[0].Error)
+		}
+		return map[string]any{
+			"ok":         true,
+			"authority":  sshHost,
+			"from":       rel,
+			"reversible": true,
+		}, nil
+	}
 	dstRel, alreadyRej, err := archiveOneCandidate(vaultDir, rel)
 	if err != nil {
 		return nil, err
