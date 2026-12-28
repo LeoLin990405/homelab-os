@@ -21,6 +21,26 @@ func validateCandidateRelPath(raw string) error {
 	return nil
 }
 
+func validateCandidateRelPathsArg(args map[string]any) error {
+	if rawList, hasList := args["relativePaths"]; hasList {
+		arr, ok := rawList.([]any)
+		if !ok || len(arr) == 0 || len(arr) > 50 {
+			return errors.New("relativePaths must be a list of 1-50 candidate paths")
+		}
+		for _, item := range arr {
+			s, ok := item.(string)
+			if !ok {
+				return errors.New("relativePaths must contain strings")
+			}
+			if err := validateCandidateRelPath(s); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return validateCandidateRelPath(strArg(args, "relativePath"))
+}
+
 func memfwSpecs() []ActionSpec {
 	return []ActionSpec{
 		{
@@ -50,22 +70,22 @@ func memfwSpecs() []ActionSpec {
 		},
 		{
 			Name: "memfw.candidate_apply", Tier: "L1", Scope: auth.ScopeOps, Capability: "memfw",
-			Description: "Human-confirm and apply a staged memfw candidate into the authoritative vault",
-			TimeoutSec:  40,
+			Description: "Human-confirm and apply one or a batch of staged memfw candidates into the authoritative vault",
+			TimeoutSec:  120,
 			validate: func(args map[string]any) error {
-				return validateCandidateRelPath(strArg(args, "relativePath"))
+				return validateCandidateRelPathsArg(args)
 			},
 		},
 		{
 			Name: "memfw.candidate_reject", Tier: "L1", Scope: auth.ScopeOps, Capability: "memfw",
-			Description: "Losslessly archive a staged candidate (or all 0-signal empty nightly digests) to _candidates/rejected/",
-			TimeoutSec:  30,
+			Description: "Losslessly archive one, a batch of staged candidates, or all 0-signal empty nightly digests to _candidates/rejected/",
+			TimeoutSec:  40,
 			validate: func(args map[string]any) error {
 				bulk, _ := args["bulkEmptyNightly"].(bool)
 				if bulk {
 					return nil
 				}
-				return validateCandidateRelPath(strArg(args, "relativePath"))
+				return validateCandidateRelPathsArg(args)
 			},
 		},
 		{

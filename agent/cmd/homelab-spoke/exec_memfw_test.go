@@ -131,3 +131,27 @@ Already applied body.
 		t.Fatalf("expected applied candidate in approved list, got %+v", appItems)
 	}
 }
+
+func TestMemfwCandidateBatchReject(t *testing.T) {
+	vault := t.TempDir()
+	remDir := filepath.Join(vault, "_candidates", "remember")
+	_ = os.MkdirAll(remDir, 0o755)
+	_ = os.WriteFile(filepath.Join(remDir, "b1.md"), []byte("---\ntitle: b1\n---\nbody1\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(remDir, "b2.md"), []byte("---\ntitle: b2\n---\nbody2\n"), 0o644)
+
+	res, err := execMemfwCandidateReject(vault, map[string]any{
+		"relativePaths": []any{"_candidates/remember/b1.md", "_candidates/remember/b2.md"},
+	})
+	if err != nil {
+		t.Fatalf("batch reject failed: %v", err)
+	}
+	m := res.(map[string]any)
+	if m["moved"].(int) != 2 || m["failedCount"].(int) != 0 {
+		t.Fatalf("expected moved=2 failedCount=0, got %+v", m)
+	}
+	for _, name := range []string{"b1.md", "b2.md"} {
+		if _, err := os.Stat(filepath.Join(vault, "_candidates", "rejected", "remember", name)); err != nil {
+			t.Fatalf("expected %s in rejected/remember: %v", name, err)
+		}
+	}
+}

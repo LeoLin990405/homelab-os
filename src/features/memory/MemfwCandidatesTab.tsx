@@ -9,6 +9,7 @@ import {
 } from "../../semantic/index.ts";
 import {
   applyMemfwCandidate,
+  applyMemfwCandidatesBatch,
   fetchMemfwCandidates,
   previewMemfwCandidate,
   rejectMemfwCandidate,
@@ -216,14 +217,209 @@ function CandidateDetailPane({
   );
 }
 
+function CandidateBatchBar({
+  totalCount,
+  checkedCount,
+  busy,
+  progress,
+  confirmBatch,
+  onToggleSelectAll,
+  onToggleConfirmBatch,
+  onBatchApply,
+  onBatchReject,
+}: {
+  totalCount: number;
+  checkedCount: number;
+  busy: boolean;
+  progress: string;
+  confirmBatch: boolean;
+  onToggleSelectAll: () => void;
+  onToggleConfirmBatch: (v: boolean) => void;
+  onBatchApply: (applyAll: boolean) => void;
+  onBatchReject: () => void;
+}) {
+  if (totalCount === 0) return null;
+  const targetCount = checkedCount > 0 ? checkedCount : totalCount;
+  const allChecked = checkedCount === totalCount && totalCount > 0;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-3 py-2 text-[length:var(--u5-fs-xs)]">
+      <label className="flex cursor-pointer items-center gap-2 text-[var(--u5-ink-2)]">
+        <input
+          type="checkbox"
+          checked={allChecked}
+          disabled={busy}
+          onChange={onToggleSelectAll}
+          className="h-3.5 w-3.5 accent-[var(--u5-blue)]"
+        />
+        <span>
+          {checkedCount > 0
+            ? tr("已勾选 {0} / {1} 条", checkedCount, totalCount)
+            : tr("全选当前 {0} 条待审记忆", totalCount)}
+        </span>
+      </label>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {progress && <span className="text-[var(--u5-blue)]">{progress}</span>}
+        {checkedCount > 0 && !confirmBatch && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onBatchReject}
+            className="u5-btn u5-btn-secondary h-[28px] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-warn)]"
+          >
+            {tr("批量驳回 ({0})", checkedCount)}
+          </button>
+        )}
+        {!confirmBatch ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onToggleConfirmBatch(true)}
+            className="u5-btn u5-btn-primary h-[28px] px-3 text-[length:var(--u5-fs-xs)]"
+          >
+            {checkedCount > 0
+              ? tr("批量采纳已选 ({0})", checkedCount)
+              : tr("一键全部采纳 ({0})", totalCount)}
+          </button>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onBatchApply(checkedCount === 0)}
+              className="u5-btn u5-btn-primary h-[28px] px-3 text-[length:var(--u5-fs-xs)]"
+            >
+              {busy ? tr("批量写入中…") : tr("确认批量写入 {0} 条", targetCount)}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onToggleConfirmBatch(false)}
+              className="u5-btn u5-btn-secondary h-[28px] px-2 text-[length:var(--u5-fs-xs)]"
+            >
+              {tr("取消")}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CandidateListColumn({
+  category,
+  items,
+  loading,
+  busy,
+  selectedPath,
+  checkedPaths,
+  onToggleChecked,
+  onSelect,
+}: {
+  category: CandidateCategory;
+  items: MemfwCandidateItem[];
+  loading: boolean;
+  busy: boolean;
+  selectedPath: string | null;
+  checkedPaths: string[];
+  onToggleChecked: (path: string) => void;
+  onSelect: (path: string) => void;
+}) {
+  if (loading) {
+    return <div className="py-6 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("正在加载候选列表…")}</div>;
+  }
+  if (items.length === 0) {
+    return <div className="py-6 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("当前分类下没有候选记录")}</div>;
+  }
+  return (
+    <div className="max-h-[540px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-y border-[var(--u5-hairline)]">
+      {items.map((it) => {
+        const active = it.relativePath === selectedPath;
+        const checked = checkedPaths.includes(it.relativePath);
+        const conflicts = (it.suggestions ?? []).filter((s) => s.kind === "conflicts").length;
+        const itemTitle = humanizeMemoryTitle(it.title);
+        return (
+          <div
+            key={it.relativePath}
+            className={`flex items-start gap-2 px-3 py-2.5 transition-colors ${
+              active ? "bg-[var(--u5-selected)]" : "hover:bg-[var(--u5-hover)]"
+            }`}
+          >
+            {category === "remember" && (
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={busy}
+                onChange={() => onToggleChecked(it.relativePath)}
+                aria-label={tr("勾选 {0}", itemTitle.displayTitle)}
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--u5-blue)]"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => onSelect(it.relativePath)}
+              className="flex min-w-0 flex-1 flex-col gap-1 text-left"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  title={itemTitle.raw || it.title}
+                  className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]"
+                >
+                  {itemTitle.displayTitle}
+                </span>
+                <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                  {fmtTime(it.updatedAt)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                {conflicts > 0 && (
+                  <span className="u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]">
+                    {tr("{0} 条可能冲突", conflicts)}
+                  </span>
+                )}
+                {typeof it.signalCount === "number" && (
+                  <span
+                    className={`u5-badge ${
+                      it.signalCount > 0
+                        ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                        : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+                    }`}
+                  >
+                    {it.signalCount > 0 ? tr("{0} 条新线索", it.signalCount) : tr("无新增线索")}
+                  </span>
+                )}
+                {(it.tags ?? []).slice(0, 2).map((tag) => (
+                  <span key={tag} title={tag} className="truncate">
+                    {humanizeMemoryTag(tag)}
+                  </span>
+                ))}
+              </div>
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
   const [category, setCategory] = useState<CandidateCategory>("remember");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<MemfwCandidateItem[]>([]);
   const [counts, setCounts] = useState({ remember: 0, nightly: 0, approved: 0, rejected: 0 });
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [checkedPaths, setCheckedPaths] = useState<string[]>([]);
   const [previewData, setPreviewData] = useState<Record<string, unknown> | null>(null);
-  const [uiState, setUiState] = useState({ loading: true, busy: "", err: "", notice: "", confirmApply: false });
+  const [uiState, setUiState] = useState({
+    loading: true,
+    busy: "",
+    err: "",
+    notice: "",
+    confirmApply: false,
+    confirmBatch: false,
+    progress: "",
+  });
 
   const loadList = useCallback(
     (cat: CandidateCategory, q: string) => {
@@ -233,22 +429,106 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
           const next = res.items ?? [];
           setItems(next);
           if (res.counts) setCounts(res.counts);
+          setCheckedPaths((prev) => prev.filter((p) => next.some((it) => it.relativePath === p)));
           setSelectedPath((prev) =>
             prev && next.some((it) => it.relativePath === prev) ? prev : (next[0]?.relativePath ?? null),
           );
           setPreviewData(null);
         })
         .catch((e) => setUiState((s) => ({ ...s, err: e instanceof Error ? e.message : tr("读取候选列表失败") })))
-        .finally(() => setUiState((s) => ({ ...s, loading: false, confirmApply: false })));
+        .finally(() =>
+          setUiState((s) => ({ ...s, loading: false, confirmApply: false, confirmBatch: false, progress: "" })),
+        );
     },
     [],
   );
 
   useEffect(() => {
+    setCheckedPaths([]);
     loadList(category, query);
   }, [category, loadList]);
 
   const selected = items.find((it) => it.relativePath === selectedPath) ?? null;
+
+  const toggleChecked = (path: string) => {
+    setCheckedPaths((prev) => (prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]));
+  };
+
+  const toggleSelectAll = () => {
+    if (checkedPaths.length === items.length) {
+      setCheckedPaths([]);
+    } else {
+      setCheckedPaths(items.map((it) => it.relativePath));
+    }
+  };
+
+  const handleBatchApply = async (applyAll: boolean) => {
+    const targets = applyAll ? items.map((it) => it.relativePath) : checkedPaths;
+    if (targets.length === 0) return;
+    setUiState((s) => ({
+      ...s,
+      busy: "batch-apply",
+      err: "",
+      notice: "",
+      confirmBatch: false,
+      progress: tr("正在批量写入 0 / {0} 条…", targets.length),
+    }));
+    let appliedTotal = 0;
+    let alreadyTotal = 0;
+    const failedMsgs: string[] = [];
+    const chunkSize = 4;
+    try {
+      for (let i = 0; i < targets.length; i += chunkSize) {
+        const chunk = targets.slice(i, i + chunkSize);
+        setUiState((s) => ({
+          ...s,
+          progress: tr("正在批量写入第 {0}–{1} / {2} 条…", i + 1, Math.min(i + chunk.length, targets.length), targets.length),
+        }));
+        const res = await applyMemfwCandidatesBatch(chunk);
+        appliedTotal += res.appliedCount ?? 0;
+        alreadyTotal += res.alreadyAppliedCount ?? 0;
+        for (const f of res.failed ?? []) {
+          failedMsgs.push(f.error || f.relativePath);
+        }
+      }
+      const parts = [tr("已批量采纳入库 {0} 条", appliedTotal)];
+      if (alreadyTotal > 0) parts.push(tr("{0} 条已在库中自动跳过", alreadyTotal));
+      if (failedMsgs.length > 0) parts.push(tr("{0} 条需人工复核", failedMsgs.length));
+      parts.push(tr("后续整理与冲突消解可交给 AI 接手"));
+      setCheckedPaths([]);
+      setUiState((s) => ({
+        ...s,
+        busy: "",
+        progress: "",
+        notice: parts.join(" · "),
+        err: failedMsgs.length > 0 ? failedMsgs.slice(0, 3).join("；") : "",
+      }));
+      loadList(category, query);
+      onMutated();
+    } catch (e) {
+      setUiState((s) => ({
+        ...s,
+        busy: "",
+        progress: "",
+        err: e instanceof Error ? e.message : tr("批量采纳失败"),
+      }));
+    }
+  };
+
+  const handleBatchReject = async () => {
+    if (checkedPaths.length === 0) return;
+    setUiState((s) => ({ ...s, busy: "batch-reject", err: "", notice: "", confirmBatch: false }));
+    try {
+      const res = await rejectMemfwCandidate({ relativePaths: checkedPaths });
+      const moved = res.moved ?? 0;
+      setCheckedPaths([]);
+      setUiState((s) => ({ ...s, busy: "", notice: tr("已批量无损归档 {0} 条候选（原文件保留可恢复）", moved) }));
+      loadList(category, query);
+      onMutated();
+    } catch (e) {
+      setUiState((s) => ({ ...s, busy: "", err: e instanceof Error ? e.message : tr("批量驳回失败") }));
+    }
+  };
 
   const handlePreview = async () => {
     if (!selected) return;
@@ -385,70 +665,36 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
         </div>
       )}
 
+      {category === "remember" && !uiState.loading && items.length > 0 && (
+        <CandidateBatchBar
+          totalCount={items.length}
+          checkedCount={checkedPaths.length}
+          busy={uiState.busy !== ""}
+          progress={uiState.progress}
+          confirmBatch={uiState.confirmBatch}
+          onToggleSelectAll={toggleSelectAll}
+          onToggleConfirmBatch={(v) => setUiState((s) => ({ ...s, confirmBatch: v }))}
+          onBatchApply={(applyAll) => void handleBatchApply(applyAll)}
+          onBatchReject={() => void handleBatchReject()}
+        />
+      )}
+
       <div className="grid grid-cols-1 gap-6 border-t border-[var(--u5-hairline)] pt-4 lg:grid-cols-12">
         <div className="flex flex-col gap-1 lg:col-span-5">
-          {uiState.loading ? (
-            <div className="py-6 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("正在加载候选列表…")}</div>
-          ) : items.length === 0 ? (
-            <div className="py-6 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("当前分类下没有候选记录")}</div>
-          ) : (
-            <div className="max-h-[540px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-y border-[var(--u5-hairline)]">
-              {items.map((it) => {
-                const active = it.relativePath === selected?.relativePath;
-                const conflicts = (it.suggestions ?? []).filter((s) => s.kind === "conflicts").length;
-                const itemTitle = humanizeMemoryTitle(it.title);
-                return (
-                  <button
-                    key={it.relativePath}
-                    type="button"
-                    onClick={() => {
-                      setSelectedPath(it.relativePath);
-                      setPreviewData(null);
-                      setUiState((s) => ({ ...s, confirmApply: false, notice: "" }));
-                    }}
-                    className={`flex w-full flex-col gap-1 px-3 py-2.5 text-left transition-colors ${
-                      active ? "bg-[var(--u5-selected)]" : "hover:bg-[var(--u5-hover)]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        title={itemTitle.raw || it.title}
-                        className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]"
-                      >
-                        {itemTitle.displayTitle}
-                      </span>
-                      <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                        {fmtTime(it.updatedAt)}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                      {conflicts > 0 && (
-                        <span className="u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]">
-                          {tr("{0} 条可能冲突", conflicts)}
-                        </span>
-                      )}
-                      {typeof it.signalCount === "number" && (
-                        <span
-                          className={`u5-badge ${
-                            it.signalCount > 0
-                              ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                              : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
-                          }`}
-                        >
-                          {it.signalCount > 0 ? tr("{0} 条新线索", it.signalCount) : tr("无新增线索")}
-                        </span>
-                      )}
-                      {(it.tags ?? []).slice(0, 2).map((tag) => (
-                        <span key={tag} title={tag} className="truncate">
-                          {humanizeMemoryTag(tag)}
-                        </span>
-                      ))}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <CandidateListColumn
+            category={category}
+            items={items}
+            loading={uiState.loading}
+            busy={uiState.busy !== ""}
+            selectedPath={selected?.relativePath ?? null}
+            checkedPaths={checkedPaths}
+            onToggleChecked={toggleChecked}
+            onSelect={(path) => {
+              setSelectedPath(path);
+              setPreviewData(null);
+              setUiState((s) => ({ ...s, confirmApply: false, notice: "" }));
+            }}
+          />
         </div>
 
         <div className="lg:col-span-7 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-6">

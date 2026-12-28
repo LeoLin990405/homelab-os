@@ -580,47 +580,145 @@ func execMemfwCandidatePreview(ctx context.Context, bin, vaultDir string, args m
 	}, nil
 }
 
-func execMemfwCandidateApply(ctx context.Context, bin, vaultDir string, args map[string]any) (any, error) {
-	abs, rel, err := resolveCandidatePath(vaultDir, strField(args, "relativePath"))
+func extractCandidateRelPaths(args map[string]any) ([]string, bool) {
+	rawList, hasList := args["relativePaths"]
+	if !hasList {
+		return nil, false
+	}
+	arr, ok := rawList.([]any)
+	if !ok {
+		return nil, true
+	}
+	seen := make(map[string]struct{}, len(arr))
+	out := make([]string, 0, len(arr))
+	for _, it := range arr {
+		s, ok := it.(string)
+		if !ok {
+			continue
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		if _, dup := seen[s]; dup {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+func applySingleCandidate(ctx context.Context, bin, vaultDir, relPath string, overrideTombstone bool) (doc map[string]any, alreadyApplied bool, memID string, err error) {
+	abs, rel, err := resolveCandidatePath(vaultDir, relPath)
 	if err != nil {
-		return nil, err
+		return nil, false, "", err
 	}
 	cmdArgs := []string{"candidate-apply", "-r", vaultDir, "--apply"}
-	if ov, _ := args["overrideTombstone"].(bool); ov {
+	if overrideTombstone {
 		cmdArgs = append(cmdArgs, "--override-tombstone")
 	}
 	cmdArgs = append(cmdArgs, abs)
 	mCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	raw, err := runMemfwCLI(mCtx, bin, cmdArgs...)
-	invalidateMemfwOverviewCache()
-	if err != nil {
+	raw, runErr := runMemfwCLI(mCtx, bin, cmdArgs...)
+	if runErr != nil {
 		var errDoc map[string]any
 		if j := extractJSONObject(string(raw)); j != "" && json.Unmarshal([]byte(j), &errDoc) == nil {
 			code := strField(errDoc, "error")
-			memID := strField(errDoc, "applied_memory_id")
-			if memID == "" {
-				memID = strField(errDoc, "memory_id")
+			mid := strField(errDoc, "applied_memory_id")
+			if mid == "" {
+				mid = strField(errDoc, "memory_id")
 			}
 			if code == "already_applied" {
-				if memID != "" {
-					return nil, fmt.Errorf("该候选已采纳入库（编号 %s），无需重复写入", memID)
-				}
-				return nil, errors.New("该候选已采纳入库，无需重复写入")
+				return errDoc, true, mid, nil
 			}
 			if code != "" {
-				return nil, fmt.Errorf("采纳入库被拒绝：%s", code)
+				return nil, false, "", fmt.Errorf("采纳入库被拒绝：%s", code)
 			}
 		}
-		return nil, fmt.Errorf("candidate-apply failed: %s", strings.TrimSpace(string(raw)))
+		return nil, false, "", fmt.Errorf("candidate-apply failed: %s", strings.TrimSpace(string(raw)))
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return map[string]any{"ok": true, "relativePath": rel, "raw": strings.TrimSpace(string(raw))}, nil
+	var parsed map[string]any
+	if json.Unmarshal(raw, &parsed) != nil {
+		parsed = map[string]any{"raw": strings.TrimSpace(string(raw))}
 	}
-	doc["ok"] = true
-	doc["relativePath"] = rel
+	parsed["ok"] = true
+	parsed["relativePath"] = rel
+	mid := strField(parsed, "applied_memory_id")
+	if mid == "" {
+		mid = strField(parsed, "memory_id")
+	}
+	return parsed, false, mid, nil
+}
+
+func execMemfwCandidateApply(ctx context.Context, bin, vaultDir string, args map[string]any) (any, error) {
+	overrideTombstone, _ := args["overrideTombstone"].(bool)
+	if paths, isBatch := extractCandidateRelPaths(args); isBatch {
+		if len(paths) == 0 {
+			return nil, errors.New("relativePaths is empty")
+		}
+		applied := make([]map[string]any, 0, len(paths))
+		already := make([]map[string]any, 0)
+		failed := make([]map[string]any, 0)
+		for _, p := range paths {
+			_, isAlready, mid, err := applySingleCandidate(ctx, bin, vaultDir, p, overrideTombstone)
+			if err != nil {
+				failed = append(failed, map[string]any{"relativePath": p, "error": err.Error()})
+				continue
+			}
+			if isAlready {
+				already = append(already, map[string]any{"relativePath": p, "memoryId": mid})
+				continue
+			}
+			applied = append(applied, map[string]any{"relativePath": p, "memoryId": mid})
+		}
+		invalidateMemfwOverviewCache()
+		return map[string]any{
+			"ok":                  true,
+			"batch":               true,
+			"total":               len(paths),
+			"appliedCount":        len(applied),
+			"alreadyAppliedCount": len(already),
+			"failedCount":         len(failed),
+			"applied":             applied,
+			"alreadyApplied":      already,
+			"failed":              failed,
+		}, nil
+	}
+
+	doc, isAlready, mid, err := applySingleCandidate(ctx, bin, vaultDir, strField(args, "relativePath"), overrideTombstone)
+	invalidateMemfwOverviewCache()
+	if err != nil {
+		return nil, err
+	}
+	if isAlready {
+		if mid != "" {
+			return nil, fmt.Errorf("该候选已采纳入库（编号 %s），无需重复写入", mid)
+		}
+		return nil, errors.New("该候选已采纳入库，无需重复写入")
+	}
 	return doc, nil
+}
+
+func archiveOneCandidate(vaultDir, relPath string) (archivedTo string, alreadyRejected bool, err error) {
+	abs, rel, err := resolveCandidatePath(vaultDir, relPath)
+	if err != nil {
+		return "", false, err
+	}
+	if strings.HasPrefix(rel, "_candidates/rejected/") {
+		return rel, true, nil
+	}
+	subRel := strings.TrimPrefix(rel, "_candidates/")
+	dst := filepath.Join(vaultDir, "_candidates", "rejected", filepath.FromSlash(subRel))
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", false, err
+	}
+	if err := os.Rename(abs, dst); err != nil {
+		return "", false, err
+	}
+	dstRel, _ := filepath.Rel(vaultDir, dst)
+	return filepath.ToSlash(dstRel), false, nil
 }
 
 func execMemfwCandidateReject(vaultDir string, args map[string]any) (any, error) {
@@ -649,26 +747,45 @@ func execMemfwCandidateReject(vaultDir string, args map[string]any) (any, error)
 		return map[string]any{"ok": true, "bulkEmptyNightly": true, "moved": moved}, nil
 	}
 
-	abs, rel, err := resolveCandidatePath(vaultDir, strField(args, "relativePath"))
+	if paths, isBatch := extractCandidateRelPaths(args); isBatch {
+		moved := 0
+		skipped := 0
+		failed := make([]map[string]any, 0)
+		for _, p := range paths {
+			_, alreadyRej, err := archiveOneCandidate(vaultDir, p)
+			if err != nil {
+				failed = append(failed, map[string]any{"relativePath": p, "error": err.Error()})
+				continue
+			}
+			if alreadyRej {
+				skipped++
+			} else {
+				moved++
+			}
+		}
+		return map[string]any{
+			"ok":          true,
+			"batch":       true,
+			"moved":       moved,
+			"skipped":     skipped,
+			"failedCount": len(failed),
+			"failed":      failed,
+			"reversible":  true,
+		}, nil
+	}
+
+	rel := strField(args, "relativePath")
+	dstRel, alreadyRej, err := archiveOneCandidate(vaultDir, rel)
 	if err != nil {
 		return nil, err
 	}
-	if strings.HasPrefix(rel, "_candidates/rejected/") {
+	if alreadyRej {
 		return map[string]any{"ok": true, "relativePath": rel, "alreadyRejected": true}, nil
 	}
-	subRel := strings.TrimPrefix(rel, "_candidates/")
-	dst := filepath.Join(vaultDir, "_candidates", "rejected", filepath.FromSlash(subRel))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(abs, dst); err != nil {
-		return nil, err
-	}
-	dstRel, _ := filepath.Rel(vaultDir, dst)
 	return map[string]any{
 		"ok":         true,
 		"from":       rel,
-		"archivedTo": filepath.ToSlash(dstRel),
+		"archivedTo": dstRel,
 		"reversible": true,
 	}, nil
 }

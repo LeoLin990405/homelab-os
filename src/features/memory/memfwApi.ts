@@ -110,11 +110,38 @@ export const fetchMemfwCandidates = (params: {
 export const previewMemfwCandidate = (relativePath: string) =>
   execMemfw<Record<string, unknown>>("memfw.candidate_preview", { relativePath });
 
+export interface MemfwBatchApplyResult {
+  ok?: boolean;
+  batch?: boolean;
+  total?: number;
+  appliedCount?: number;
+  alreadyAppliedCount?: number;
+  failedCount?: number;
+  applied?: Array<{ relativePath: string; memoryId?: string }>;
+  alreadyApplied?: Array<{ relativePath: string; memoryId?: string }>;
+  failed?: Array<{ relativePath: string; error: string }>;
+}
+
+export interface MemfwBatchRejectResult {
+  ok?: boolean;
+  batch?: boolean;
+  moved?: number;
+  skipped?: number;
+  failedCount?: number;
+  failed?: Array<{ relativePath: string; error: string }>;
+}
+
 export const applyMemfwCandidate = (relativePath: string, overrideTombstone = false) =>
   execMemfw<Record<string, unknown>>("memfw.candidate_apply", { relativePath, overrideTombstone });
 
-export const rejectMemfwCandidate = (params: { relativePath?: string; bulkEmptyNightly?: boolean }) =>
-  execMemfw<Record<string, unknown>>("memfw.candidate_reject", params);
+export const applyMemfwCandidatesBatch = (relativePaths: string[], overrideTombstone = false) =>
+  execMemfw<MemfwBatchApplyResult>("memfw.candidate_apply", { relativePaths, overrideTombstone });
+
+export const rejectMemfwCandidate = (params: {
+  relativePath?: string;
+  relativePaths?: string[];
+  bulkEmptyNightly?: boolean;
+}) => execMemfw<MemfwBatchRejectResult & Record<string, unknown>>("memfw.candidate_reject", params);
 
 export const searchMemfwMemories = (params: { query?: string; layer?: string; limit?: number }) =>
   execMemfw<{ ok?: boolean; mode?: string; total?: number; results?: MemfwMemoryListItem[] }>("memfw.search", params);
