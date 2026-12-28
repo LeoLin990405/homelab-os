@@ -485,6 +485,101 @@ var allTools = []struct {
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_incidents_list",
+			Description: "Sync live Homelab OS alerts into the debounced Incident Bus (2-scan confirm, storm circuit-breaker) and return active/recent incidents for Super-Agent triage (strictly read-only).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"status": map[string]any{"type": "string", "enum": []string{"active", "all", "open", "triaging", "escalated", "verifying", "resolved", "dismissed"}},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_incident_report",
+			Description: "Report or deduplicate an operational incident into the Homelab OS Incident Bus for Super-Agent triage.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"fingerprint": map[string]any{"type": "string", "maxLength": 160},
+					"severity":    map[string]any{"type": "string", "enum": []string{"critical", "warn", "info"}},
+					"category":    map[string]any{"type": "string", "maxLength": 40},
+					"nodeId":      map[string]any{"type": "string", "maxLength": 64},
+					"title":       map[string]any{"type": "string", "maxLength": 200},
+					"summary":     map[string]any{"type": "string", "maxLength": 800},
+					"cause":       map[string]any{"type": "string", "maxLength": 400},
+				},
+				"required":             []string{"title"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_incident_claim",
+			Description: "Atomically claim an open incident for Super-Agent triage (respects storm circuit-breaker and 30m per-fingerprint cooldown).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"incidentId": map[string]any{"type": "string", "maxLength": 64},
+					"agentId":    map[string]any{"type": "string", "maxLength": 64},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_incident_update",
+			Description: "Record read-only triage evidence, escalated AI agent/mode (e.g. plan), fix plan summary, session reference, and cooldown on an incident.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"incidentId":      map[string]any{"type": "string", "maxLength": 64},
+					"status":          map[string]any{"type": "string", "enum": []string{"open", "triaging", "escalated", "verifying"}},
+					"evidenceSummary": map[string]any{"type": "string", "maxLength": 2000},
+					"escalatedAgent":  map[string]any{"type": "string", "maxLength": 64},
+					"escalationMode":  map[string]any{"type": "string", "maxLength": 32},
+					"planSummary":     map[string]any{"type": "string", "maxLength": 3000},
+					"sessionRef":      map[string]any{"type": "string", "maxLength": 200},
+					"cooldownMinutes": map[string]any{"type": "integer", "minimum": 1, "maximum": 1440},
+				},
+				"required":             []string{"incidentId"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_incident_resolve",
+			Description: "Run independent Verifier against live Homelab OS telemetry to resolve an incident (refuses resolution and holds in verifying if the alert is still active unless dismiss=true or force=true).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"incidentId": map[string]any{"type": "string", "maxLength": 64},
+					"verifyNote": map[string]any{"type": "string", "maxLength": 400},
+					"dismiss":    map[string]any{"type": "boolean"},
+					"force":      map[string]any{"type": "boolean"},
+				},
+				"required":             []string{"incidentId"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func tokenCanUseScope(tok *auth.TokenInfo, scope string) bool {
@@ -761,10 +856,10 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status", "homelab_incidents_list":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
-	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_task_submit", "homelab_task_claim", "homelab_task_heartbeat", "homelab_task_complete", "homelab_machine_upgrade", "homelab_power_mode_switch":
+	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_task_submit", "homelab_task_claim", "homelab_task_heartbeat", "homelab_task_complete", "homelab_machine_upgrade", "homelab_power_mode_switch", "homelab_incident_report", "homelab_incident_claim", "homelab_incident_update", "homelab_incident_resolve":
 		return s.handleOpsToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	default:

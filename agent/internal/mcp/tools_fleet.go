@@ -131,6 +131,20 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		return toolTextResult(reqID, res, false, modern)
+	case "homelab_incidents_list":
+		var in struct {
+			Status string `json:"status"`
+		}
+		if len(args) > 0 {
+			if err := json.Unmarshal(args, &in); err != nil {
+				return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+			}
+		}
+		res, err := s.Backend.IncidentsList(ctx, in.Status)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
@@ -227,6 +241,9 @@ func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, n
 
 	case "homelab_task_submit", "homelab_task_claim", "homelab_task_heartbeat", "homelab_task_complete":
 		return s.handleTaskOpsToolCall(ctx, reqID, name, args, tok, actor, modern)
+
+	case "homelab_incident_report", "homelab_incident_claim", "homelab_incident_update", "homelab_incident_resolve":
+		return s.handleIncidentOpsToolCall(ctx, reqID, name, args, tok, actor, modern)
 
 	case "homelab_machine_upgrade":
 		var in MachineUpgradeRequest

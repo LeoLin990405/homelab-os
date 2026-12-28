@@ -447,6 +447,11 @@ type Backend interface {
 	EnergyStatus(ctx context.Context, refresh bool) (any, error)
 	PowerModeStatus(ctx context.Context, refresh bool) (any, error)
 	PowerModeSwitch(ctx context.Context, mode string, confirm bool, actor registry.Actor) (any, error)
+	IncidentsList(ctx context.Context, statusFilter string) (any, error)
+	IncidentReport(ctx context.Context, req IncidentReportRequest, actor registry.Actor) (any, error)
+	IncidentClaim(ctx context.Context, req IncidentClaimRequest, actor registry.Actor) (any, error)
+	IncidentUpdate(ctx context.Context, req IncidentUpdateRequest, actor registry.Actor) (any, error)
+	IncidentResolve(ctx context.Context, req IncidentResolveRequest, actor registry.Actor) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 

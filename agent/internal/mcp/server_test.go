@@ -145,6 +145,21 @@ func (f *fakeBackend) PowerModeSwitch(_ context.Context, mode string, confirm bo
 	}
 	return map[string]any{"ok": true, "mode": mode}, nil
 }
+func (f *fakeBackend) IncidentsList(_ context.Context, statusFilter string) (any, error) {
+	return map[string]any{"ok": true, "statusFilter": statusFilter, "incidents": []any{}}, nil
+}
+func (f *fakeBackend) IncidentReport(_ context.Context, req IncidentReportRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "created": true, "incident": map[string]any{"id": "inc_1", "title": req.Title}}, nil
+}
+func (f *fakeBackend) IncidentClaim(_ context.Context, req IncidentClaimRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "claimed": true, "incident": map[string]any{"id": req.IncidentID, "status": "triaging"}}, nil
+}
+func (f *fakeBackend) IncidentUpdate(_ context.Context, req IncidentUpdateRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "incident": map[string]any{"id": req.IncidentID, "status": req.Status}}, nil
+}
+func (f *fakeBackend) IncidentResolve(_ context.Context, req IncidentResolveRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "verified": true, "incident": map[string]any{"id": req.IncidentID, "status": "resolved"}}, nil
+}
 func (f *fakeBackend) DispatchAction(_ context.Context, action string, args map[string]any, _ registry.Actor) (json.RawMessage, error) {
 	raw, _ := json.Marshal(map[string]any{"ok": true, "action": action, "args": args})
 	return raw, nil
@@ -682,6 +697,10 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		{"homelab_task_complete", `{"taskId":"tsk_test1","leaseId":"lse_test1","status":"done"}`},
 		{"homelab_machine_upgrade", `{"host":"k3s-1","confirm":false}`},
 		{"homelab_power_mode_switch", `{"mode":"low-power","confirm":true}`},
+		{"homelab_incident_report", `{"title":"smoke incident","nodeId":"flash","severity":"warn"}`},
+		{"homelab_incident_claim", `{"incidentId":"inc_1","agentId":"orca-watchdog"}`},
+		{"homelab_incident_update", `{"incidentId":"inc_1","status":"escalated","escalatedAgent":"agy","escalationMode":"plan"}`},
+		{"homelab_incident_resolve", `{"incidentId":"inc_1"}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -693,7 +712,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		}
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 68 {
-		t.Fatalf("expected 68 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 73 {
+		t.Fatalf("expected 73 total MCP tools for full token, got %d", got)
 	}
 }
