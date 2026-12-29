@@ -199,19 +199,41 @@ def friendly_app_name(cmd: str) -> str:
     return base[:40]
 
 
-def tail_ollama_log(log_path: str, engine_id: str, limit: int = 12) -> list[dict[str, Any]]:
+def _parse_gin_epoch(ts_str: str) -> float:
+    try:
+        dt = time.strptime(ts_str.strip(), "%Y/%m/%d - %H:%M:%S")
+        return time.mktime(dt)
+    except Exception:
+        return 0.0
+
+
+def tail_ollama_log(log_path: str, engine_id: str, limit: int = 12) -> tuple[list[dict[str, Any]], float]:
+    """Return (recent_events_newest_first, latest_server_restart_epoch)."""
     if not os.path.isfile(log_path):
-        return []
+        return [], 0.0
     try:
         with open(log_path, "rb") as f:
             f.seek(0, os.SEEK_END)
             size = f.tell()
-            f.seek(max(0, size - 48 * 1024))
+            f.seek(max(0, size - 64 * 1024))
             chunk = f.read().decode("utf-8", errors="replace")
     except Exception:
-        return []
+        return [], 0.0
     events: list[dict[str, Any]] = []
+    last_restart_epoch = 0.0
     for line in chunk.splitlines():
+        if 'msg="Listening on ' in line and "time=" in line:
+            # Example: time=2026-12-29T06:26:05.632-06:00 ...
+            m_rt = re.search(r"time=(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})", line)
+            if m_rt:
+                try:
+                    last_restart_epoch = max(
+                        last_restart_epoch,
+                        time.mktime(time.strptime(m_rt.group(1), "%Y-%m-%dT%H:%M:%S")),
+                    )
+                except Exception:
+                    pass
+            continue
         m = GIN_LOG_RE.search(line)
         if not m:
             continue
@@ -225,6 +247,7 @@ def tail_ollama_log(log_path: str, engine_id: str, limit: int = 12) -> list[dict
         caller = KNOWN_REMOTE_HOSTS.get(client_ip, client_ip)
         events.append({
             "ts": ts,
+            "_epoch": _parse_gin_epoch(ts),
             "engineId": engine_id,
             "method": method,
             "path": path,
@@ -234,7 +257,7 @@ def tail_ollama_log(log_path: str, engine_id: str, limit: int = 12) -> list[dict
             "latencyMs": parse_duration_ms(dur_s),
             "error": f"HTTP {code}" if code >= 400 else "",
         })
-    return list(reversed(events[-limit:]))
+    return list(reversed(events[-limit:])), last_restart_epoch
 
 
 def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, Any]:
@@ -355,23 +378,31 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                 "expiresAt": str(m.get("expires_at", "")),
             })
 
-        # Parse Ollama GIN log for recent inference calls & 5xx error streaks.
+        # Parse Ollama GIN log for recent inference calls & fresh 5xx error streaks.
         log_candidates = [ollama_log_map.get(port, "")]
         if port == 11444:
             log_candidates.append(os.path.expanduser("~/Library/Logs/ollama-embed.log"))
+        now_epoch = time.time()
         for lp in log_candidates:
             if lp and os.path.isfile(lp):
-                evs = tail_ollama_log(lp, eng_id, limit=12)
+                evs, last_restart_epoch = tail_ollama_log(lp, eng_id, limit=12)
+                # Count 5xx only within last 15 min AND after the latest Ollama server restart.
+                err_5xx = [
+                    e for e in evs[:6]
+                    if e["statusCode"] >= 500
+                    and (e.get("_epoch", 0.0) <= 0.0 or (now_epoch - e["_epoch"]) <= 900.0)
+                    and (last_restart_epoch <= 0.0 or e.get("_epoch", 0.0) >= last_restart_epoch)
+                ]
+                for e in evs:
+                    e.pop("_epoch", None)
                 recent_calls.extend(evs)
-                # Count 5xx in last 6 events
-                err_5xx = [e for e in evs[:6] if e["statusCode"] >= 500]
                 if len(err_5xx) >= 2:
                     anomalies.append({
                         "code": "call_errors",
                         "severity": "warn",
                         "engineId": eng_id,
                         "title": f"{host_name} {label} 近期连续返回 500",
-                        "summary": f"最近记录中出现 {len(err_5xx)} 次 HTTP 500（来源：{err_5xx[0].get('callerApp', '未知')}，耗时 {err_5xx[0].get('latencyMs', 0):.0f}ms）",
+                        "summary": f"近 15 分钟内出现 {len(err_5xx)} 次 HTTP 500（来源：{err_5xx[0].get('callerApp', '未知')}，耗时 {err_5xx[0].get('latencyMs', 0):.0f}ms）",
                     })
                 break
 
