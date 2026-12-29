@@ -15,6 +15,7 @@ import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../stor
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { AiAccessPanel } from "../../components/settings/AiAccessPanel";
 import { AIAuditFeedPanel } from "./AIAuditFeedPanel";
+import { AIAssetsHubPanel } from "./AIAssetsHubPanel";
 import { AICapabilityMapPanel } from "./AICapabilityMapPanel";
 import { AIIncidentsPanel } from "./AIIncidentsPanel";
 import {
@@ -304,6 +305,10 @@ export function AIControlCenterView({
     }
   };
 
+  if (subTab === "assets") {
+    return <AIAssetsHubPanel />;
+  }
+
   if (subTab === "access") {
     return (
       <div className="u5-pane-scroll flex-1">
@@ -337,6 +342,15 @@ export function AIControlCenterView({
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {onSubTabChange && (
+              <button
+                type="button"
+                onClick={() => onSubTabChange("assets")}
+                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+              >
+                {tr("MCP 与 Skills 中心")}
+              </button>
+            )}
             <button
               type="button"
               disabled={verifyState.busy !== null}

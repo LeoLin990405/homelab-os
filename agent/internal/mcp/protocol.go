@@ -457,7 +457,21 @@ type Backend interface {
 	SwitchesStatus(ctx context.Context) (any, error)
 	SwitchAction(ctx context.Context, req SwitchActionRequest, actor registry.Actor) (any, error)
 	ModelsStatus(ctx context.Context) (any, error)
+	AIAssetsStatus(ctx context.Context) (any, error)
+	AIAssetsAction(ctx context.Context, req AIAssetsActionRequest, actor registry.Actor) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
+}
+
+type AIAssetsActionRequest struct {
+	Action       string   `json:"action"` // scan_fleet | toggle_mcp | toggle_skill | sync_skill | sync_mcp
+	Host         string   `json:"host,omitempty"`
+	TargetHost   string   `json:"targetHost,omitempty"`
+	Client       string   `json:"client,omitempty"`
+	SourceClient string   `json:"sourceClient,omitempty"`
+	TargetClient string   `json:"targetClient,omitempty"`
+	Name         string   `json:"name,omitempty"`
+	Enabled      *bool    `json:"enabled,omitempty"`
+	Clients      []string `json:"clients,omitempty"`
 }
 
 type APActionRequest struct {

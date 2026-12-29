@@ -163,6 +163,12 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		return toolTextResult(reqID, res, false, modern)
+	case "homelab_ai_assets_status":
+		res, err := s.Backend.AIAssetsStatus(ctx)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
@@ -316,6 +322,19 @@ func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, n
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		s.emitAudit(AuditEvent{Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP switched Homelab power mode to %s", in.Mode), TokenID: tok.ID, Source: "mcp", Tool: name, Result: "ok"})
+		return toolTextResult(reqID, res, false, modern)
+
+	case "homelab_ai_assets_action":
+		var in AIAssetsActionRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.AIAssetsAction(ctx, in, actor)
+		if err != nil {
+			s.emitAudit(AuditEvent{Category: "operation", Level: "info", Summary: "MCP ai-assets action rejected", TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.Host, Result: "rejected", ErrorKind: "validation_error"})
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		s.emitAudit(AuditEvent{Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP ai-assets action %s (%s)", in.Action, in.Name), TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.Host, Result: "ok"})
 		return toolTextResult(reqID, res, false, modern)
 
 	default:
