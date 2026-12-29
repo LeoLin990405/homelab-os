@@ -59,13 +59,20 @@ func TestMiWiFiOfficialAPICollectAndActions(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"code": 0,
 				"info": []map[string]any{
-					{"wifiIndex": 1, "ssid": "LJC10503-Lab", "status": 1, "channel": 6, "bandwidth": "20", "txpwr": "mid", "encryption": "mixed-psk", "bssid": "A4:39:B3:00:00:01"},
-					{"wifiIndex": 2, "ssid": "LJC10503-Lab", "status": 1, "channel": 149, "bandwidth": "80", "txpwr": "max", "encryption": "mixed-psk", "bssid": "A4:39:B3:00:00:02"},
+					{"wifiIndex": 1, "ssid": "LJC10503-Lab", "password": "wifi-test-psk", "hidden": 0, "status": 1, "channel": 6, "bandwidth": "20", "txpwr": "mid", "encryption": "psk2", "bssid": "A4:39:B3:00:00:01"},
+					{"wifiIndex": 2, "ssid": "LJC10503-Lab", "password": "wifi-test-psk", "hidden": 0, "status": 1, "channel": 52, "bandwidth": "80", "txpwr": "max", "encryption": "psk2", "bssid": "A4:39:B3:00:00:02"},
 				},
 			})
 		case strings.Contains(r.URL.Path, ";stok="+validToken+"/api/xqnetwork/set_wifi"):
 			_ = r.ParseForm()
-			if r.FormValue("wifiIndex") == "2" && r.FormValue("channel") == "149" && r.FormValue("txpwr") == "mid" {
+			if r.FormValue("wifiIndex") == "2" &&
+				r.FormValue("ssid") == "LJC10503-Lab" &&
+				r.FormValue("pwd") == "wifi-test-psk" &&
+				r.FormValue("encryption") == "psk2" &&
+				r.FormValue("on") == "1" &&
+				r.FormValue("bandwidth") == "80" &&
+				r.FormValue("channel") == "149" &&
+				r.FormValue("txpwr") == "mid" {
 				sawSetWiFi = true
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0})
@@ -103,7 +110,7 @@ func TestMiWiFiOfficialAPICollectAndActions(t *testing.T) {
 	if len(clients) != 1 || clients["AA:BB:CC:DD:EE:01"].UplinkNode != "ap-downstairs" || clients["AA:BB:CC:DD:EE:01"].Band != "5g" {
 		t.Fatalf("unexpected clients map: %+v", clients)
 	}
-	if len(radios) != 2 || radios[1].Channel != 149 || radios[1].ClientsCount != 1 {
+	if len(radios) != 2 || radios[1].Channel != 52 || radios[1].ClientsCount != 1 {
 		t.Fatalf("unexpected radios: %+v", radios)
 	}
 

@@ -457,6 +457,56 @@ func collectMiWiFiAPStatus(ctx context.Context, ap config.APNode, dataDir string
 		}
 	}
 
+	// 2b. Wired-AP fallback: xqnetwork/wifi_connect_devices when misystem/devicelist returns 0 clients.
+	if len(st.Clients) == 0 {
+		wdevRaw, wdevErr := miwifiAuthedRequest(ctx, baseURL, ap.MAC, pwd, http.MethodGet, "xqnetwork/wifi_connect_devices", nil)
+		if wdevErr == nil {
+			var wdevResp struct {
+				Code int `json:"code"`
+				List []struct {
+					MAC       string          `json:"mac"`
+					IP        string          `json:"ip"`
+					Name      string          `json:"name"`
+					Oname     string          `json:"oname"`
+					Type      json.RawMessage `json:"type"`
+					Band      string          `json:"band"`
+					Signal    json.RawMessage `json:"signal"`
+					Online    json.RawMessage `json:"online"`
+					DownSpeed json.RawMessage `json:"downspeed"`
+					UpSpeed   json.RawMessage `json:"upspeed"`
+				} `json:"list"`
+			}
+			if json.Unmarshal(wdevRaw, &wdevResp) == nil && wdevResp.Code == 0 && len(wdevResp.List) > 0 {
+				for _, item := range wdevResp.List {
+					mac := strings.ToUpper(strings.TrimSpace(item.MAC))
+					if mac == "" {
+						continue
+					}
+					name := strings.TrimSpace(item.Name)
+					if name == "" {
+						name = strings.TrimSpace(item.Oname)
+					}
+					band := strings.ToLower(strings.TrimSpace(item.Band))
+					if band == "" {
+						band = parseMiWiFiBand(parseMiWiFiFlexInt(item.Type))
+					}
+					st.Clients = append(st.Clients, MiWiFiClientEntry{
+						MAC:           mac,
+						IP:            strings.TrimSpace(item.IP),
+						Name:          name,
+						Band:          band,
+						Online:        true,
+						SignalDbm:     parseMiWiFiFlexInt(item.Signal),
+						UptimeSec:     int64(parseMiWiFiFlexFloat(item.Online)),
+						DownSpeedMbps: round4(parseMiWiFiFlexFloat(item.DownSpeed) * 8.0 / 1e6),
+						UpSpeedMbps:   round4(parseMiWiFiFlexFloat(item.UpSpeed) * 8.0 / 1e6),
+					})
+				}
+				st.OnlineClients = len(st.Clients)
+			}
+		}
+	}
+
 	// 3. xqnetwork/wifi_detail_all
 	wifiRaw, err := miwifiAuthedRequest(ctx, baseURL, ap.MAC, pwd, http.MethodGet, "xqnetwork/wifi_detail_all", nil)
 	if err == nil {
@@ -635,8 +685,84 @@ func executeMiWiFiAction(ctx context.Context, site *config.SiteConfig, dataDir s
 		if req.WifiIndex != 1 && req.WifiIndex != 2 {
 			return nil, errors.New("wifiIndex must be 1 (2.4G) or 2 (5G)")
 		}
+		// Safe Read-Modify-Write: fetch current radio config from xqnetwork/wifi_detail_all
+		// so SSID, passphrase, encryption, hidden flag, and unmodified fields are preserved
+		// (Xiaomi's xqnetwork/set_wifi validates ssid via XQWifiUtil.checkSSID).
+		wifiRaw, err := miwifiAuthedRequest(ctx, baseURL, target.MAC, pwd, http.MethodGet, "xqnetwork/wifi_detail_all", nil)
+		if err != nil {
+			return nil, fmt.Errorf("read current wifi config failed: %w", err)
+		}
+		var wifiResp struct {
+			Code int `json:"code"`
+			Info []struct {
+				SSID        string          `json:"ssid"`
+				Password    string          `json:"password"`
+				Encryption  string          `json:"encryption"`
+				Hidden      json.RawMessage `json:"hidden"`
+				Status      json.RawMessage `json:"status"`
+				Channel     json.RawMessage `json:"channel"`
+				Bandwidth   json.RawMessage `json:"bandwidth"`
+				Txpwr       string          `json:"txpwr"`
+				WifiIndex   json.RawMessage `json:"wifiIndex"`
+				ChannelInfo struct {
+					Channel   json.RawMessage `json:"channel"`
+					Bandwidth json.RawMessage `json:"bandwidth"`
+				} `json:"channelInfo"`
+			} `json:"info"`
+		}
+		if err := json.Unmarshal(wifiRaw, &wifiResp); err != nil || wifiResp.Code != 0 {
+			return nil, fmt.Errorf("decode current wifi config failed (code=%d)", wifiResp.Code)
+		}
+		var curIdx = -1
+		for i, w := range wifiResp.Info {
+			idx := parseMiWiFiFlexInt(w.WifiIndex)
+			if idx <= 0 {
+				idx = i + 1
+			}
+			if idx == req.WifiIndex {
+				curIdx = i
+				break
+			}
+		}
+		if curIdx < 0 {
+			return nil, fmt.Errorf("wifiIndex %d not found on %s", req.WifiIndex, target.ID)
+		}
+		cur := wifiResp.Info[curIdx]
+		curCh := parseMiWiFiFlexInt(cur.Channel)
+		if curCh == 0 {
+			curCh = parseMiWiFiFlexInt(cur.ChannelInfo.Channel)
+		}
+		curBW := strings.Trim(strings.TrimSpace(string(cur.Bandwidth)), `"`)
+		if curBW == "" || curBW == "0" {
+			curBW = strings.Trim(strings.TrimSpace(string(cur.ChannelInfo.Bandwidth)), `"`)
+		}
+		curOn := "1"
+		if parseMiWiFiFlexInt(cur.Status) == 0 {
+			curOn = "0"
+		}
+		curHidden := "0"
+		if parseMiWiFiFlexInt(cur.Hidden) != 0 {
+			curHidden = "1"
+		}
+
 		form := url.Values{
-			"wifiIndex": {strconv.Itoa(req.WifiIndex)},
+			"wifiIndex":  {strconv.Itoa(req.WifiIndex)},
+			"ssid":       {strings.TrimSpace(cur.SSID)},
+			"encryption": {strings.TrimSpace(cur.Encryption)},
+			"hidden":     {curHidden},
+			"on":         {curOn},
+		}
+		if cur.Password != "" {
+			form.Set("pwd", cur.Password)
+		}
+		if curCh > 0 {
+			form.Set("channel", strconv.Itoa(curCh))
+		}
+		if curBW != "" {
+			form.Set("bandwidth", curBW)
+		}
+		if strings.TrimSpace(cur.Txpwr) != "" {
+			form.Set("txpwr", strings.TrimSpace(cur.Txpwr))
 		}
 		if req.Enabled != nil {
 			if *req.Enabled {
@@ -669,7 +795,16 @@ func executeMiWiFiAction(ctx context.Context, site *config.SiteConfig, dataDir s
 		if json.Unmarshal(raw, &out) == nil && out.Code != 0 {
 			return nil, fmt.Errorf("miwifi set_wifi failed (code=%d msg=%s)", out.Code, out.Msg)
 		}
-		return map[string]any{"ok": true, "apId": target.ID, "action": "set_wifi", "wifiIndex": req.WifiIndex}, nil
+		return map[string]any{
+			"ok":        true,
+			"apId":      target.ID,
+			"action":    "set_wifi",
+			"wifiIndex": req.WifiIndex,
+			"channel":   form.Get("channel"),
+			"bandwidth": form.Get("bandwidth"),
+			"txPower":   form.Get("txpwr"),
+			"enabled":   form.Get("on") == "1",
+		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported action %q (allowed: refresh, set_wifi, reboot)", req.Action)
 	}
