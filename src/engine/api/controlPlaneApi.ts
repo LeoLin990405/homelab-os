@@ -969,3 +969,128 @@ export function updateEnergyConfig(req: EnergyConfigRequest): Promise<EnergyConf
     timeoutMs: 10000,
   });
 }
+
+// ── Managed APs (Official MiWiFi API + OpenWrt) ───────────────────────────────
+
+export interface ManagedAPRadio {
+  wifiIndex: number;
+  band: string;
+  ssid: string;
+  channel: number;
+  bandwidth?: string;
+  txPower?: string;
+  encryption?: string;
+  enabled: boolean;
+  bssid?: string;
+  clientsCount: number;
+}
+
+export interface ManagedAPClient {
+  mac: string;
+  ip?: string;
+  name?: string;
+  band: string;
+  online: boolean;
+  signalDbm?: number;
+  uptimeSec?: number;
+  downSpeedMbps?: number;
+  upSpeedMbps?: number;
+}
+
+export interface ManagedAPItem {
+  id: string;
+  name: string;
+  model?: string;
+  location?: string;
+  ip: string;
+  mac?: string;
+  driver: string;
+  online: boolean;
+  authStatus: string;
+  hardware?: string;
+  romVersion?: string;
+  routerName?: string;
+  uptimeSec?: number;
+  cpuLoad?: number;
+  cpuCores?: number;
+  memUsagePct?: number;
+  memTotalText?: string;
+  onlineClients: number;
+  radios?: ManagedAPRadio[];
+  clients?: ManagedAPClient[];
+  error?: string;
+  checkedAt: number;
+}
+
+export interface ManagedAPsResponse {
+  ok: boolean;
+  count: number;
+  aps: ManagedAPItem[];
+}
+
+export function fetchManagedAPs(signal?: AbortSignal): Promise<ManagedAPsResponse> {
+  return httpGet<ManagedAPsResponse>("/api/v2/aps", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}
+
+// ── Incident Bus (Auto Security Audit + CI + Fleet Super-Agent) ───────────────
+
+export interface IncidentItem {
+  id: string;
+  fingerprint: string;
+  severity: "critical" | "warn" | "info" | string;
+  category: string;
+  nodeId?: string;
+  title: string;
+  summary: string;
+  cause?: string;
+  status: string;
+  confirmCount: number;
+  liveActive: boolean;
+  claimedBy?: string;
+  evidenceSummary?: string;
+  escalatedAgent?: string;
+  escalationMode?: string;
+  planSummary?: string;
+  verifyNote?: string;
+  createdAt: number;
+  updatedAt: number;
+  lastSeenAt: number;
+  resolvedAt?: number;
+}
+
+export interface IncidentSummaryStats {
+  open: number;
+  triaging: number;
+  escalated: number;
+  verifying: number;
+  resolved: number;
+  dismissed: number;
+  activeTotal: number;
+  stormPaused: boolean;
+  stormReason?: string;
+}
+
+export interface IncidentsResponse {
+  ok: boolean;
+  healthScore: number;
+  snapshot: {
+    generatedAt: number;
+    summary: IncidentSummaryStats;
+    incidents: IncidentItem[];
+  };
+}
+
+export function fetchIncidents(status?: string, signal?: AbortSignal): Promise<IncidentsResponse> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return httpGet<IncidentsResponse>(`/api/v2/incidents${qs}`, {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}

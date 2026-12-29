@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import {
+  fetchIncidents,
   fetchV2Actions,
   runControlPlaneAction,
   type ActionAuditRecord,
   type ActionSpecItem,
+  type IncidentItem,
+  type IncidentSummaryStats,
   type SpokePresence,
 } from "../../engine/api/controlPlaneApi";
 import { fetchTokensStatus, type TokensStatusResponse } from "../../engine/servicesApi";
@@ -13,6 +16,7 @@ import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { AiAccessPanel } from "../../components/settings/AiAccessPanel";
 import { AIAuditFeedPanel } from "./AIAuditFeedPanel";
 import { AICapabilityMapPanel } from "./AICapabilityMapPanel";
+import { AIIncidentsPanel } from "./AIIncidentsPanel";
 import {
   formatHumanDuration,
   formatSpokeRole,
@@ -25,6 +29,9 @@ let cachedAIState: {
   catalog: ActionSpecItem[];
   recent: ActionAuditRecord[];
   tokensStatus: TokensStatusResponse | null;
+  incidentSummary: IncidentSummaryStats | null;
+  incidents: IncidentItem[];
+  healthScore: number | null;
 } | null = null;
 
 function selectAiTelemetry(state: TelemetryState) {
@@ -216,6 +223,15 @@ export function AIControlCenterView({
   const [catalog, setCatalog] = useState<ActionSpecItem[]>(() => cachedAIState?.catalog ?? []);
   const [recent, setRecent] = useState<ActionAuditRecord[]>(() => cachedAIState?.recent ?? []);
   const [tokensStatus, setTokensStatus] = useState<TokensStatusResponse | null>(() => cachedAIState?.tokensStatus ?? null);
+  const [incidentState, setIncidentState] = useState<{
+    summary: IncidentSummaryStats | null;
+    incidents: IncidentItem[];
+    healthScore: number | null;
+  }>(() => ({
+    summary: cachedAIState?.incidentSummary ?? null,
+    incidents: cachedAIState?.incidents ?? [],
+    healthScore: cachedAIState?.healthScore ?? null,
+  }));
   const [loading, setLoading] = useState(() => !cachedAIState);
   const [verifyResult, setVerifyResult] = useState<{ title: string; data: unknown } | null>(null);
   const [verifyErr, setVerifyErr] = useState("");
@@ -232,21 +248,30 @@ export function AIControlCenterView({
   }, [fleetNodes]);
 
   const reload = useCallback(() => {
-    Promise.allSettled([fetchV2Actions(), fetchTokensStatus()])
-      .then(([actRes, tokRes]) => {
+    Promise.allSettled([fetchV2Actions(), fetchTokensStatus(), fetchIncidents()])
+      .then(([actRes, tokRes, incRes]) => {
         const act = actRes.status === "fulfilled" ? actRes.value : null;
         const tok = tokRes.status === "fulfilled" ? tokRes.value : cachedAIState?.tokensStatus ?? null;
+        const inc = incRes.status === "fulfilled" && incRes.value?.ok ? incRes.value : null;
         const next = {
           spokes: act?.spokes ?? cachedAIState?.spokes ?? [],
           catalog: act?.catalog ?? cachedAIState?.catalog ?? [],
           recent: act?.recent ?? cachedAIState?.recent ?? [],
           tokensStatus: tok,
+          incidentSummary: inc?.snapshot?.summary ?? cachedAIState?.incidentSummary ?? null,
+          incidents: inc?.snapshot?.incidents ?? cachedAIState?.incidents ?? [],
+          healthScore: typeof inc?.healthScore === "number" ? inc.healthScore : cachedAIState?.healthScore ?? null,
         };
         cachedAIState = next;
         setSpokes(next.spokes);
         setCatalog(next.catalog);
         setRecent(next.recent);
         setTokensStatus(next.tokensStatus);
+        setIncidentState({
+          summary: next.incidentSummary,
+          incidents: next.incidents,
+          healthScore: next.healthScore,
+        });
       })
       .finally(() => setLoading(false));
   }, []);
@@ -343,6 +368,14 @@ export function AIControlCenterView({
             onClose={() => setVerifyResult(null)}
           />
         )}
+
+        <AIIncidentsPanel
+          summary={incidentState.summary}
+          incidents={incidentState.incidents}
+          healthScore={incidentState.healthScore}
+          hostNameMap={hostNameMap}
+          loading={loading}
+        />
 
         <section className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           <div className="lg:col-span-7">

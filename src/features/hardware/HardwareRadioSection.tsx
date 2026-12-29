@@ -30,6 +30,7 @@ import {
   RadioInterferenceBarChart,
   fmtFreqGhz,
 } from "./RadioCharts";
+import { ManagedAPsStrip } from "./ManagedAPsStrip";
 
 function signalBadgeClass(dbm: number | null): string {
   const tier = classifyWifiRssi(dbm);
@@ -409,6 +410,7 @@ export function HardwareRadioSection({
   const [radios, setRadios] = useState<LiveRadioStat[]>([]);
   const [radioHistory, setRadioHistory] = useState<LiveRadioHistoryPoint[]>([]);
   const [radioLoading, setRadioLoading] = useState(false);
+  const [apRefreshTick, setApRefreshTick] = useState(0);
   const [radioBand, setRadioBand] = useState<"5g" | "2.4g">("5g");
   const [wifiClientFilter, setWifiClientFilter] = useState<"all" | "5g" | "2.4g" | "iot" | "weak">("all");
   const radioSeq = useRef(0);
@@ -539,11 +541,16 @@ export function HardwareRadioSection({
         </div>
       </section>
 
+      <ManagedAPsStrip refreshTrigger={apRefreshTick} />
+
       <RadioAirtimeTable
         radios={radios}
         radioLoading={radioLoading}
         compact={compact}
-        onRescan={() => void loadRadios(true)}
+        onRescan={() => {
+          setApRefreshTick((n) => n + 1);
+          void loadRadios(true);
+        }}
       />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-6">
