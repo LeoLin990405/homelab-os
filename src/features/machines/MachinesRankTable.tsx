@@ -1,5 +1,6 @@
 import { tr } from "../../i18n/index.ts";
 import type { FleetNode, SpokeHostDetail, SpokeNASSnapshot, SpokeThermalHost } from "../../types/network";
+import { ModernTooltip } from "../../components/ui/RadixPrimitives";
 
 export type MachineSortKey = "load" | "mem" | "disk" | "temp" | "latency" | "services";
 
@@ -84,7 +85,7 @@ export function MachinesRankTable({
   ];
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className="u5-precision-card flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
           {tr("按实时指标全局排序，点击任意行进入该机专属状态页")}
@@ -95,7 +96,7 @@ export function MachinesRankTable({
               key={opt.id}
               type="button"
               onClick={() => onChangeSort(opt.id)}
-              className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+              className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium transition-colors ${
                 sortBy === opt.id
                   ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                   : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
@@ -107,7 +108,7 @@ export function MachinesRankTable({
         </div>
       </div>
 
-      <div className="overflow-x-auto border-y border-[var(--u5-hairline)]">
+      <div className="overflow-x-auto border-t border-[var(--u5-hairline)]">
         <table className="u5-table">
           <thead>
             <tr>
@@ -150,36 +151,70 @@ export function MachinesRankTable({
                     {node.group || "-"}
                   </td>
                   <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)]">
-                    <span className={node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"}>
-                      {node.online ? (latency >= 0 ? `${Math.round(latency)}ms` : tr("在线")) : isStandby ? tr("按需休眠") : tr("离线")}
-                    </span>
+                    <ModernTooltip
+                      content={
+                        node.online
+                          ? tr("探活往返延迟；供电策略：{0}", node.powerMode === "on-demand" ? tr("按需唤醒") : tr("常驻在线"))
+                          : isStandby
+                            ? tr("按需休眠节点：当前低功耗待机，可由 AI 随时唤醒")
+                            : tr("常驻节点离线：探活未响应")
+                      }
+                    >
+                      <span className={`cursor-help ${node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"}`}>
+                        {node.online ? (latency >= 0 ? `${Math.round(latency)}ms` : tr("在线")) : isStandby ? tr("按需休眠") : tr("离线")}
+                      </span>
+                    </ModernTooltip>
                   </td>
                   <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
                     {load >= 0 ? load.toFixed(2) : "-"}
                   </td>
                   <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                     {memPct >= 0 ? (
-                      <span className={memPct >= 85 ? "text-[var(--u5-warn)]" : undefined}>
-                        {memPct}%{memUsed != null && memTotal != null ? ` (${memUsed.toFixed(1)}/${memTotal.toFixed(0)}G)` : ""}
-                      </span>
+                      <ModernTooltip
+                        content={
+                          memPct >= 85
+                            ? tr("内存占用已达 {0}%，接近高水位，重型任务会自动避让该节点", memPct)
+                            : tr("内存占用率 {0}%，余量充足", memPct)
+                        }
+                      >
+                        <span className={memPct >= 85 ? "cursor-help text-[var(--u5-warn)]" : "cursor-help"}>
+                          {memPct}%{memUsed != null && memTotal != null ? ` (${memUsed.toFixed(1)}/${memTotal.toFixed(0)}G)` : ""}
+                        </span>
+                      </ModernTooltip>
                     ) : (
                       "-"
                     )}
                   </td>
                   <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                     {diskPct >= 0 ? (
-                      <span className={diskPct >= 85 ? "text-[var(--u5-warn)]" : undefined}>
-                        {diskPct}%{diskUsed != null && diskTotal != null ? ` (${formatDiskCompact(diskUsed)}/${formatDiskCompact(diskTotal)})` : ""}
-                      </span>
+                      <ModernTooltip
+                        content={
+                          diskPct >= 85
+                            ? tr("主磁盘已用 {0}%，建议及时清理日志或迁移冷数据至归档层", diskPct)
+                            : tr("主磁盘已用 {0}%，空间处于安全区间", diskPct)
+                        }
+                      >
+                        <span className={diskPct >= 85 ? "cursor-help text-[var(--u5-warn)]" : "cursor-help"}>
+                          {diskPct}%{diskUsed != null && diskTotal != null ? ` (${formatDiskCompact(diskUsed)}/${formatDiskCompact(diskTotal)})` : ""}
+                        </span>
+                      </ModernTooltip>
                     ) : (
                       "-"
                     )}
                   </td>
                   <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)]">
                     {temp >= 0 ? (
-                      <span className={tempWarn ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}>
-                        {Math.round(temp)}°C
-                      </span>
+                      <ModernTooltip
+                        content={
+                          isMac
+                            ? tr("Apple Silicon 处理器平均温度（82°C 及以上触发温控预警）")
+                            : tr("设备核心传感器温度（72°C 及以上触发温控预警）")
+                        }
+                      >
+                        <span className={`cursor-help ${tempWarn ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}`}>
+                          {Math.round(temp)}°C
+                        </span>
+                      </ModernTooltip>
                     ) : (
                       <span className="text-[var(--u5-ink-3)]">-</span>
                     )}

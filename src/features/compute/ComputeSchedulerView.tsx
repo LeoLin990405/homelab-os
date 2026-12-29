@@ -12,6 +12,7 @@ import {
   resolveComputeRoleSummary,
   resolveServiceOrProcess,
 } from "../../semantic/index.ts";
+import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
 import { ComputeOverviewStrip } from "./ComputeOverviewStrip";
 import { ComputeJobsPanel } from "./ComputeJobsPanel";
 import { ComputeTaskQueuePanel } from "./ComputeTaskQueuePanel";
@@ -24,6 +25,46 @@ function formatCanAcceptLabel(canAccept?: string[]): string {
   if (canAccept.includes("full")) return tr("槽位已满");
   if (canAccept.includes("hot_backoff")) return tr("高温避让中");
   return "";
+}
+
+function explainCanAccept(canAccept?: string[]): string {
+  if (!canAccept || canAccept.length === 0) return "";
+  if (canAccept.includes("heavy")) {
+    return tr("内存与并发槽位充裕，可直接承接全量测试、编译构建等重型作业");
+  }
+  if (canAccept.includes("medium")) {
+    return tr("当前余量适合承接轻量与中型任务，重型编译会优先分流到更空闲节点");
+  }
+  if (canAccept.includes("light")) {
+    return tr("可用余量有限，仅允许轻量脚本或快速检查接入，避免抢占核心资源");
+  }
+  if (canAccept.includes("full")) {
+    return tr("所有并发槽位均已被活跃租约占满，新任务将排队等待释放");
+  }
+  if (canAccept.includes("hot_backoff")) {
+    return tr("节点温度偏高，调度器自动暂停派发新重型任务直至散热回落");
+  }
+  return tr("调度器根据可用内存、槽位与温度自动判定的任务准入等级");
+}
+
+function explainNodeStatus(node: ComputeNodeCapacity): string {
+  if (node.reasons && node.reasons.length > 0) {
+    return node.reasons.join("；");
+  }
+  switch (node.status) {
+    case "idle":
+      return tr("节点空闲且散热平稳，可随时承接分流任务");
+    case "busy":
+      return tr("节点正有高负载进程或任务租约运行中");
+    case "hot":
+      return tr("节点当前温度较高，触发高温保护避让策略");
+    case "standby":
+      return tr("按需休眠节点，需要扩容时可由 AI 自动唤醒");
+    case "unmonitored":
+      return tr("尚未接入实时算力采集探针");
+    default:
+      return tr("节点离线，暂不参与算力调度");
+  }
 }
 
 function ComputeNodeCard({
@@ -46,7 +87,7 @@ function ComputeNodeCard({
     <button
       type="button"
       onClick={() => onSelectMachine?.(node.id)}
-      className="u5-tactile flex w-full flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4 text-left hover:border-[var(--u5-ink-3)]"
+      className="u5-tactile flex w-full flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4 text-left transition-colors hover:border-[var(--u5-border-strong)] hover:bg-[var(--u5-hover)]"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -64,11 +105,15 @@ function ComputeNodeCard({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {isRecommended && (
-            <span className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">
-              {tr("首选")}
-            </span>
+            <ModernTooltip content={tr("综合余量分与可用槽位靠前，调度器将优先向该节点分流新作业")}>
+              <span className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">
+                {tr("首选")}
+              </span>
+            </ModernTooltip>
           )}
-          <span className={`u5-badge ${st.badgeCls}`}>{st.label}</span>
+          <ModernTooltip content={explainNodeStatus(node)}>
+            <span className={`u5-badge ${st.badgeCls}`}>{st.label}</span>
+          </ModernTooltip>
         </div>
       </div>
 
@@ -91,22 +136,43 @@ function ComputeNodeCard({
               {tr("负载")} {typeof node.load1 === "number" ? node.load1.toFixed(2) : "—"} / {tr("{0} 核", node.cores)}
             </span>
             {typeof node.tempC === "number" && node.tempC > 0 && (
-              <span className={node.status === "hot" ? "text-[var(--u5-bad)]" : undefined}>
-                {Math.round(node.tempC)}°C
-              </span>
-            )}
-            <span className="text-[var(--u5-ink-3)]">{tr("余量分 {0}", Math.round(node.idleScore))}</span>
-            {typeof node.maxSlots === "number" && node.maxSlots > 0 && (
-              <span
-                className={
-                  (node.freeSlots ?? 0) > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"
+              <ModernTooltip
+                content={
+                  node.status === "hot"
+                    ? tr("当前温度 {0}°C 已触发高温避让，暂缓派发重型计算", Math.round(node.tempC))
+                    : tr("当前节点核心温度 {0}°C，散热正常", Math.round(node.tempC))
                 }
               >
-                {tr("槽位 {0}/{1}", node.freeSlots ?? 0, node.maxSlots)}
-              </span>
+                <span className={node.status === "hot" ? "cursor-help text-[var(--u5-bad)]" : "cursor-help"}>
+                  {Math.round(node.tempC)}°C
+                </span>
+              </ModernTooltip>
+            )}
+            <ModernTooltip content={tr("综合 CPU 负载、可用内存与温控余量计算的实时空闲评分（满分 100）")}>
+              <span className="cursor-help text-[var(--u5-ink-3)]">{tr("余量分 {0}", Math.round(node.idleScore))}</span>
+            </ModernTooltip>
+            {typeof node.maxSlots === "number" && node.maxSlots > 0 && (
+              <ModernTooltip
+                content={tr(
+                  "空闲 {0} 槽 / 已占 {1} 槽 / 总容量 {2} 槽。每个槽位由事务租约保护防止超卖",
+                  node.freeSlots ?? 0,
+                  node.usedSlots ?? 0,
+                  node.maxSlots,
+                )}
+              >
+                <span
+                  className={`cursor-help ${
+                    (node.freeSlots ?? 0) > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"
+                  }`}
+                >
+                  {tr("槽位 {0}/{1}", node.freeSlots ?? 0, node.maxSlots)}
+                </span>
+              </ModernTooltip>
             )}
             {formatCanAcceptLabel(node.canAccept) && (
-              <span className="text-[var(--u5-ink-3)]">{formatCanAcceptLabel(node.canAccept)}</span>
+              <ModernTooltip content={explainCanAccept(node.canAccept)}>
+                <span className="cursor-help text-[var(--u5-ink-3)]">{formatCanAcceptLabel(node.canAccept)}</span>
+              </ModernTooltip>
             )}
           </div>
 
@@ -163,12 +229,14 @@ function ComputeNodeCard({
           {(node.activeTasks?.length ?? 0) > 0 && (
             <div className="flex flex-wrap gap-1 pt-0.5">
               {node.activeTasks!.slice(0, 3).map((t) => (
-                <span
+                <ModernTooltip
                   key={`${node.id}-task-${t.id}`}
-                  className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]"
+                  content={tr("活跃调度租约：{0}（提交/认领方：{1}）", t.title, t.claimedBy || t.submittedBy)}
                 >
-                  {t.claimedBy || t.submittedBy} · {t.title}
-                </span>
+                  <span className="u5-badge cursor-help bg-[var(--u5-selected)] text-[var(--u5-blue)]">
+                    {t.claimedBy || t.submittedBy} · {t.title}
+                  </span>
+                </ModernTooltip>
               ))}
             </div>
           )}
@@ -178,13 +246,14 @@ function ComputeNodeCard({
               {node.activeProcs!.slice(0, 4).map((p) => {
                 const procTerm = resolveServiceOrProcess(p.name);
                 return (
-                  <span
+                  <ModernTooltip
                     key={`${node.id}-${p.pid}`}
-                    title={procTerm.technical || p.name}
-                    className="u5-mono u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]"
+                    content={tr("进程 {0}（PID {1}），处理器占用 {2}%", procTerm.technical || p.name, p.pid, Math.round(p.cpuPct))}
                   >
-                    {procTerm.label} {Math.round(p.cpuPct)}%
-                  </span>
+                    <span className="u5-mono u5-badge cursor-help bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+                      {procTerm.label} {Math.round(p.cpuPct)}%
+                    </span>
+                  </ModernTooltip>
                 );
               })}
             </div>
@@ -208,15 +277,22 @@ export function ComputeSchedulerView({
   const [statusFilter, setStatusFilter] = useState("all");
   const [osFilter, setOsFilter] = useState("all");
 
-  const loadAll = useCallback(() => {
+  const loadAll = useCallback((manual = false) => {
     setLoading(true);
     setErr("");
     Promise.allSettled([fetchComputeCapacity(), fetchManagedJobs()])
       .then(([capRes, jobsRes]) => {
         if (capRes.status === "fulfilled") {
           setCapacity(capRes.value);
+          if (manual) {
+            notify.success(tr("算力态势与作业队列已刷新"));
+          }
         } else {
-          setErr(capRes.reason instanceof Error ? capRes.reason.message : tr("加载算力态势失败"));
+          const msg = capRes.reason instanceof Error ? capRes.reason.message : tr("加载算力态势失败");
+          setErr(msg);
+          if (manual) {
+            notify.error(tr("刷新算力态势失败：{0}", msg));
+          }
         }
         if (jobsRes.status === "fulfilled") {
           setJobs(jobsRes.value.jobs ?? []);
@@ -227,8 +303,18 @@ export function ComputeSchedulerView({
       .finally(() => setLoading(false));
   }, []);
 
+  const handleTasksChanged = useCallback(() => {
+    notify.success(tr("调度任务状态已更新"));
+    loadAll(false);
+  }, [loadAll]);
+
+  const handleJobsChanged = useCallback(() => {
+    notify.success(tr("托管作业列表已更新"));
+    loadAll(false);
+  }, [loadAll]);
+
   useEffect(() => {
-    loadAll();
+    loadAll(false);
   }, [loadAll]);
 
   const hasRunningJob = jobs.some((j) => j.status === "running");
@@ -253,8 +339,8 @@ export function ComputeSchedulerView({
     return () => window.clearInterval(timer);
   }, [hasRunningJob, hasActiveScheduled]);
 
-  const nodes = capacity?.nodes ?? [];
-  const recommended = capacity?.recommended ?? [];
+  const nodes = useMemo(() => capacity?.nodes ?? [], [capacity?.nodes]);
+  const recommended = useMemo(() => capacity?.recommended ?? [], [capacity?.recommended]);
   const recommendedIds = useMemo(() => new Set(recommended.slice(0, 3).map((n) => n.id)), [recommended]);
 
   const hostNameMap = useMemo(() => {
@@ -292,7 +378,7 @@ export function ComputeSchedulerView({
           <button
             type="button"
             disabled={loading}
-            onClick={loadAll}
+            onClick={() => loadAll(true)}
             className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
           >
             {loading ? tr("加载中…") : tr("刷新")}
@@ -308,11 +394,15 @@ export function ComputeSchedulerView({
           scheduler={capacity?.scheduler}
         />
 
-        <ComputeTaskQueuePanel
-          scheduler={capacity?.scheduler}
-          hostNameMap={hostNameMap}
-          onTasksChanged={loadAll}
-        />
+        {capacity?.scheduler && (
+          <div className="u5-precision-card [&>section]:border-t-0 [&>section]:pt-0">
+            <ComputeTaskQueuePanel
+              scheduler={capacity.scheduler}
+              hostNameMap={hostNameMap}
+              onTasksChanged={handleTasksChanged}
+            />
+          </div>
+        )}
 
         {err && (
           <div className="rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
@@ -320,7 +410,7 @@ export function ComputeSchedulerView({
           </div>
         )}
 
-        <section className="flex flex-col gap-3">
+        <section className="u5-precision-card flex flex-col gap-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
               {tr("算力节点看板")} ({filteredNodes.length}/{nodes.length})
@@ -339,7 +429,7 @@ export function ComputeSchedulerView({
                     key={item.id}
                     type="button"
                     onClick={() => setStatusFilter(item.id)}
-                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium transition-colors ${
                       statusFilter === item.id
                         ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                         : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
@@ -360,7 +450,7 @@ export function ComputeSchedulerView({
                     key={item.id}
                     type="button"
                     onClick={() => setOsFilter(item.id)}
-                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium transition-colors ${
                       osFilter === item.id
                         ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                         : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
@@ -373,25 +463,45 @@ export function ComputeSchedulerView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {filteredNodes.map((n) => (
-              <ComputeNodeCard
-                key={n.id}
-                node={n}
-                isRecommended={recommendedIds.has(n.id)}
-                onSelectMachine={onSelectMachine}
-              />
-            ))}
-          </div>
+          {loading && nodes.length === 0 ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="flex flex-col gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="u5-skel-line h-3.5 w-28" />
+                    <span className="u5-skel-line h-3.5 w-14" />
+                  </div>
+                  <span className="u5-skel-line w-44" />
+                  <span className="u5-skel-line w-full" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {filteredNodes.map((n) => (
+                <ComputeNodeCard
+                  key={n.id}
+                  node={n}
+                  isRecommended={recommendedIds.has(n.id)}
+                  onSelectMachine={onSelectMachine}
+                />
+              ))}
+            </div>
+          )}
         </section>
 
-        <ComputeJobsPanel
-          activeJobs={capacity?.activeJobs ?? []}
-          jobs={jobs}
-          hostNameMap={hostNameMap}
-          recommendedHostId={recommended[0]?.id || nodes.find((n) => n.online)?.id || "flash"}
-          onJobsChanged={loadAll}
-        />
+        <div className="u5-precision-card [&>section]:border-t-0 [&>section]:pt-0">
+          <ComputeJobsPanel
+            activeJobs={capacity?.activeJobs ?? []}
+            jobs={jobs}
+            hostNameMap={hostNameMap}
+            recommendedHostId={recommended[0]?.id || nodes.find((n) => n.online)?.id || "flash"}
+            onJobsChanged={handleJobsChanged}
+          />
+        </div>
       </div>
     </div>
   );

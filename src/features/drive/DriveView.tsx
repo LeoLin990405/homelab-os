@@ -15,6 +15,7 @@ import {
 } from "./DriveOverviewSection";
 import { DualNasPanel } from "../nas/DualNasPanel";
 import { FleetDiskBayMatrix } from "../nas/FleetDiskBayMatrix";
+import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
 
 const selectStorage = (s: TelemetryState) => s.snap.storage;
 const selectGatewayIp = (s: TelemetryState) => s.snap.router.gatewayIp;
@@ -108,12 +109,31 @@ function DriveSambaMountBar({ snap }: { snap?: NetworkSnapshot }) {
   const smbHost = gatewayIp || (typeof window !== "undefined" ? window.location.hostname : "homelab.local");
   const finderCmd = `open smb://${smbHost}`;
 
+  const handleCopyFinderCmd = () => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard
+        .writeText(finderCmd)
+        .then(() => {
+          setCopiedCmd(true);
+          notify.success(tr("已复制 Finder 挂载命令，可在终端直接运行"));
+          window.setTimeout(() => setCopiedCmd(false), 1800);
+        })
+        .catch(() => {
+          notify.error(tr("复制失败，请检查浏览器剪贴板权限"));
+        });
+    } else {
+      notify.error(tr("当前浏览器环境不支持自动写入剪贴板"));
+    }
+  };
+
   return (
-    <div className="u5-m-card mt-auto flex flex-wrap items-center justify-between gap-2 p-4 text-[length:var(--u5-fs-sm)] md:!rounded-none md:!border-0 md:!border-t md:!border-[var(--u5-hairline)] md:!bg-transparent md:px-0 md:pb-0 md:pt-4 md:!shadow-none">
+    <div className="u5-precision-card mt-auto flex flex-wrap items-center justify-between gap-2 text-[length:var(--u5-fs-sm)]">
       <div className="flex items-center gap-2.5">
-        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--u5-blue)] text-[length:var(--u5-fs-xs)] font-bold text-white">
-          i
-        </span>
+        <ModernTooltip content={tr("在 macOS 终端执行此命令即可通过 SMBv3 协议直接挂载主路由共享磁盘到访达")}>
+          <span className="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full bg-[var(--u5-blue)] text-[length:var(--u5-fs-xs)] font-bold text-white">
+            i
+          </span>
+        </ModernTooltip>
         <div>
           <div className="font-medium text-[var(--u5-ink)]">{tr("Finder 挂载")}</div>
           <div className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{finderCmd}</div>
@@ -121,16 +141,8 @@ function DriveSambaMountBar({ snap }: { snap?: NetworkSnapshot }) {
       </div>
       <button
         type="button"
-        onClick={() => {
-          try {
-            void navigator.clipboard.writeText(finderCmd);
-            setCopiedCmd(true);
-            window.setTimeout(() => setCopiedCmd(false), 1800);
-          } catch (err) {
-            console.warn("Failed to copy Finder mount command", err);
-          }
-        }}
-        className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)] hover:underline"
+        onClick={handleCopyFinderCmd}
+        className="u5-tactile text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)] hover:underline"
       >
         {copiedCmd ? tr("已复制命令") : tr("复制命令")}
       </button>
@@ -245,7 +257,7 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
                 onOpenDriveFiles={openDriveFiles}
               />
 
-              <section className="u5-m-card flex flex-col gap-3 p-4 md:!rounded-none md:!border-0 md:!bg-transparent md:p-0 md:!shadow-none">
+              <section className="u5-precision-card flex flex-col gap-3">
                 <StorageDeepPanel
                   activeSection="usage"
                   selectedRoot={usageRoot}
@@ -254,7 +266,7 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
                   mountPoint={dataDrives.find((d) => getDriveRootKey(d) === usageRoot)?.mountPoint}
                   header={
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("目录空间分析")}</span>
+                      <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">{tr("目录空间分析")}</span>
                       <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
                         {usageRoot === "nvme" ? "NVMe M.2" : 'SATA 2.5"'}
                       </span>
@@ -266,8 +278,8 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
           )}
 
           {section === "knowledge" && (
-            <section className="flex flex-col items-start gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-5">
-              <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
+            <section className="u5-precision-card flex flex-col items-start gap-3">
+              <div className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">
                 {tr("长期记忆与向量库已独立升级为「记忆工作台」")}
               </div>
               <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
@@ -293,18 +305,24 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
           )}
 
           {section === "wake" && (
-            <section className="u5-m-card flex flex-col gap-3 p-4 md:!rounded-none md:!border-0 md:!bg-transparent md:p-0 md:!shadow-none">
-              <div className="flex items-baseline gap-2.5">
-                <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("休眠与唤醒")}</span>
+            <section className="u5-precision-card flex flex-col gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">{tr("休眠与唤醒")}</span>
+                <ModernTooltip content={tr("配置机械硬盘空闲停转时间（hd-idle）及手动唤醒，降低待机噪音与功耗")}>
+                  <span className="u5-badge cursor-help bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">hd-idle</span>
+                </ModernTooltip>
               </div>
               <StorageDeepPanel activeSection="wake" />
             </section>
           )}
 
           {section === "smart" && (
-            <section className="u5-m-card flex flex-col gap-3 p-4 md:!rounded-none md:!border-0 md:!bg-transparent md:p-0 md:!shadow-none">
-              <div className="flex items-baseline gap-2.5">
-                <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("SMART 健康")}</span>
+            <section className="u5-precision-card flex flex-col gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">{tr("SMART 健康")}</span>
+                <ModernTooltip content={tr("读取硬盘内置自检传感器（温度、通电时长、重映射扇区与剩余寿命百分比）")}>
+                  <span className="u5-badge cursor-help bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">{tr("硬件自检")}</span>
+                </ModernTooltip>
               </div>
               <StorageDeepPanel activeSection="smart" />
             </section>
@@ -312,9 +330,12 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
 
           {section === "samba" && (
             <div className="flex flex-1 flex-col gap-4 md:gap-5">
-              <section className="u5-m-card flex flex-col gap-3 p-4 md:!rounded-none md:!border-0 md:!bg-transparent md:p-0 md:!shadow-none">
-                <div className="flex items-baseline gap-2.5">
-                  <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("SMBv3 共享")}</span>
+              <section className="u5-precision-card flex flex-col gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">{tr("SMBv3 共享")}</span>
+                  <ModernTooltip content={tr("局域网标准加密文件共享协议，支持 macOS 访达与 Windows 资源管理器直接挂载")}>
+                    <span className="u5-badge cursor-help bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">{tr("局域网挂载")}</span>
+                  </ModernTooltip>
                 </div>
                 <StorageDeepPanel activeSection="samba" />
               </section>

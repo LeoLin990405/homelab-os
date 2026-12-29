@@ -16,6 +16,7 @@ import {
   resolveDiskPurpose,
   type DiskPurposeKey,
 } from "../../semantic/index.ts";
+import { ModernTooltip } from "../../components/ui/RadixPrimitives";
 
 interface UnifiedDiskBay {
   key: string;
@@ -54,6 +55,39 @@ function fmtCapacity(gb?: number): string {
   return gb >= 1000 ? `${(gb / 1000).toFixed(1)} TB` : `${Math.round(gb)} GB`;
 }
 
+function explainDiskPurpose(key: DiskPurposeKey): string {
+  switch (key) {
+    case "ai-flash":
+      return tr("全闪存储层：承接热数据、知识库索引与向量检索，24 小时低延迟在线");
+    case "nas-archive":
+      return tr("NAS 温冷归档层：承接大容量 PDF 原件、备份与冷数据，空闲可自动休眠");
+    case "compute":
+      return tr("计算集群节点本地盘：用于容器镜像、编译缓存与弹性任务运行");
+    case "gateway":
+      return tr("主路由本机存储：用于局域网 SMBv3 共享、配置与边缘文件暂存");
+    default:
+      return tr("工作站/桌面节点本地固态硬盘");
+  }
+}
+
+function explainDiskHealth(bay: UnifiedDiskBay): string {
+  const h = (bay.health || "").trim().toUpperCase();
+  if (h === "PASSED" || h === "OK" || h === "HEALTHY") {
+    return isValidNum(bay.healthPct)
+      ? tr("SMART 自检通过，当前评估剩余健康度 {0}%", bay.healthPct)
+      : tr("SMART 硬件自检通过，未检测到坏道或临界告警");
+  }
+  if (h === "FAILED" || h === "BAD" || h === "WARN" || h === "WARNING") {
+    return isValidNum(bay.healthPct)
+      ? tr("SMART 检测到健康告警（评估剩余 {0}%），建议尽快检查盘体并备份数据", bay.healthPct)
+      : tr("SMART 检测到硬件健康告警，建议立即排查并迁移关键数据");
+  }
+  if (bay.sleeping) {
+    return tr("机械硬盘当前处于停转休眠状态，为避免唤醒盘片已跳过本轮 SMART 轮询");
+  }
+  return tr("当前设备未返回完整 SMART 指标（可能受限于桥接芯片或主机权限）");
+}
+
 function DiskBayCard({
   bay,
   history,
@@ -86,19 +120,31 @@ function DiskBayCard({
       ? history!.w
       : [undefined, isValidNum(bay.writeMBs) && bay.writeMBs >= 0 ? bay.writeMBs : undefined];
 
+  const tempTip = bay.sleeping
+    ? tr("机械硬盘已停转待机，为防止唤醒马达暂不读取盘体温度")
+    : typeof bay.tempC === "number" && bay.tempC > 0
+      ? bay.tempC >= 55
+        ? tr("当前 SMART 盘温 {0}°C 偏高（建议维持在 50°C 以下以延长寿命）", Math.round(bay.tempC))
+        : tr("当前 SMART 盘温 {0}°C，处于健康散热范围", Math.round(bay.tempC))
+      : tr("暂未获取到该硬盘的温度传感器读数");
+
   return (
     <div
       onClick={bay.gatewayDrive && gwRoot && onSelectGatewayRoot ? () => onSelectGatewayRoot(gwRoot) : undefined}
       onDoubleClick={bay.gatewayDrive && onOpenGatewayFiles ? () => onOpenGatewayFiles(bay.gatewayDrive!) : undefined}
-      className={`flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] border bg-[var(--u5-surface)] px-4 py-3 transition ${
-        isGwSelected ? "border-[var(--u5-blue)]" : "border-[var(--u5-hairline)]"
-      } ${bay.gatewayDrive ? "cursor-pointer hover:border-[var(--u5-ink-3)]" : ""}`}
+      className={`flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] border bg-[var(--u5-subtle)]/35 px-4 py-3 transition-colors duration-150 ${
+        isGwSelected ? "border-[var(--u5-blue)] bg-[var(--u5-selected)]/35" : "border-[var(--u5-hairline)]"
+      } ${bay.gatewayDrive ? "cursor-pointer hover:border-[var(--u5-border-strong)]" : ""}`}
     >
       <div className="flex min-h-[44px] items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">{bay.hostName}</span>
-            <span className="u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)]">{bay.purposeLabel}</span>
+            <ModernTooltip content={explainDiskPurpose(bay.purposeKey)}>
+              <span className="u5-badge cursor-help bg-[var(--u5-selected)] text-[var(--u5-blue)]">
+                {bay.purposeLabel}
+              </span>
+            </ModernTooltip>
             <DriveActivityLeds
               readMBs={bay.sleeping ? 0 : (bay.readMBs ?? 0)}
               writeMBs={bay.sleeping ? 0 : (bay.writeMBs ?? 0)}
@@ -109,9 +155,11 @@ function DiskBayCard({
             <span className="font-semibold text-[var(--u5-ink)]">
               {bay.kind === "nvme" ? tr("NVMe 固态") : bay.kind === "ssd" ? tr("SATA 固态") : tr("机械硬盘")} · {bay.device}
             </span>
-            <span className="truncate u5-mono text-[var(--u5-ink-3)]" title={bay.model}>
-              {bay.model}
-            </span>
+            <ModernTooltip content={bay.gatewayDrive ? tr("{0} · 单击切换空间分析，双击进入文件浏览", bay.model) : bay.model}>
+              <span className="cursor-help truncate u5-mono text-[var(--u5-ink-3)]">
+                {bay.model}
+              </span>
+            </ModernTooltip>
           </div>
         </div>
 
@@ -156,14 +204,22 @@ function DiskBayCard({
               <span className="text-[var(--u5-blue)]">{tr("写")} {fmtDiskRate(bay.writeMBs)}</span>
             </span>
           )}
-          <span className={`u5-mono font-medium ${bay.sleeping ? "text-[var(--u5-ink-3)]" : typeof bay.tempC === "number" && bay.tempC >= 55 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}`}>
-            {bay.sleeping ? tr("停转待机") : typeof bay.tempC === "number" && bay.tempC > 0 ? `${Math.round(bay.tempC)}°C` : "—"}
-          </span>
+          <ModernTooltip content={tempTip}>
+            <span className={`u5-mono cursor-help font-medium ${bay.sleeping ? "text-[var(--u5-ink-3)]" : typeof bay.tempC === "number" && bay.tempC >= 55 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}`}>
+              {bay.sleeping ? tr("停转待机") : typeof bay.tempC === "number" && bay.tempC > 0 ? `${Math.round(bay.tempC)}°C` : "—"}
+            </span>
+          </ModernTooltip>
           {capLabel && <span className="u5-mono text-[var(--u5-ink-3)]">{capLabel}</span>}
         </div>
         <div className="flex items-center gap-2 whitespace-nowrap">
-          {powerTime && <span className="text-[var(--u5-ink-3)]">{powerTime}</span>}
-          <span className={`font-medium ${healthMeta.toneCls}`}>{healthMeta.label}</span>
+          {powerTime && (
+            <ModernTooltip content={tr("SMART 累计通电时长：{0} 小时", Math.round(bay.powerOnHours ?? 0))}>
+              <span className="cursor-help text-[var(--u5-ink-3)]">{powerTime}</span>
+            </ModernTooltip>
+          )}
+          <ModernTooltip content={explainDiskHealth(bay)}>
+            <span className={`cursor-help font-medium ${healthMeta.toneCls}`}>{healthMeta.label}</span>
+          </ModernTooltip>
         </div>
       </div>
     </div>
@@ -379,10 +435,10 @@ export function FleetDiskBayMatrix({
   if (bays.length === 0) return null;
 
   return (
-    <section className="flex flex-col gap-3.5 border-t border-[var(--u5-hairline)] pt-5">
+    <section className="u5-precision-card flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2.5">
-          <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
+          <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">
             {tr("全网物理硬盘实时监控墙")} ({stats.total})
           </span>
           <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)]">
@@ -397,9 +453,17 @@ export function FleetDiskBayMatrix({
             </span>
           )}
           {stats.maxTemp > 0 && (
-            <span className={`u5-mono text-[length:var(--u5-fs-xs)] ${stats.maxTemp >= 55 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-3)]"}`}>
-              {tr("最高盘温 {0}°C", Math.round(stats.maxTemp))}
-            </span>
+            <ModernTooltip
+              content={
+                stats.maxTemp >= 55
+                  ? tr("当前在线硬盘最高盘温 {0}°C，超过 55°C 警戒线，请关注机箱散热", Math.round(stats.maxTemp))
+                  : tr("当前在线硬盘最高盘温 {0}°C，处于 55°C 安全阈值以内", Math.round(stats.maxTemp))
+              }
+            >
+              <span className={`u5-mono cursor-help text-[length:var(--u5-fs-xs)] font-medium ${stats.maxTemp >= 55 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-3)]"}`}>
+                {tr("最高盘温 {0}°C", Math.round(stats.maxTemp))}
+              </span>
+            </ModernTooltip>
           )}
         </div>
       </div>
@@ -413,7 +477,7 @@ export function FleetDiskBayMatrix({
               setPurposeFilter("all");
               setHostFilter("all");
             }}
-            className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+            className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium ${
               purposeFilter === "all"
                 ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                 : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
@@ -429,7 +493,7 @@ export function FleetDiskBayMatrix({
                 setPurposeFilter(p.key);
                 setHostFilter("all");
               }}
-              className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+              className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium ${
                 purposeFilter === p.key
                   ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                   : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
@@ -445,7 +509,7 @@ export function FleetDiskBayMatrix({
           <button
             type="button"
             onClick={() => setHostFilter("all")}
-            className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+            className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium ${
               hostFilter === "all"
                 ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                 : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
@@ -458,7 +522,7 @@ export function FleetDiskBayMatrix({
               key={h.id}
               type="button"
               onClick={() => setHostFilter(h.id)}
-              className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+              className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium ${
                 hostFilter === h.id
                   ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                   : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { SpokeKnowledgeSnapshot, SpokeVectorWorkflowStatus } from "../../types/network";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
+import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
 
 function fmtInt(n?: number): string {
   if (typeof n !== "number") return "-";
@@ -85,9 +86,14 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
         .writeText(cmd)
         .then(() => {
           setCopiedCli(true);
+          notify.success(tr("已复制向量化触发指令，可直接粘贴给 AI 执行"));
           window.setTimeout(() => setCopiedCli(false), 1800);
         })
-        .catch((err) => console.warn("Failed to copy vector CLI command", err));
+        .catch(() => {
+          notify.error(tr("复制失败，请检查浏览器剪贴板权限"));
+        });
+    } else {
+      notify.error(tr("当前浏览器环境不支持自动写入剪贴板"));
     }
   };
 
@@ -97,9 +103,17 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
         <div className="flex flex-wrap items-center gap-2 text-[length:var(--u5-fs-xs)]">
           <span className={`h-2 w-2 shrink-0 rounded-full ${wfStatusTone}`} />
           <span className="font-semibold text-[var(--u5-ink)]">{tr("自动化向量流水线")}</span>
-          <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
-            {wf.running ? tr("向量化运行中") : wf.status === "ok" ? tr("每 30 分钟自动同步") : humanHealthWord(wf.status, wf.ok)}
-          </span>
+          <ModernTooltip
+            content={
+              wf.running
+                ? tr("当前正在后台扫描新增或变更文档并生成语义向量切片")
+                : tr("后台每 30 分钟增量扫描记忆库与知识库变更，仅对未向量化文档补算")
+            }
+          >
+            <span className="u5-badge cursor-help bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+              {wf.running ? tr("向量化运行中") : wf.status === "ok" ? tr("每 30 分钟自动同步") : humanHealthWord(wf.status, wf.ok)}
+            </span>
+          </ModernTooltip>
           {wf.embedders && wf.embedders.length > 0 ? (
             wf.embedders.map((emb) => {
               const tone = emb.online
@@ -107,22 +121,37 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
                 : emb.role === "burst"
                   ? "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
                   : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]";
+              const embTip = emb.online
+                ? tr("向量嵌入算力节点在线{0}，负责将文本转为高维语义向量", typeof emb.latencyMs === "number" ? `（探测延迟 ${emb.latencyMs.toFixed(0)} ms）` : "")
+                : emb.role === "burst"
+                  ? tr("弹性突发嵌入节点当前按需休眠，日常由常驻节点兜底")
+                  : tr("嵌入算力节点离线，待恢复后自动补齐未完成向量");
               return (
-                <span key={emb.id || emb.label} className={`u5-badge ${tone}`}>
-                  {emb.label || emb.id}
-                  {emb.online && typeof emb.latencyMs === "number"
-                    ? ` · ${emb.latencyMs.toFixed(0)}ms`
-                    : !emb.online
-                      ? ` · ${emb.role === "burst" ? tr("待机") : tr("离线")}`
-                      : ""}
-                </span>
+                <ModernTooltip key={emb.id || emb.label} content={embTip}>
+                  <span className={`u5-badge cursor-help ${tone}`}>
+                    {emb.label || emb.id}
+                    {emb.online && typeof emb.latencyMs === "number"
+                      ? ` · ${emb.latencyMs.toFixed(0)}ms`
+                      : !emb.online
+                        ? ` · ${emb.role === "burst" ? tr("待机") : tr("离线")}`
+                        : ""}
+                  </span>
+                </ModernTooltip>
               );
             })
           ) : wf.embedder ? (
-            <span className={`u5-badge ${wf.embedder.online ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"}`}>
-              {wf.embedder.label || wf.embedder.id}
-              {typeof wf.embedder.latencyMs === "number" ? ` · ${wf.embedder.latencyMs.toFixed(0)}ms` : ""}
-            </span>
+            <ModernTooltip
+              content={
+                wf.embedder.online
+                  ? tr("当前主嵌入引擎在线，负责为知识文档生成向量索引")
+                  : tr("主嵌入引擎当前离线，无法生成新向量")
+              }
+            >
+              <span className={`u5-badge cursor-help ${wf.embedder.online ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"}`}>
+                {wf.embedder.label || wf.embedder.id}
+                {typeof wf.embedder.latencyMs === "number" ? ` · ${wf.embedder.latencyMs.toFixed(0)}ms` : ""}
+              </span>
+            </ModernTooltip>
           ) : null}
           {wf.finishedAt && (
             <span className="u5-mono text-[var(--u5-ink-3)]">
@@ -135,7 +164,7 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
         <button
           type="button"
           onClick={copyTriggerCmd}
-          className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
+          className="u5-tactile text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline"
         >
           {copiedCli ? tr("已复制向量化指令") : tr("复制给 AI 触发向量化")}
         </button>
@@ -160,7 +189,7 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-hairline)]">
                   <div
-                    className="h-full rounded-full bg-[var(--u5-blue)] transition-all"
+                    className="h-full rounded-full bg-[var(--u5-blue)] transition-[width] duration-300 ease-out"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
@@ -221,16 +250,21 @@ export function KnowledgeMemoryPanel({
           };
         }
         setLiveOverride(next);
+        notify.success(tr("知识库与记忆库状态已刷新"));
+      } else {
+        notify.success(tr("已完成状态核对"));
       }
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : tr("操作失败"));
+      const msg = err instanceof Error ? err.message : tr("操作失败");
+      setErrMsg(msg);
+      notify.error(tr("刷新知识库状态失败：{0}", msg));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section className="u5-cq-pane flex flex-col gap-4">
+    <section className="u5-precision-card u5-cq-pane flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5">
           <span className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
@@ -261,7 +295,7 @@ export function KnowledgeMemoryPanel({
                 {tr("AI 长期记忆库")}
               </span>
             </div>
-            <span className={`shrink-0 text-[length:var(--u5-fs-xs)] ${memTone.text}`}>
+            <span className={`shrink-0 text-[length:var(--u5-fs-xs)] font-medium ${memTone.text}`}>
               {humanHealthWord(mem?.state, mem?.available)}
             </span>
           </div>
@@ -299,13 +333,17 @@ export function KnowledgeMemoryPanel({
               <span className="u5-mono text-[var(--u5-ink-2)]">{fmtInt(mem?.turns)}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-[var(--u5-ink-3)]">{tr("近 24 小时摘要 / 待提取片段")}</span>
+              <ModernTooltip content={tr("核心记忆为已审核沉淀的长期记忆文档，变更记录为所有升级、替代与归档的审计流水")}>
+                <span className="cursor-help text-[var(--u5-ink-3)]">{tr("核心记忆 / 变更记录")}</span>
+              </ModernTooltip>
               <span className="u5-mono text-[var(--u5-ink-2)]">
-                {fmtInt(mem?.summaries24h)} / {fmtInt(mem?.episodesPending)}
+                {fmtInt(mem?.memoryDocs)} / {fmtInt(mem?.changeEvents)}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-[var(--u5-ink-3)]">{tr("权威索引记录")}</span>
+              <ModernTooltip content={tr("全闪 NAS 权威关系账本中的记录总数，用于跨设备去重与一致校验")}>
+                <span className="cursor-help text-[var(--u5-ink-3)]">{tr("权威索引记录")}</span>
+              </ModernTooltip>
               <span className="u5-mono text-[var(--u5-ink-2)]">{fmtInt(mem?.authoritativeRows)}</span>
             </div>
           </div>
@@ -329,7 +367,18 @@ export function KnowledgeMemoryPanel({
                 {fmtInt(qmd?.activeDocs)}
               </div>
             </div>
-            <CoverageRing pct={qmd?.coveragePct ?? 0} />
+            <ModernTooltip
+              content={tr(
+                "语义向量覆盖率 {0}%：已有 {1} 篇文档完成嵌入，待补 {2} 篇",
+                typeof qmd?.coveragePct === "number" ? qmd.coveragePct.toFixed(1) : "0",
+                fmtInt(qmd?.vectorDocs),
+                fmtInt(qmd?.missingVectors),
+              )}
+            >
+              <div className="cursor-help">
+                <CoverageRing pct={qmd?.coveragePct ?? 0} />
+              </div>
+            </ModernTooltip>
           </div>
 
           <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-2.5 text-[length:var(--u5-fs-xs)]">
@@ -350,7 +399,9 @@ export function KnowledgeMemoryPanel({
               <span className="u5-mono text-[var(--u5-ink-2)]">{fmtSizeMB(qmd?.indexSizeMb)}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-[var(--u5-ink-3)]">{tr("索引代次")}</span>
+              <ModernTooltip content={tr("当前对外提供检索服务的不可变索引发布代次（Served Generation）")}>
+                <span className="cursor-help text-[var(--u5-ink-3)]">{tr("索引代次")}</span>
+              </ModernTooltip>
               <span className="truncate u5-mono text-[var(--u5-ink-2)]">{qmd?.generation || "-"}</span>
             </div>
           </div>
@@ -371,7 +422,9 @@ export function KnowledgeMemoryPanel({
               <div className="flex min-w-0 items-center gap-2">
                 <span className={`h-2 w-2 shrink-0 rounded-full ${qdrant?.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
                 <div className="min-w-0">
-                  <div className="truncate font-medium text-[var(--u5-ink)]">{tr("Qdrant 记忆向量库")}</div>
+                  <ModernTooltip content={tr("Qdrant 高速向量数据库，保存长期记忆语义点位（Points），支持毫秒级相似度召回")}>
+                    <div className="cursor-help truncate font-medium text-[var(--u5-ink)]">{tr("Qdrant 记忆向量库")}</div>
+                  </ModernTooltip>
                   <div className="truncate text-[var(--u5-ink-3)]">{tr("记忆语义召回集合")}</div>
                 </div>
               </div>
@@ -387,7 +440,14 @@ export function KnowledgeMemoryPanel({
               <div className="flex min-w-0 items-center gap-2">
                 <span className={`h-2 w-2 shrink-0 rounded-full ${lance?.online ? (lance.ollamaOk ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]") : "bg-[var(--u5-bad)]"}`} />
                 <div className="min-w-0">
-                  <div className="truncate font-medium text-[var(--u5-ink)]">{tr("LanceDB 全文向量库")}</div>
+                  <ModernTooltip
+                    content={tr(
+                      "LanceDB 列式全文向量库，使用 {0} 模型将长文拆分为语义切片（Chunks）进行混合检索",
+                      lance?.embedModel || "bge-m3",
+                    )}
+                  >
+                    <div className="cursor-help truncate font-medium text-[var(--u5-ink)]">{tr("LanceDB 全文向量库")}</div>
+                  </ModernTooltip>
                   <div className="truncate text-[var(--u5-ink-3)]">
                     {lance?.embedModel || "bge-m3"} · {lance?.ollamaOk ? tr("嵌入算力就绪") : tr("嵌入算力离线")}
                   </div>

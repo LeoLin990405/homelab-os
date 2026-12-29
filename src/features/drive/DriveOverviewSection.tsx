@@ -4,6 +4,7 @@ import { fmtBytes, fmtDiskRate, fmtGb, isValidNum } from "../../lib/format";
 export { fmtDiskRate };
 import { IconFolderOpen as FolderOpen } from "../../components/v5/KubaiIcons";
 import { DriveActivityLeds } from "../../components/v5/UniFiPrimitives";
+import { ModernTooltip } from "../../components/ui/RadixPrimitives";
 
 export interface HdIdleSummary {
   available?: boolean;
@@ -287,7 +288,7 @@ export function MobileDriveSelector({
             onClick={() => onSelect(rootKey)}
             onDoubleClick={onDoubleOpen ? () => onDoubleOpen(d) : undefined}
             aria-pressed={isSelected}
-            className={`flex min-w-0 flex-col gap-2 rounded-[var(--u5-r-panel)] border bg-[var(--u5-surface)] p-3 text-left transition ${
+            className={`flex min-w-0 flex-col gap-2 rounded-[var(--u5-r-panel)] border bg-[var(--u5-surface)] p-3 text-left shadow-[var(--u5-shadow-card)] transition-colors duration-150 ${
               isSelected
                 ? "border-[var(--u5-blue)]"
                 : "border-[var(--u5-border)]"
@@ -306,13 +307,11 @@ export function MobileDriveSelector({
               <div className="flex items-center gap-1.5">
                 <span
                   className={`u5-mono text-[length:var(--u5-fs-xs)] font-semibold ${
-                    isStandby
-                      ? "font-medium text-[var(--u5-ink-3)]"
-                      : !isValidNum(d.tempC) || d.tempC <= 0
-                        ? "text-[var(--u5-ink-3)]"
-                        : d.tempC >= 55
-                          ? "text-[var(--u5-warn)]"
-                          : "text-[var(--u5-ok)]"
+                    isStandby || !isValidNum(d.tempC) || d.tempC <= 0
+                      ? "text-[var(--u5-ink-3)]"
+                      : d.tempC >= 55
+                        ? "text-[var(--u5-warn)]"
+                        : "text-[var(--u5-ok)]"
                   }`}
                 >
                   {isStandby ? tr("休眠") : isValidNum(d.tempC) && d.tempC > 0 ? `${Math.round(d.tempC)}°C` : "—"}
@@ -339,7 +338,7 @@ export function MobileDriveSelector({
               </div>
               <div className="h-[4px] w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
                 <div
-                  className={`h-full rounded-full ${pct > 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
+                  className={`h-full rounded-full transition-[width] duration-300 ease-out ${pct > 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
                   style={{ width: `${Math.max(3, pct)}%` }}
                 />
               </div>
@@ -393,10 +392,10 @@ export function DesktopDriveBayGrid({
             onClick={() => onSelectUsageRoot(rootKey)}
             onDoubleClick={() => onOpenDriveFiles(d)}
             title={tr("单击切换空间分析，双击进入文件浏览")}
-            className={`flex cursor-pointer select-none flex-col gap-2 rounded-[var(--u5-r-panel)] border bg-[var(--u5-surface)] px-4 py-3 transition ${
+            className={`u5-precision-card flex cursor-pointer select-none flex-col gap-2 transition-colors duration-150 ${
               isActiveUsage
-                ? "border-[var(--u5-blue)]"
-                : "border-[var(--u5-border)] hover:border-[var(--u5-ink-3)]/45"
+                ? "!border-[var(--u5-blue)]"
+                : "hover:!border-[var(--u5-border-strong)]"
             }`}
           >
             <div className="flex min-h-[44px] items-center justify-between gap-3">
@@ -406,19 +405,29 @@ export function DesktopDriveBayGrid({
                     {slotLabel}
                   </span>
                   <DriveActivityLeds readMBs={d.readMBs} writeMBs={d.writeMBs} sleeping={isStandby} />
-                  <span
-                    className={`u5-mono text-[length:var(--u5-fs-sm)] font-semibold ${
+                  <ModernTooltip
+                    content={
                       isStandby
-                        ? "font-medium text-[var(--u5-ink-3)]"
-                        : !isValidNum(d.tempC) || d.tempC <= 0
+                        ? tr("机械盘已停转休眠，为避免唤醒盘片暂不轮询盘温")
+                        : isValidNum(d.tempC) && d.tempC > 0
+                          ? d.tempC >= 55
+                            ? tr("盘体温度 {0}°C 偏高（建议低于 55°C）", Math.round(d.tempC))
+                            : tr("盘体温度 {0}°C，散热状态正常", Math.round(d.tempC))
+                          : tr("暂未采集到该槽位硬盘温度")
+                    }
+                  >
+                    <span
+                      className={`u5-mono cursor-help text-[length:var(--u5-fs-sm)] font-semibold ${
+                        isStandby || !isValidNum(d.tempC) || d.tempC <= 0
                           ? "text-[var(--u5-ink-3)]"
                           : d.tempC >= 55
                             ? "text-[var(--u5-warn)]"
                             : "text-[var(--u5-ok)]"
-                    }`}
-                  >
-                    {isStandby ? tr("休眠中") : isValidNum(d.tempC) && d.tempC > 0 ? `${Math.round(d.tempC)}°C` : "—"}
-                  </span>
+                      }`}
+                    >
+                      {isStandby ? tr("休眠中") : isValidNum(d.tempC) && d.tempC > 0 ? `${Math.round(d.tempC)}°C` : "—"}
+                    </span>
+                  </ModernTooltip>
                 </div>
                 <div className="u5-mono flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                   <span className="truncate">{d.model || d.name}</span>
@@ -454,7 +463,7 @@ export function DesktopDriveBayGrid({
               </div>
               <div className="h-[4px] w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
                 <div
-                  className={`h-full rounded-full ${pct > 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
+                  className={`h-full rounded-full transition-[width] duration-300 ease-out ${pct > 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
                   style={{ width: `${Math.max(2, pct)}%` }}
                 />
               </div>
@@ -468,11 +477,23 @@ export function DesktopDriveBayGrid({
 
             <div className="flex items-center justify-between gap-2 border-t border-[var(--u5-hairline)] pt-2 text-[length:var(--u5-fs-xs)]">
               <div className="u5-mono flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[var(--u5-ink-3)]">
-                <span>{isValidNum(d.healthPct) && d.healthPct >= 0 ? `SMART ${d.healthPct}%` : tr("SMART 未读取")}</span>
-                {isStandby ? (
-                  <span>
-                    {tr("空闲停转 {0}", isValidNum(hdIdle?.idleMinutes) && hdIdle.idleMinutes > 0 ? tr("{0} 分钟", hdIdle.idleMinutes) : tr("未配置"))}
+                <ModernTooltip
+                  content={
+                    isValidNum(d.healthPct) && d.healthPct >= 0
+                      ? tr("SMART 硬件自检评估剩余健康度 {0}%（80% 以上为健康状态）", d.healthPct)
+                      : tr("当前未获取到该盘 SMART 健康百分比")
+                  }
+                >
+                  <span className="cursor-help">
+                    {isValidNum(d.healthPct) && d.healthPct >= 0 ? `SMART ${d.healthPct}%` : tr("SMART 未读取")}
                   </span>
+                </ModernTooltip>
+                {isStandby ? (
+                  <ModernTooltip content={tr("由主路由 hd-idle 守护进程控制：无读写超时后自动让机械盘停转省电")}>
+                    <span className="cursor-help">
+                      {tr("空闲停转 {0}", isValidNum(hdIdle?.idleMinutes) && hdIdle.idleMinutes > 0 ? tr("{0} 分钟", hdIdle.idleMinutes) : tr("未配置"))}
+                    </span>
+                  </ModernTooltip>
                 ) : (
                   <span className="truncate">{d.mountPoint || d.interface}</span>
                 )}
@@ -519,10 +540,10 @@ export function DesktopDriveSlimSwitcher({
             type="button"
             onClick={() => onSelectFileRoot(rootKey)}
             aria-pressed={isSelected}
-            className={`flex min-w-0 items-center justify-between gap-4 rounded-[var(--u5-r-panel)] border bg-[var(--u5-surface)] px-4 py-3 text-left transition ${
+            className={`flex min-w-0 items-center justify-between gap-4 rounded-[var(--u5-r-panel)] border bg-[var(--u5-surface)] px-4 py-3 text-left shadow-[var(--u5-shadow-card)] transition-colors duration-150 ${
               isSelected
                 ? "border-[var(--u5-blue)]"
-                : "border-[var(--u5-border)] hover:border-[var(--u5-ink-3)]/45"
+                : "border-[var(--u5-border)] hover:border-[var(--u5-border-strong)]"
             }`}
           >
             <div className="flex min-w-0 items-center gap-3">
@@ -543,13 +564,27 @@ export function DesktopDriveSlimSwitcher({
                     {isNvme ? tr("槽位 1 / NVMe M.2") : tr("槽位 2 / SATA 2.5\"")}
                   </span>
                   <DriveActivityLeds readMBs={d.readMBs} writeMBs={d.writeMBs} sleeping={isStandby} />
-                  <span
-                    className={`u5-mono text-[length:var(--u5-fs-xs)] font-medium ${
-                      isStandby || !isValidNum(d.tempC) || d.tempC <= 0 ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-ok)]"
-                    }`}
+                  <ModernTooltip
+                    content={
+                      isStandby
+                        ? tr("机械盘处于停转省电状态，浏览文件时将自动唤醒")
+                        : isValidNum(d.tempC) && d.tempC > 0
+                          ? tr("当前盘体温度 {0}°C", Math.round(d.tempC))
+                          : tr("暂未读取到温度")
+                    }
                   >
-                    {isStandby ? tr("休眠中") : isValidNum(d.tempC) && d.tempC > 0 ? `${Math.round(d.tempC)}°C` : "—"}
-                  </span>
+                    <span
+                      className={`u5-mono text-[length:var(--u5-fs-xs)] font-medium ${
+                        isStandby || !isValidNum(d.tempC) || d.tempC <= 0
+                          ? "text-[var(--u5-ink-3)]"
+                          : d.tempC >= 55
+                            ? "text-[var(--u5-warn)]"
+                            : "text-[var(--u5-ok)]"
+                      }`}
+                    >
+                      {isStandby ? tr("休眠中") : isValidNum(d.tempC) && d.tempC > 0 ? `${Math.round(d.tempC)}°C` : "—"}
+                    </span>
+                  </ModernTooltip>
                 </div>
                 <div className="u5-mono mt-0.5 truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                   {d.mountPoint || d.model}
@@ -566,7 +601,7 @@ export function DesktopDriveSlimSwitcher({
               </div>
               <div className="h-[4px] w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
                 <div
-                  className={`h-full rounded-full ${pct > 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
+                  className={`h-full rounded-full transition-[width] duration-300 ease-out ${pct > 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
                   style={{ width: `${Math.max(3, pct)}%` }}
                 />
               </div>

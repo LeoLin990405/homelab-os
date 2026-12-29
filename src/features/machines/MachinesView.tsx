@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
+import { shallowEqual, telemetryStore, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
+import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
 import { SpokeHealthStrip } from "../overview/SpokeHealthStrip";
 import { DiscoveryPanel } from "./DiscoveryPanel";
 import { MachinesOverviewStrip } from "./MachinesOverviewStrip";
@@ -11,6 +12,19 @@ import { RemoteDesktopView } from "../portal/RemoteDesktopView";
 import { SystemUpdatesView } from "../updates/SystemUpdatesView";
 import { EnergyView } from "../energy/EnergyView";
 import type { FleetNode, SpokeHostDetail, SpokeNASSnapshot, SpokeThermalHost } from "../../types/network";
+
+function powerStateHint(node: FleetNode, isStandby: boolean): string {
+  if (node.online) {
+    if (node.powerMode === "on-demand") {
+      return tr("按需供电节点当前处于唤醒运行态，空闲后可再次休眠节能");
+    }
+    return tr("常驻在线节点，实时响应主路由心跳与指标采集");
+  }
+  if (isStandby) {
+    return tr("按需休眠节点：平时低功耗待机不计入故障，需要算力或备份时可由 AI 自动唤醒");
+  }
+  return tr("常驻节点离线：探活未响应，请排查电源、网线或 Tailscale 连通性");
+}
 
 function MachineCardItem({
   node,
@@ -65,7 +79,7 @@ function MachineCardItem({
           onSelect();
         }
       }}
-      className="u5-tactile flex cursor-pointer flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3.5 text-left hover:border-[var(--u5-border-strong)] hover:bg-[var(--u5-hover)]"
+      className="u5-tactile flex cursor-pointer flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3.5 text-left transition-colors hover:border-[var(--u5-border-strong)] hover:bg-[var(--u5-hover)]"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -95,19 +109,25 @@ function MachineCardItem({
             </div>
           </div>
         </div>
-        <span
-          className={`u5-mono shrink-0 whitespace-nowrap text-[length:var(--u5-fs-xs)] ${
-            node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
-          }`}
-        >
-          {node.online
-            ? typeof node.latencyMs === "number"
-              ? `${node.latencyMs.toFixed(0)}ms`
-              : tr("在线")
-            : isStandby
-              ? tr("按需休眠")
-              : tr("离线")}
-        </span>
+        <ModernTooltip content={powerStateHint(node, isStandby)}>
+          <span
+            className={`u5-mono u5-badge shrink-0 whitespace-nowrap ${
+              node.online
+                ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                : isStandby
+                  ? "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+                  : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
+            }`}
+          >
+            {node.online
+              ? typeof node.latencyMs === "number"
+                ? `${node.latencyMs.toFixed(0)}ms`
+                : tr("在线")
+              : isStandby
+                ? tr("按需休眠")
+                : tr("离线")}
+          </span>
+        </ModernTooltip>
       </div>
 
       {node.online ? (
@@ -120,7 +140,17 @@ function MachineCardItem({
                 </span>
               )}
               {typeof hot === "number" && (
-                <span className={hot >= 70 ? "text-[var(--u5-warn)]" : undefined}>{Math.round(hot)}°C</span>
+                <ModernTooltip
+                  content={
+                    hot >= 70
+                      ? tr("当前核心温度 {0}°C，已超过 70°C 提醒线，建议留意散热与风扇策略", Math.round(hot))
+                      : tr("当前核心温度 {0}°C，散热处于正常区间", Math.round(hot))
+                  }
+                >
+                  <span className={hot >= 70 ? "cursor-help text-[var(--u5-warn)]" : "cursor-help"}>
+                    {Math.round(hot)}°C
+                  </span>
+                </ModernTooltip>
               )}
               {svcCount > 0 && (
                 <span className="text-[var(--u5-ink-3)]">
@@ -128,9 +158,15 @@ function MachineCardItem({
                 </span>
               )}
               {(node.failedUnits ?? 0) > 0 && (
-                <span className="text-[var(--u5-bad)]">{tr("异常单元 {0}", node.failedUnits!)}</span>
+                <ModernTooltip content={tr("该主机有 {0} 个 systemd 服务单元异常退出，点击进入详情查看", node.failedUnits!)}>
+                  <span className="cursor-help text-[var(--u5-bad)]">{tr("异常单元 {0}", node.failedUnits!)}</span>
+                </ModernTooltip>
               )}
-              {node.crossdeskId && <span className="text-[var(--u5-ink-3)]">{tr("远程桌面")}</span>}
+              {node.crossdeskId && (
+                <ModernTooltip content={tr("已绑定 CrossDesk 远程桌面，可在带外 GUI 通道接管操作")}>
+                  <span className="cursor-help text-[var(--u5-ink-3)]">{tr("远程桌面")}</span>
+                </ModernTooltip>
+              )}
             </div>
 
             {(memPct !== null || topVol) && (
@@ -218,6 +254,23 @@ export function MachinesView({
   const [query, setQuery] = useState("");
   const [viewMode, setViewMode] = useState<"cards" | "rank">("cards");
   const [sortBy, setSortBy] = useState<MachineSortKey>("load");
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefreshFleet = async () => {
+    setRefreshing(true);
+    try {
+      await telemetryStore.refreshNow(true);
+      if (telemetryStore.getState().liveOffline) {
+        notify.error(tr("刷新设备态势失败，请检查网关遥测连接"));
+      } else {
+        notify.success(tr("全网设备实时态势已刷新"));
+      }
+    } catch (err) {
+      notify.error(tr("刷新失败：{0}", err instanceof Error ? err.message : tr("未知错误")));
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const list = useMemo(() => fleetNodes ?? [], [fleetNodes]);
   const thermalByHost = useMemo(() => {
@@ -338,7 +391,7 @@ export function MachinesView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               value={query}
@@ -350,7 +403,7 @@ export function MachinesView({
               <button
                 type="button"
                 onClick={() => setViewMode("cards")}
-                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-0.5 font-medium ${
+                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-0.5 font-medium transition-colors ${
                   viewMode === "cards" ? "bg-[var(--u5-surface)] text-[var(--u5-ink)]" : "text-[var(--u5-ink-3)]"
                 }`}
               >
@@ -359,13 +412,21 @@ export function MachinesView({
               <button
                 type="button"
                 onClick={() => setViewMode("rank")}
-                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-0.5 font-medium ${
+                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-0.5 font-medium transition-colors ${
                   viewMode === "rank" ? "bg-[var(--u5-surface)] text-[var(--u5-ink)]" : "text-[var(--u5-ink-3)]"
                 }`}
               >
                 {tr("排行表")}
               </button>
             </div>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => void handleRefreshFleet()}
+              className="u5-btn u5-btn-secondary h-[28px] text-[length:var(--u5-fs-xs)]"
+            >
+              {refreshing ? tr("刷新中…") : tr("刷新")}
+            </button>
           </div>
         </header>
 
@@ -392,34 +453,34 @@ export function MachinesView({
             onSelectMachine={onSelectMachine}
           />
         ) : (
-          <div className="flex flex-col gap-6">
-          {groupedVisible.map((grp) => (
-            <section key={grp.label} className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between border-b border-[var(--u5-hairline)] pb-1.5 text-[length:var(--u5-fs-xs)]">
-                <span className="font-semibold text-[var(--u5-ink-2)]">{grp.label}</span>
-                <span className="u5-mono text-[var(--u5-ink-3)]">
-                  {grp.items.filter((i) => i.online).length}/{grp.items.length}
-                </span>
-              </div>
+          <div className="flex flex-col gap-5">
+            {groupedVisible.map((grp) => (
+              <section key={grp.label} className="u5-precision-card flex flex-col gap-3">
+                <div className="flex items-center justify-between border-b border-[var(--u5-hairline)] pb-2 text-[length:var(--u5-fs-xs)]">
+                  <span className="font-semibold text-[var(--u5-ink)]">{grp.label}</span>
+                  <span className="u5-mono text-[var(--u5-ink-3)]">
+                    {grp.items.filter((i) => i.online).length}/{grp.items.length}
+                  </span>
+                </div>
 
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
-                {grp.items.map((node) => {
-                  const lowId = node.id.toLowerCase();
-                  return (
-                    <MachineCardItem
-                      key={node.id}
-                      node={node}
-                      th={thermalByHost.get(lowId)}
-                      hd={hostDetailById.get(lowId)}
-                      nas={nasById.get(lowId)}
-                      onSelect={() => onSelectMachine(node.id)}
-                    />
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
+                <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+                  {grp.items.map((node) => {
+                    const lowId = node.id.toLowerCase();
+                    return (
+                      <MachineCardItem
+                        key={node.id}
+                        node={node}
+                        th={thermalByHost.get(lowId)}
+                        hd={hostDetailById.get(lowId)}
+                        nas={nasById.get(lowId)}
+                        onSelect={() => onSelectMachine(node.id)}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
         )}
 
         {groupFilter === "all" && !query.trim() && <SpokeHealthStrip spoke={spoke} compact={compact} />}
