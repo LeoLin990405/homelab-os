@@ -1,9 +1,11 @@
 import { tr } from "../../i18n/index.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   IconRefresh as RotateCw,
 } from "../../components/v5/KubaiIcons";
 import { useDeferPageUpdate } from "../../engine/pageUpdate.ts";
+import { useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
+import { getDriveRootKey } from "./DriveOverviewSection";
 import { Button, StatusPulseDot, ToggleSwitch } from "../../components/ui/Primitives";
 import { CapsuleSeg, UniFiSelect } from "../../components/v5/UniFiPrimitives";
 import {
@@ -184,8 +186,29 @@ export function WakeSection({ hdIdleEndpoint = "/api/v1/system/hd-idle" }: { hdI
   );
 }
 
+const selectGatewayStorage = (s: TelemetryState) => s.snap.storage;
+
+function humanizeSmartError(raw: string): string {
+  if (/invalid disk/i.test(raw)) {
+    return tr("当前主路由未挂载该类型的本地磁盘，机械盘健康请查看上方 NAS 磁盘矩阵");
+  }
+  return raw;
+}
+
 export function SmartSection() {
+  const storage = useTelemetrySlice(selectGatewayStorage);
+  const availableRoots = useMemo(() => {
+    if (!storage || storage.length === 0) return [ROOTS[0]];
+    const mounted = new Set<DiskRoot>();
+    for (const d of storage) {
+      mounted.add(getDriveRootKey(d));
+    }
+    const matched = ROOTS.filter((r) => mounted.has(r.id));
+    return matched.length > 0 ? matched : [ROOTS[0]];
+  }, [storage]);
+
   const [disk, setDisk] = useState<DiskRoot>("nvme");
+  const activeDisk: DiskRoot = availableRoots.some((r) => r.id === disk) ? disk : availableRoots[0].id;
   const [report, setReport] = useState<SmartReport | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -196,21 +219,32 @@ export function SmartSection() {
     setReport(null);
     setError("");
     setLoading(true);
-    getJSON<SmartReport>(`/api/v1/tools/storage/smart?disk=${disk}`, ctrl.signal)
+    getJSON<SmartReport>(`/api/v1/tools/storage/smart?disk=${activeDisk}`, ctrl.signal)
       .then(setReport)
       .catch((e) => {
-        if (!ctrl.signal.aborted) setError(errorText(e));
+        if (!ctrl.signal.aborted) setError(humanizeSmartError(errorText(e)));
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [disk, reload]);
+  }, [activeDisk, reload]);
 
   return (
     <div className="tool-stack">
       <div className="tool-bar">
-        <CapsuleSeg options={ROOTS} value={disk} onChange={setDisk} />
+        {availableRoots.length > 1 ? (
+          <CapsuleSeg options={availableRoots} value={activeDisk} onChange={setDisk} />
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink)]">
+              {availableRoots[0].label}
+            </span>
+            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              {tr("主路由仅挂载本地 NVMe；NAS 机械盘健康请查看上方磁盘矩阵")}
+            </span>
+          </div>
+        )}
         <Button
           variant="ghost"
           className="ml-auto tool-touch"
