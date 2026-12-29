@@ -1,17 +1,15 @@
 import { tr } from "../i18n/index.ts";
 import { CloseButton } from "./ui/Primitives";
+import { notify } from "./ui/RadixPrimitives";
 import React, {
   useCallback,
   useDeferredValue,
   useEffect,
-  useId,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
-  type KeyboardEvent,
 } from "react";
-import { createPortal } from "react-dom";
+import { Dialog as RadixDialog } from "radix-ui";
+import { Command } from "cmdk";
 import {
   IconArrowUpRight,
   IconClock,
@@ -363,19 +361,17 @@ export function GlobalSearch({
           <IconSearch size={15} />
         </button>
       )}
-      {open &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <SearchLayer
-            snap={snap}
-            onClose={close}
-            onGo={(target) => {
-              close();
-              onGo(target);
-            }}
-          />,
-          document.body,
-        )}
+      {open && (
+        <SearchLayer
+          open={open}
+          snap={snap}
+          onClose={close}
+          onGo={(target) => {
+            close();
+            onGo(target);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -530,16 +526,17 @@ function SearchEmptyPanel({
 }
 
 function SearchLayer({
+  open,
   snap,
   onClose,
   onGo,
 }: {
+  open: boolean;
   snap?: NetworkSnapshot;
   onClose: () => void;
   onGo: (target: SearchTarget) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
   const [recentItems, setRecentItems] = useState<SearchHistoryEntry[]>(() => readSearchHistory());
   const [initialSnap] = useState<NetworkSnapshot>(() => telemetryStore.getSnapshot());
   const [busyCmd, setBusyCmd] = useState<string | null>(null);
@@ -552,44 +549,41 @@ function SearchLayer({
     try {
       const rec = await runControlPlaneAction(cmd.action, cmd.args ?? {});
       setCmdResult({ title: `${cmd.label} (${rec.durationMs}ms)`, data: rec.result ?? rec });
+      notify.success(tr("{0}完成（{1}ms）", cmd.label, rec.durationMs));
     } catch (err) {
-      setCmdResult({ title: cmd.label, data: { error: err instanceof Error ? err.message : tr("操作失败") } });
+      const msg = err instanceof Error ? err.message : tr("操作失败");
+      setCmdResult({ title: cmd.label, data: { error: msg } });
+      notify.error(`${cmd.label}：${msg}`);
     } finally {
       setBusyCmd(null);
     }
   }, []);
-  const input = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const listId = useId();
+
   const deferred = useDeferredValue(query);
   const hasQuery = deferred.trim().length > 0;
 
-  // The index is built once per opening. Live rates never change what is found.
   const { clients, ports, proxyGroups, docker, storage, fleetNodes, spoke } = activeSnap;
   const index = useMemo(
     () => buildSearchIndex(clients, ports, proxyGroups, docker, storage, fleetNodes, spoke),
     [clients, ports, proxyGroups, docker, storage, fleetNodes, spoke],
   );
   const results = useMemo(() => (hasQuery ? searchItems(index, deferred, 32) : []), [index, deferred, hasQuery]);
-  const current = Math.min(active, Math.max(0, results.length - 1));
 
-  // Group live results preserving score order by first-seen group
   const groupedResults = useMemo(() => {
-    const groups: Array<{ group: string; entries: Array<{ item: SearchItem; flatIndex: number }> }> = [];
-    const byName = new Map<string, { group: string; entries: Array<{ item: SearchItem; flatIndex: number }> }>();
-    results.forEach((item, flatIndex) => {
+    const groups: Array<{ group: string; entries: SearchItem[] }> = [];
+    const byName = new Map<string, { group: string; entries: SearchItem[] }>();
+    for (const item of results) {
       let bucket = byName.get(item.group);
       if (!bucket) {
         bucket = { group: item.group, entries: [] };
         byName.set(item.group, bucket);
         groups.push(bucket);
       }
-      bucket.entries.push({ item, flatIndex });
-    });
+      bucket.entries.push(item);
+    }
     return groups;
   }, [results]);
 
-  // Top active online devices for 1-tap quick access on empty state
   const activeDevices = useMemo(() => {
     return clients
       .filter((c) => c.online)
@@ -602,26 +596,6 @@ function SearchLayer({
       .slice(0, 6);
   }, [clients]);
 
-  useLayoutEffect(() => {
-    const returnTo = document.activeElement as HTMLElement | null;
-    input.current?.focus();
-    const { overflow } = document.body.style;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-      returnTo?.focus?.({ preventScroll: true });
-    };
-  }, []);
-
-  useEffect(() => {
-    setActive(0);
-  }, [deferred]);
-
-  useEffect(() => {
-    if (!hasQuery) return;
-    list.current?.querySelector<HTMLElement>(`[data-index="${current}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [current, hasQuery]);
-
   const commitNavigate = useCallback(
     (entry: SearchHistoryEntry) => {
       setRecentItems(pushSearchHistory(entry));
@@ -630,122 +604,71 @@ function SearchLayer({
     [onGo],
   );
 
-  const onKey = (e: KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onClose();
-      return;
-    }
-    if (e.target !== input.current) return;
-    if (hasQuery && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      e.preventDefault();
-      if (!results.length) return;
-      setActive((current + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length);
-    } else if (e.key === "Enter" && !e.nativeEvent.isComposing && hasQuery) {
-      e.preventDefault();
-      const hit = results[current];
-      if (hit) commitNavigate({ id: hit.id, label: hit.label, group: hit.group, target: hit.target });
-    }
-  };
-
   return (
-    <div
-      className="global-search u5-modal-backdrop fixed inset-0 z-[var(--u5-z-modal)] flex items-start justify-center px-3 pt-[calc(12px+env(safe-area-inset-top))] pb-[calc(16px+env(safe-area-inset-bottom))] sm:px-4 sm:pt-[min(9vh,72px)] sm:pb-6"
-      onKeyDown={onKey}
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-label={tr("全局搜索")}
-        className="flex max-h-[min(78dvh,560px)] w-full max-w-[560px] flex-col overflow-hidden rounded-[var(--u5-r-modal)] border border-[var(--u5-border)] bg-[var(--u5-surface)]/95 shadow-[var(--u5-shadow-modal)] backdrop-blur-xl sm:max-h-[min(62dvh,520px)]"
-      >
-        {/* Top Borderless Spotlight Search Input */}
-        <div className="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--u5-hairline)] px-4 sm:px-5">
-          <IconSearch size={17} aria-hidden="true" className="shrink-0 text-[var(--u5-ink-3)]" />
-          <input
-            ref={input}
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={tr("搜索设备、IP、节点、网口或模块...")}
-            aria-label={tr("搜索")}
-            role="combobox"
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-activedescendant={hasQuery && results.length ? listId + "-" + current : undefined}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            className="min-w-0 flex-1 border-0 bg-transparent text-[length:var(--u5-fs-lg)] text-[var(--u5-ink)] !outline-none focus:!outline-none focus-visible:!outline-none !ring-0 placeholder:text-[var(--u5-ink-3)] sm:text-[length:var(--u5-fs-md)]"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery("");
-                input.current?.focus();
-              }}
-              aria-label={tr("清除输入")}
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--u5-r-seg-thumb)] bg-[var(--u5-subtle)] text-[var(--u5-ink-3)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
-            >
-              <IconX size={12} />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={tr("关闭搜索")}
-            className="hidden shrink-0 items-center rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)] sm:inline-flex"
-          >
-            ESC
-          </button>
-          <CloseButton onClick={onClose} className="sm:hidden" />
-        </div>
+    <RadixDialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <RadixDialog.Portal>
+        <RadixDialog.Overlay className="u5-modal-backdrop fixed inset-0 z-[var(--u5-z-modal)]" />
+        <RadixDialog.Content
+          aria-describedby={undefined}
+          className="global-search u5-cmdk-dialog fixed top-[calc(14px+env(safe-area-inset-top))] left-1/2 z-[calc(var(--u5-z-modal)+1)] flex max-h-[min(78dvh,560px)] w-[min(580px,calc(100vw-24px))] -translate-x-1/2 flex-col overflow-hidden rounded-[var(--u5-r-modal)] border border-[var(--u5-border)] bg-[var(--u5-surface)] shadow-[var(--u5-shadow-modal)] outline-none sm:top-[min(10vh,80px)] sm:max-h-[min(64dvh,540px)]"
+        >
+          <RadixDialog.Title className="sr-only">{tr("全局搜索与指令面板")}</RadixDialog.Title>
+          <Command shouldFilter={false} loop className="flex min-h-0 flex-1 flex-col">
+            <div className="flex h-13 shrink-0 items-center gap-3 border-b border-[var(--u5-hairline)] px-4 sm:px-5">
+              <IconSearch size={16} aria-hidden="true" className="shrink-0 text-[var(--u5-ink-3)]" />
+              <Command.Input
+                autoFocus
+                value={query}
+                onValueChange={setQuery}
+                placeholder={tr("搜索设备、IP、节点、网口或模块…")}
+                className="min-w-0 flex-1 border-0 bg-transparent text-[length:var(--u5-fs-md)] text-[var(--u5-ink)] !outline-none focus:!outline-none focus-visible:!outline-none !ring-0 placeholder:text-[var(--u5-ink-3)]"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label={tr("清除输入")}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--u5-r-seg-thumb)] bg-[var(--u5-subtle)] text-[var(--u5-ink-3)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+                >
+                  <IconX size={12} />
+                </button>
+              )}
+              <kbd className="hidden shrink-0 items-center rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)] sm:inline-flex">
+                ESC
+              </kbd>
+              <CloseButton onClick={onClose} className="sm:hidden" />
+            </div>
 
-        {/* Scrollable Body */}
-        <div ref={list} id={listId} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
-          {!hasQuery ? (
-            <SearchEmptyPanel
-              recentItems={recentItems}
-              activeDevices={activeDevices}
-              busyCmd={busyCmd}
-              cmdResult={cmdResult}
-              onRunCommand={(cmd) => void handleRunQuickCmd(cmd)}
-              onClearCmdResult={() => setCmdResult(null)}
-              onClearHistory={() => {
-                clearSearchHistory();
-                setRecentItems([]);
-              }}
-              onSelect={commitNavigate}
-            />
-          ) : results.length > 0 ? (
-            <div role="listbox" aria-label={tr("搜索结果")} className="flex flex-col gap-3.5">
-              {groupedResults.map((grp) => {
-                const Icon = groupIcon(grp.group);
-                return (
-                  <div key={grp.group}>
-                    <div className="mb-1.5 px-2 text-[length:var(--u5-fs-xs)] font-semibold tracking-wide text-[var(--u5-ink-3)]">
-                      {grp.group}
-                    </div>
-                    <ul className="flex flex-col gap-0.5">
-                      {grp.entries.map(({ item, flatIndex }) => {
-                        const isSelected = flatIndex === current;
-                        return (
-                          <li
+            <Command.List className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3.5 sm:px-4">
+              {!hasQuery ? (
+                <SearchEmptyPanel
+                  recentItems={recentItems}
+                  activeDevices={activeDevices}
+                  busyCmd={busyCmd}
+                  cmdResult={cmdResult}
+                  onRunCommand={(cmd) => void handleRunQuickCmd(cmd)}
+                  onClearCmdResult={() => setCmdResult(null)}
+                  onClearHistory={() => {
+                    clearSearchHistory();
+                    setRecentItems([]);
+                  }}
+                  onSelect={commitNavigate}
+                />
+              ) : results.length > 0 ? (
+                <div className="flex flex-col gap-3">
+                  {groupedResults.map((grp) => {
+                    const Icon = groupIcon(grp.group);
+                    return (
+                      <Command.Group
+                        key={grp.group}
+                        heading={grp.group}
+                        className="[&_[cmdk-group-heading]]:mb-1 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:text-[length:var(--u5-fs-xs)] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-[var(--u5-ink-3)]"
+                      >
+                        {grp.entries.map((item) => (
+                          <Command.Item
                             key={item.id}
-                            id={listId + "-" + flatIndex}
-                            data-index={flatIndex}
-                            role="option"
-                            aria-selected={isSelected}
-                            onPointerMove={() => {
-                              if (flatIndex !== current) setActive(flatIndex);
-                            }}
-                            onClick={() =>
+                            value={item.id}
+                            onSelect={() =>
                               commitNavigate({
                                 id: item.id,
                                 label: item.label,
@@ -753,18 +676,10 @@ function SearchLayer({
                                 target: item.target,
                               })
                             }
-                            className={`flex cursor-pointer items-center gap-3 rounded-[var(--u5-r-panel)] px-2.5 py-2 transition-colors ${
-                              isSelected ? "bg-[var(--u5-blue-soft)] text-[var(--u5-ink)]" : "hover:bg-[var(--u5-subtle)]"
-                            }`}
+                            className="group flex cursor-pointer items-center gap-3 rounded-[var(--u5-r-sm)] px-2.5 py-2 text-[var(--u5-ink)] outline-none transition-colors data-[selected=true]:bg-[var(--u5-selected)]"
                           >
-                            <span
-                              className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--u5-r-sm)] ${
-                                isSelected
-                                  ? "bg-[var(--u5-blue)]/14 text-[var(--u5-blue)]"
-                                  : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]"
-                              }`}
-                            >
-                              {item.kind ? <DeviceIcon kind={item.kind} size={26} dim={!item.online} /> : <Icon size={14} />}
+                            <span className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] group-data-[selected=true]:bg-[var(--u5-blue)]/14 group-data-[selected=true]:text-[var(--u5-blue)]">
+                              {item.kind ? <DeviceIcon kind={item.kind} size={24} dim={!item.online} /> : <Icon size={14} />}
                               {item.group === tr("设备") && (
                                 <span
                                   className={`absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-2 ring-[var(--u5-surface)] ${
@@ -776,39 +691,43 @@ function SearchLayer({
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-[length:var(--u5-fs-base)] font-medium text-[var(--u5-ink)]">{item.label}</div>
                               {item.sub && (
-                                <div className="u5-mono truncate text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{item.sub}</div>
+                                <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{item.sub}</div>
                               )}
                             </div>
-                            {isSelected && (
-                              <IconArrowUpRight size={14} className="shrink-0 text-[var(--u5-blue)]" />
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
+                            <IconArrowUpRight
+                              size={14}
+                              className="shrink-0 text-[var(--u5-blue)] opacity-0 transition-opacity group-data-[selected=true]:opacity-100"
+                            />
+                          </Command.Item>
+                        ))}
+                      </Command.Group>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-1.5 py-10 text-center">
+                  <IconSearch size={20} className="text-[var(--u5-ink-3)]/60" />
+                  <div className="text-[length:var(--u5-fs-base)] font-medium text-[var(--u5-ink-2)]">
+                    {tr("未找到与「{0}」匹配的项目", deferred.trim())}
                   </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center gap-1.5 py-10 text-center">
-              <IconSearch size={20} className="text-[var(--u5-ink-3)]/60" />
-              <div className="text-[length:var(--u5-fs-base)] font-medium text-[var(--u5-ink-2)]">{tr("未找到与「{0}」匹配的项目", deferred.trim())}</div>
-              <div className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{tr("可尝试搜索设备名、IP、MAC、代理节点或模块名称")}</div>
-            </div>
-          )}
-        </div>
+                  <div className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+                    {tr("可尝试搜索设备名、IP、MAC、代理节点或模块名称")}
+                  </div>
+                </div>
+              )}
+            </Command.List>
 
-        {/* Subtle Desktop Footer Hints */}
-        <div className="hidden h-9 shrink-0 items-center justify-between border-t border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/45 px-5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] sm:flex">
-          <div className="flex items-center gap-3">
-            <span>{tr("↑↓ 切换")}</span>
-            <span>{tr("Enter 打开")}</span>
-            <span>{tr("Esc 关闭")}</span>
-          </div>
-          {hasQuery ? <span>{tr("共 {0} 条结果", results.length)}</span> : <span>{tr("⌘K / / 随时唤起")}</span>}
-        </div>
-      </section>
-    </div>
+            <div className="hidden items-center justify-between border-t border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/45 px-4 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] sm:flex">
+              <div className="flex items-center gap-3">
+                <span>↑↓ {tr("选择")}</span>
+                <span>↵ {tr("打开")}</span>
+                <span>ESC {tr("关闭")}</span>
+              </div>
+              <span className="u5-mono">{tr("共索引 {0} 项", index.length)}</span>
+            </div>
+          </Command>
+        </RadixDialog.Content>
+      </RadixDialog.Portal>
+    </RadixDialog.Root>
   );
 }

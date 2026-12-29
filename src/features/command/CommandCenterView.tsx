@@ -429,7 +429,7 @@ function RecentActionsLedger({
   onOpenAI: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-2.5 lg:col-span-6 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-8">
+    <div className="u5-precision-card flex flex-col gap-2.5 lg:col-span-6">
       <div className="flex items-center justify-between">
         <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("最近控制面动作")}</span>
         <button type="button" onClick={onOpenAI} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
@@ -591,7 +591,7 @@ export function CommandCenterView({
     <div className="u5-pane-scroll flex-1">
       <div className="u5-studio-page">
         {/* Asymmetric Hero Instrument */}
-        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <section className="u5-precision-card grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="flex flex-col justify-between gap-5 lg:col-span-7">
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-baseline gap-3.5">
@@ -709,9 +709,9 @@ export function CommandCenterView({
         <PowerModePanel />
 
         {/* Open Two-Column Architectural Ledgers */}
-        <section className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="flex flex-col gap-6 lg:col-span-6">
-            <div className="flex flex-col gap-2.5">
+            <div className="u5-precision-card flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("三路出口实时画像")}</span>
                 <button type="button" onClick={onOpenEgress} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline">
@@ -758,7 +758,7 @@ export function CommandCenterView({
               </div>
             </div>
 
-            <div className="flex flex-col gap-2.5">
+            <div className="u5-precision-card flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                   {tr("NAS 存储集群")} ({nasList.length})

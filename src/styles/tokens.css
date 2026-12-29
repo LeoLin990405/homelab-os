@@ -9,26 +9,26 @@
 .light {
   color-scheme: light;
 
-  /* Surfaces */
-  --u5-canvas: #ffffff;
-  --u5-m-bg: #f4f5f7;
+  /* Surfaces — Linear × Apple Precision Control Plane (Light: Porcelain Slate) */
+  --u5-canvas: #f8f9fb;
+  --u5-m-bg: #f4f5f8;
   --u5-surface: #ffffff;
-  --u5-subtle: #f2f4f7;
-  --u5-pill-track: #eef0f5;
-  --u5-hover: #f4f6fa;
-  --u5-selected: #edf5ff;
+  --u5-subtle: #f1f3f7;
+  --u5-pill-track: #eceff5;
+  --u5-hover: #f3f5f9;
+  --u5-selected: #ebf3ff;
 
   /* Borders & Hairlines */
-  --u5-hairline: rgba(15, 23, 42, 0.068);
+  --u5-hairline: rgba(15, 23, 42, 0.075);
   --u5-ctrl-line: var(--u5-hairline);
-  --u5-border: #e3e7ef;
-  --u5-border-strong: #d4d9e2;
+  --u5-border: #e3e7f0;
+  --u5-border-strong: #cfd6e3;
 
-  /* Typography Ink (WCAG AA compliant contrast on both #ffffff and #f4f5f7) */
-  --u5-ink: #14161a;
-  --u5-ink-2: #4e5665;
-  --u5-ink-3: #6b7382;
-  --u5-offline: #8c94a3;
+  /* Typography Ink (WCAG AA compliant contrast on both #ffffff and #f8f9fb) */
+  --u5-ink: #111318;
+  --u5-ink-2: #4b5362;
+  --u5-ink-3: #6a7384;
+  --u5-offline: #8c95a6;
 
   /* Brand & Semantic Status */
   --u5-blue: #006fff;
@@ -56,7 +56,8 @@
 
   /* Overlays & Elevation */
   --u5-surface-glass: color-mix(in srgb, var(--u5-surface) 88%, transparent);
-  --u5-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --u5-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --u5-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.045);
   --u5-focus-ring: 0 0 0 3px var(--u5-blue-soft);
   --u5-shadow-btn-primary: 0 1px 2px rgba(0, 111, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   --u5-backdrop: rgba(15, 23, 42, 0.34);
@@ -99,27 +100,28 @@
 .dark {
   color-scheme: dark;
 
-  --u5-canvas: #0d0e11;
-  --u5-m-bg: #0d0e11;
-  --u5-surface: #1b1c20;
-  --u5-subtle: #23252b;
-  --u5-pill-track: #181a1f;
-  --u5-hover: #262830;
-  --u5-selected: rgba(59, 139, 255, 0.16);
+  /* Surfaces — Linear × Apple Obsidian Precision */
+  --u5-canvas: #0b0d11;
+  --u5-m-bg: #0b0d11;
+  --u5-surface: #13161c;
+  --u5-subtle: #1b1f28;
+  --u5-pill-track: #151820;
+  --u5-hover: #1e232e;
+  --u5-selected: rgba(79, 143, 255, 0.16);
 
-  --u5-hairline: rgba(255, 255, 255, 0.068);
+  --u5-hairline: rgba(255, 255, 255, 0.075);
   --u5-ctrl-line: var(--u5-hairline);
-  --u5-border: #2c2f38;
-  --u5-border-strong: #3a3f4b;
+  --u5-border: rgba(255, 255, 255, 0.095);
+  --u5-border-strong: rgba(255, 255, 255, 0.16);
 
-  --u5-ink: #f2f3f5;
-  --u5-ink-2: #989ea8;
-  --u5-ink-3: #767c87;
-  --u5-offline: #5a6170;
+  --u5-ink: #f3f5f8;
+  --u5-ink-2: #9ba3b2;
+  --u5-ink-3: #767f90;
+  --u5-offline: #5a6272;
 
-  --u5-blue: #3b8bff;
-  --u5-blue-hover: #4f99ff;
-  --u5-blue-soft: rgba(59, 139, 255, 0.16);
+  --u5-blue: #4f8fff;
+  --u5-blue-hover: #679fff;
+  --u5-blue-soft: rgba(79, 143, 255, 0.16);
   --u5-ok: #22c55e;
   --u5-ok-soft: rgba(34, 197, 94, 0.14);
   --u5-warn: #f59e0b;
@@ -139,7 +141,8 @@
   --u5-seg-inset-active: #25272e;
 
   --u5-surface-glass: color-mix(in srgb, var(--u5-surface) 84%, transparent);
-  --u5-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --u5-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --u5-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.055);
   --u5-focus-ring: 0 0 0 3px var(--u5-blue-soft);
   --u5-shadow-btn-primary: 0 1px 3px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   --u5-backdrop: rgba(0, 0, 0, 0.56);

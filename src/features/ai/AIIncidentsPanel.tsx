@@ -58,7 +58,7 @@ export function AIIncidentsPanel({
   const recent = incidents.slice(0, 6);
 
   return (
-    <section className="flex flex-col gap-3 border-b border-[var(--u5-hairline)] pb-6">
+    <section className="u5-precision-card flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-baseline gap-2.5">
           <h2 className="u5-sec-title">{tr("自动巡检与安全事件总线")}</h2>

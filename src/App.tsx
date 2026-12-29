@@ -1,5 +1,7 @@
 import { tr } from "./i18n/index.ts";
 import { Suspense, lazy, memo, useCallback, useEffect, useState, type ReactNode } from "react";
+import { Toaster } from "sonner";
+import { AppTooltipProvider } from "./components/ui/RadixPrimitives";
 import { keepPageFor } from "./engine/pageUpdate.ts";
 import { LiveRefresh } from "./engine/visiblePolling";
 import type { MihomoMode } from "./types/network";
@@ -775,7 +777,7 @@ export function App() {
     (netGroupStrip.length > 0 || MODULE_TABS[activeModule].length > 1);
 
   return (
-    <>
+    <AppTooltipProvider>
       <N150Defs />
       <UniFiShell
         activeModule={activeModule}
@@ -894,7 +896,14 @@ export function App() {
           </LiveRefresh.Provider>
         )}
       </UniFiShell>
-    </>
+      <Toaster
+        theme={dark ? "dark" : "light"}
+        position={compact ? "top-center" : "bottom-right"}
+        toastOptions={{
+          className: "u5-sonner-toast",
+        }}
+      />
+    </AppTooltipProvider>
   );
 }
 

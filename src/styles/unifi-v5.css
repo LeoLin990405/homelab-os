@@ -343,19 +343,16 @@
 .u5-kpi-strip {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 1px solid var(--u5-hairline);
-  border-bottom: 1px solid var(--u5-hairline);
+  border-radius: var(--u5-r-panel);
+  border: 1px solid var(--u5-border);
   background: var(--u5-surface);
+  box-shadow: var(--u5-shadow-card);
+  overflow: hidden;
 }
 
 @media (min-width: 1024px) {
-  .u5-studio-page h1 {
-  letter-spacing: -0.022em;
-}
-
-.u5-kpi-strip {
+  .u5-kpi-strip {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    background: transparent;
   }
 }
 
@@ -363,10 +360,10 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 14px 16px;
+  padding: 15px 18px;
   min-width: 0;
   border-bottom: 1px solid var(--u5-hairline);
-  transition: background-color 140ms var(--u5-ease);
+  transition: background-color 140ms var(--u5-ease-out);
 }
 
 .u5-kpi-cell:nth-child(odd) {
@@ -375,17 +372,58 @@
 
 @media (min-width: 1024px) {
   .u5-kpi-cell {
-    padding: 14px 18px;
+    padding: 16px 20px;
     border-bottom: 0;
-  }
-
-  .u5-kpi-cell:first-child {
-    padding-left: 0;
   }
 
   .u5-kpi-cell:not(:last-child) {
     border-right: 1px solid var(--u5-hairline);
   }
+}
+
+/* Linear × Apple Precision Control Plane Card & Radix / cmdk / Sonner Primitives */
+.u5-precision-card {
+  border-radius: var(--u5-r-panel);
+  border: 1px solid var(--u5-border);
+  background: var(--u5-surface);
+  box-shadow: var(--u5-shadow-card);
+  padding: 16px 18px;
+}
+
+@media (min-width: 1024px) {
+  .u5-precision-card {
+    padding: 18px 20px;
+  }
+}
+
+@keyframes u5PopoverIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.u5-radix-tooltip,
+.u5-radix-popover {
+  transform-origin: var(--radix-tooltip-content-transform-origin, var(--radix-popover-content-transform-origin, center));
+  animation: u5PopoverIn 130ms var(--u5-ease-out) both;
+}
+
+.u5-cmdk-dialog {
+  box-shadow: var(--u5-shadow-modal), var(--u5-inner-highlight);
+}
+
+.u5-sonner-toast {
+  border: 1px solid var(--u5-border) !important;
+  background: var(--u5-surface) !important;
+  color: var(--u5-ink) !important;
+  box-shadow: var(--u5-shadow-modal), var(--u5-inner-highlight) !important;
+  border-radius: var(--u5-r-md) !important;
+  font-size: var(--u5-fs-sm) !important;
 }
 
 .u5-tactile {
@@ -523,7 +561,9 @@
 
   .u5-skel-line,
   .u5-modal-backdrop,
-  .u5-modal-card {
+  .u5-modal-card,
+  .u5-radix-tooltip,
+  .u5-radix-popover {
     animation: none !important;
   }
 

@@ -91,9 +91,9 @@ function AIOverviewStrip({
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
+      <div className="u5-kpi-strip">
         {/* Channel Status */}
-        <div className="flex flex-col gap-1 py-3.5 lg:pr-5">
+        <div className="u5-kpi-cell">
           <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             <span>{tr("AI 执行通道")}</span>
             {spokes.length > 0 && (
@@ -122,7 +122,7 @@ function AIOverviewStrip({
         </div>
 
         {/* Capability Boundaries */}
-        <div className="flex flex-col gap-1 py-3.5 lg:px-5">
+        <div className="u5-kpi-cell">
           <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("白名单能力边界")}</span>
           <div className="flex items-baseline gap-2">
             <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
@@ -136,7 +136,7 @@ function AIOverviewStrip({
         </div>
 
         {/* Recent Audit Health */}
-        <div className="flex flex-col gap-1 py-3.5 lg:px-5">
+        <div className="u5-kpi-cell">
           <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("近期执行表现")}</span>
           <div className="flex items-baseline gap-2">
             <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
@@ -154,7 +154,7 @@ function AIOverviewStrip({
         </div>
 
         {/* MCP & Token Governance */}
-        <div className="flex flex-col gap-1 py-3.5 lg:pl-5">
+        <div className="u5-kpi-cell">
           <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             <span>{tr("MCP 外部接入")}</span>
             {onOpenAccessTab && (
@@ -377,11 +377,11 @@ export function AIControlCenterView({
           loading={loading}
         />
 
-        <section className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-7">
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="u5-precision-card lg:col-span-7">
             <AIAuditFeedPanel records={recent} hostNameMap={hostNameMap} loading={loading} />
           </div>
-          <div className="lg:col-span-5 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-7">
+          <div className="u5-precision-card lg:col-span-5">
             <AICapabilityMapPanel
               catalog={catalog}
               busyAction={busyAction}

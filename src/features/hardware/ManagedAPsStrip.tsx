@@ -72,7 +72,7 @@ export function ManagedAPsStrip({ refreshTrigger }: { refreshTrigger: number }) 
   if (!loading && aps.length === 0 && !loadErr) return null;
 
   return (
-    <section className="u5-m-card p-4 lg:!rounded-none lg:!border-0 lg:!border-b lg:!border-[var(--u5-hairline)] lg:!bg-transparent lg:px-0 lg:pb-5 lg:pt-0 lg:!shadow-none">
+    <section className="u5-precision-card">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-baseline gap-2">
           <span className="u5-sec-title">{tr("全屋无线 AP 实时状态")}</span>

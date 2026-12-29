@@ -22,6 +22,7 @@ import { mergeNasNodes } from "../../features/nas/mergeNasNodes";
 import { GlobalSearch, type SearchTarget } from "../GlobalSearch";
 import { HomeLabBrandH } from "./UniFiPrimitives";
 import { TopbarPowerPill } from "./TopbarPowerPill";
+import { ModernTooltip } from "../ui/RadixPrimitives";
 
 export type V5Module =
   | "overview"
@@ -164,34 +165,35 @@ function DesktopRail({
         const on = item.matches(activeModule, routeTab);
         const badge = railBadge(item.id);
         return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onSelectModule(item.id)}
-            title={item.label}
-            aria-label={item.label}
-            aria-current={on ? "page" : undefined}
-            className={`u5-rail-btn ${on ? "on" : ""}`}
-          >
-            <Icon size={17} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
-            <span className="u5-rail-label">{item.label}</span>
-            {badge && <span className="u5-rail-badge">{badge}</span>}
-          </button>
+          <ModernTooltip key={item.id} content={badge ? `${item.label} (${badge})` : item.label} side="right">
+            <button
+              type="button"
+              onClick={() => onSelectModule(item.id)}
+              aria-label={item.label}
+              aria-current={on ? "page" : undefined}
+              className={`u5-rail-btn ${on ? "on" : ""}`}
+            >
+              <Icon size={17} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
+              <span className="u5-rail-label">{item.label}</span>
+              {badge && <span className="u5-rail-badge">{badge}</span>}
+            </button>
+          </ModernTooltip>
         );
       })}
       <div className="flex-1" />
       <div className="u5-rail-sep" />
-      <button
-        type="button"
-        onClick={() => onSelectModule("settings")}
-        title={tr("网关设置")}
-        aria-label={tr("网关设置")}
-        aria-current={activeModule === "settings" ? "page" : undefined}
-        className={`u5-rail-btn ${activeModule === "settings" ? "on" : ""}`}
-      >
-        <IconSettings size={17} strokeWidth={1.75} variant={activeModule === "settings" ? "fill" : "outline"} className="shrink-0" />
-        <span className="u5-rail-label">{tr("网关设置")}</span>
-      </button>
+      <ModernTooltip content={tr("网关设置")} side="right">
+        <button
+          type="button"
+          onClick={() => onSelectModule("settings")}
+          aria-label={tr("网关设置")}
+          aria-current={activeModule === "settings" ? "page" : undefined}
+          className={`u5-rail-btn ${activeModule === "settings" ? "on" : ""}`}
+        >
+          <IconSettings size={17} strokeWidth={1.75} variant={activeModule === "settings" ? "fill" : "outline"} className="shrink-0" />
+          <span className="u5-rail-label">{tr("网关设置")}</span>
+        </button>
+      </ModernTooltip>
     </aside>
   );
 }
