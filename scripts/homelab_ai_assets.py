@@ -1071,18 +1071,51 @@ def sync_skill_from_m5(target_id: str, skill_name: str, clients_csv: str) -> dic
     if tar_proc.returncode != 0 or ssh_proc.returncode != 0:
         raise RuntimeError(f"sync tar failed: {(terr or serr).decode('utf-8', errors='replace').strip()}")
 
-    # Link into requested client roots on target if those roots exist
+    # Link into requested client roots on target in a single SSH call (fast even for ALL_DRIFTED)
     link_clients = [c.strip() for c in clients_csv.split(",") if c.strip() in ("gemini", "claude", "codex")]
     linked: dict[str, list[str]] = {}
     if link_clients:
-        for nm in names:
-            linked[nm] = []
-            for cl in link_clients:
-                try:
-                    run_remote_self(host_cfg["ssh"], ["toggle-skill", "--host", "local", "--client", cl, "--name", nm, "--enabled", "true"], remote_home=remote_home)
-                    linked[nm].append(cl)
-                except Exception:
-                    pass
+        link_script = (
+            "import json, os, pathlib, sys\n"
+            "home = pathlib.Path.home()\n"
+            "roots = {'gemini': '.gemini/config/skills', 'claude': '.claude/skills', 'codex': '.codex/skills'}\n"
+            "names = json.loads(sys.argv[1])\n"
+            "clients = json.loads(sys.argv[2])\n"
+            "out = {}\n"
+            "for nm in names:\n"
+            "    src = home / '.agents/skills' / nm\n"
+            "    if not (src / 'SKILL.md').is_file(): continue\n"
+            "    out[nm] = []\n"
+            "    for cl in clients:\n"
+            "        ddir = home / roots[cl]\n"
+            "        ddir.mkdir(parents=True, exist_ok=True)\n"
+            "        dst = ddir / nm\n"
+            "        if dst.is_symlink():\n"
+            "            if dst.resolve() != src.resolve():\n"
+            "                dst.unlink()\n"
+            "                os.symlink(str(src), str(dst))\n"
+            "            out[nm].append(cl)\n"
+            "        elif not dst.exists():\n"
+            "            os.symlink(str(src), str(dst))\n"
+            "            out[nm].append(cl)\n"
+            "        else:\n"
+            "            out[nm].append(cl)\n"
+            "print(json.dumps(out))\n"
+        )
+        env_prefix = f"HOME={subprocess.list2cmdline([remote_home])} " if remote_home else ""
+        lp = subprocess.run(
+            [
+                "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                host_cfg["ssh"],
+                f"{env_prefix}python3 -c {subprocess.list2cmdline([link_script])} {subprocess.list2cmdline([json.dumps(names)])} {subprocess.list2cmdline([json.dumps(link_clients)])}",
+            ],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15,
+        )
+        if lp.returncode == 0 and lp.stdout.strip():
+            try:
+                linked = json.loads(lp.stdout.decode("utf-8", errors="replace"))
+            except Exception:
+                linked = {}
 
     return {"ok": True, "target": target_id, "synced": names, "linkedClients": linked}
 
