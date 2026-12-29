@@ -118,7 +118,8 @@ function DriveSambaMountBar({ snap }: { snap?: NetworkSnapshot }) {
           notify.success(tr("已复制 Finder 挂载命令，可在终端直接运行"));
           window.setTimeout(() => setCopiedCmd(false), 1800);
         })
-        .catch(() => {
+        .catch((err) => {
+          console.warn("Failed to copy Finder mount command", err);
           notify.error(tr("复制失败，请检查浏览器剪贴板权限"));
         });
     } else {

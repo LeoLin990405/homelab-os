@@ -13,7 +13,7 @@ import (
 	"homelab-agent/internal/registry"
 )
 
-func (a *Agent) buildAPsStatusSnapshot(ctx context.Context) map[string]any {
+func buildAPsStatusSnapshot(ctx context.Context, a *Agent) map[string]any {
 	site := a.siteConfig()
 	dataDir := a.life.cfg.DataDir
 	_, _, miwifiList := collectAllMiWiFiTelemetry(ctx, site, dataDir)
@@ -74,7 +74,7 @@ func (h servicesRoutes) handleV2APs(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
-	snap := h.a.buildAPsStatusSnapshot(r.Context())
+	snap := buildAPsStatusSnapshot(r.Context(), h.a)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, snap)
 }
@@ -107,7 +107,7 @@ func (h servicesRoutes) handleV2APAction(w http.ResponseWriter, r *http.Request)
 }
 
 func (b aiBackend) APsStatus(ctx context.Context) (any, error) {
-	return b.a.buildAPsStatusSnapshot(ctx), nil
+	return buildAPsStatusSnapshot(ctx, b.a), nil
 }
 
 func (b aiBackend) APAction(ctx context.Context, req mcp.APActionRequest, actor registry.Actor) (any, error) {

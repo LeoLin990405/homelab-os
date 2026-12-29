@@ -89,7 +89,8 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
           notify.success(tr("已复制向量化触发指令，可直接粘贴给 AI 执行"));
           window.setTimeout(() => setCopiedCli(false), 1800);
         })
-        .catch(() => {
+        .catch((err) => {
+          console.warn("Failed to copy vector CLI command", err);
           notify.error(tr("复制失败，请检查浏览器剪贴板权限"));
         });
     } else {

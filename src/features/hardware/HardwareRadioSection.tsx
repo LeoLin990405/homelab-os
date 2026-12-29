@@ -85,8 +85,8 @@ function RadioClientsList({
   onSelectClient: (id: string) => void;
 }) {
   return (
-    <section className="u5-m-card lg:!rounded-none lg:!border-0 lg:!border-t lg:!border-[var(--u5-hairline)] lg:!bg-transparent lg:pt-5 lg:!shadow-none">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 px-4 pt-4 lg:px-0 lg:pt-0">
+    <section className="u5-precision-card">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="u5-sec-title">{tr("无线终端信号")}</span>
           <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{tr("{0} 台", filteredWifiClients.length)}</span>
@@ -264,8 +264,8 @@ function RadioAirtimeTable({
   onRescan: () => void;
 }) {
   return (
-    <section className="u5-m-card lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:!shadow-none">
-      <div className="mb-2 flex items-center justify-between px-4 pt-4 lg:mb-3 lg:px-0 lg:pt-0">
+    <section className="u5-precision-card">
+      <div className="mb-2 flex items-center justify-between lg:mb-3">
         <span className="u5-sec-title">{tr("AP 射频与干扰")}</span>
         <button type="button" onClick={onRescan} disabled={radioLoading} className="u5-btn u5-btn-secondary">
           <RefreshCw size={13} className={radioLoading ? "animate-spin" : ""} />
@@ -493,15 +493,15 @@ export function HardwareRadioSection({
   });
 
   const bandCards = [
-    { key: "5g", title: tr("5 GHz 信道"), info: band5g, padCls: "lg:pr-5" },
-    { key: "24g", title: tr("2.4 GHz 信道"), info: band24g, padCls: "lg:px-5" },
+    { key: "5g", title: tr("5 GHz 信道"), info: band5g },
+    { key: "24g", title: tr("2.4 GHz 信道"), info: band24g },
   ] as const;
 
   return (
     <>
-      <section className="u5-m-card grid grid-cols-2 gap-x-4 gap-y-3.5 p-4 lg:grid-cols-4 lg:gap-0 lg:divide-x lg:divide-[var(--u5-hairline)] lg:!rounded-none lg:!border-0 lg:!border-b lg:!border-[var(--u5-hairline)] lg:!bg-transparent lg:px-0 lg:pb-5 lg:pt-0 lg:!shadow-none">
-        {bandCards.map(({ key, title, info, padCls }) => (
-          <div key={key} className={`min-w-0 ${padCls}`}>
+      <section className="u5-kpi-strip">
+        {bandCards.map(({ key, title, info }) => (
+          <div key={key} className="u5-kpi-cell">
             <div className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{title}</div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className={`text-[length:var(--u5-fs-lg)] font-semibold leading-tight ${info.statusTone}`}>
@@ -517,7 +517,7 @@ export function HardwareRadioSection({
           </div>
         ))}
 
-        <div className="min-w-0 border-t border-[var(--u5-hairline)] pt-3 lg:border-t-0 lg:px-5 lg:pt-0">
+        <div className="u5-kpi-cell">
           <div className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{tr("5G 峰值速率")}</div>
           <div className="u5-mono mt-1 flex items-baseline gap-1">
             <span className="text-[length:var(--u5-fs-lg)] font-semibold leading-tight text-[var(--u5-ink)]">
@@ -528,7 +528,7 @@ export function HardwareRadioSection({
           <div className="u5-mono mt-1 truncate text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{tr("{0} 台 5G 终端", count5g)}</div>
         </div>
 
-        <div className="min-w-0 border-t border-[var(--u5-hairline)] pt-3 lg:border-t-0 lg:pl-5 lg:pt-0">
+        <div className="u5-kpi-cell">
           <div className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{tr("弱信号终端")}</div>
           <div className="u5-mono mt-1 flex items-baseline gap-1.5">
             <span className={`text-[length:var(--u5-fs-lg)] font-semibold leading-tight ${sigWeak > 0 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ok)]"}`}>
@@ -553,9 +553,9 @@ export function HardwareRadioSection({
         }}
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-6">
-        <div className="flex flex-col gap-6 lg:col-span-2">
-          <section className="u5-m-card p-4 lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:p-0 lg:!shadow-none">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="u5-precision-card flex flex-col gap-6 lg:col-span-2">
+          <section>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="u5-sec-title">{tr("频谱与信道")}</span>
@@ -587,7 +587,7 @@ export function HardwareRadioSection({
           </section>
 
           {radioHistory.length >= 2 && (
-            <section className="u5-m-card grid grid-cols-1 gap-5 p-4 md:grid-cols-2 lg:!rounded-none lg:!border-0 lg:!border-t lg:!border-[var(--u5-hairline)] lg:!bg-transparent lg:px-0 lg:pb-0 lg:pt-5 lg:!shadow-none">
+            <section className="grid grid-cols-1 gap-5 border-t border-[var(--u5-hairline)] pt-5 md:grid-cols-2">
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-[length:var(--u5-fs-sm)]">
                   <span className="font-semibold text-[var(--u5-ink)]">
@@ -624,7 +624,7 @@ export function HardwareRadioSection({
           )}
         </div>
 
-        <section className="u5-m-card flex flex-col gap-3 p-4 lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:p-0 lg:!shadow-none">
+        <section className="u5-precision-card flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <span className="u5-sec-title">{tr("无线健康诊断")}</span>
             <span className={`u5-mono text-[length:var(--u5-fs-sm)] font-semibold ${crowdedCount === 0 && sigWeak === 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>

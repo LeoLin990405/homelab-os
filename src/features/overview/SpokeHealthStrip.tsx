@@ -48,7 +48,7 @@ export function SpokeHealthStrip({
   const { fleetNodes, routerModel } = useTelemetrySlice(selectFleetContext, shallowEqual);
   const [pane, setPane] = useState<"thermal" | "ops" | "browser">("thermal");
   const thermal = spoke?.thermal ?? [];
-  const ops = spoke?.ops ?? [];
+  const ops = useMemo(() => spoke?.ops ?? [], [spoke?.ops]);
 
   const fleetLookup = useMemo(() => buildFleetLookup(fleetNodes), [fleetNodes]);
   const opsByHost = useMemo(() => new Map(ops.map((o) => [o.host.toLowerCase(), o])), [ops]);
@@ -72,7 +72,7 @@ export function SpokeHealthStrip({
   ];
 
   return (
-    <section className="flex flex-col gap-3 border-t border-[var(--u5-hairline)] pt-5">
+    <section className="u5-precision-card flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="u5-sec-title">{tr("硬件温控与运维巡检")}</span>

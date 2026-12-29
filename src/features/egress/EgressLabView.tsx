@@ -169,7 +169,8 @@ export function EgressLabView({
         notify.success(tr("已复制出口 IP：{0}", ip));
         window.setTimeout(() => setCopiedIp((cur) => (cur === ip ? null : cur)), 1800);
       })
-      .catch(() => {
+      .catch((err) => {
+        console.warn("Failed to copy egress IP", err);
         notify.error(tr("复制出口 IP 失败"));
       });
   };

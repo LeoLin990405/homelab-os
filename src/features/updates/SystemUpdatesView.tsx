@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
+import { notify } from "../../components/ui/RadixPrimitives";
 import {
   cancelManagedJob,
   fetchFleetUpdates,
@@ -63,16 +64,20 @@ function UpdatesOverviewStrip({
         .writeText(cmd)
         .then(() => {
           setCopiedCmd(cmd);
+          notify.success(tr("已复制升级指令，可直接粘贴给 AI 执行"));
           window.setTimeout(() => setCopiedCmd((cur) => (cur === cmd ? null : cur)), 1800);
         })
-        .catch((err) => console.warn("Failed to copy update CLI command", err));
+        .catch((err) => {
+          console.warn("Failed to copy update CLI command", err);
+          notify.error(tr("复制指令失败"));
+        });
     }
   };
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="grid grid-cols-1 divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
-        <div className="flex flex-col gap-1 py-3.5 lg:pr-5">
+      <div className="u5-kpi-strip">
+        <div className="u5-kpi-cell">
           <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("可更新节点")}</span>
           <div className="flex items-baseline gap-2">
             <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
@@ -87,7 +92,7 @@ function UpdatesOverviewStrip({
           </div>
         </div>
 
-        <div className="flex flex-col gap-1 py-3.5 lg:px-5">
+        <div className="u5-kpi-cell">
           <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("自动升级就绪")}</span>
           <div className="flex items-baseline gap-2">
             <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ok)]">
@@ -102,7 +107,7 @@ function UpdatesOverviewStrip({
           </div>
         </div>
 
-        <div className="flex flex-col gap-1 py-3.5 lg:px-5">
+        <div className="u5-kpi-cell">
           <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("安全保护分级")}</span>
           <div className="flex items-baseline gap-2">
             <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
@@ -115,7 +120,7 @@ function UpdatesOverviewStrip({
           </div>
         </div>
 
-        <div className="flex flex-col gap-1 py-3.5 lg:pl-5">
+        <div className="u5-kpi-cell">
           <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             <span>{tr("升级执行方式")}</span>
             <button
@@ -171,7 +176,7 @@ function RecentUpgradeJobsSection({
   if (jobs.length === 0) return null;
 
   return (
-    <section className="flex flex-col gap-2.5 border-t border-[var(--u5-hairline)] pt-5">
+    <section className="u5-precision-card flex flex-col gap-2.5">
       <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
         {tr("近期升级执行记录")} ({jobs.length})
       </span>
@@ -292,9 +297,13 @@ export function SystemUpdatesView({
         .writeText(cmd)
         .then(() => {
           setCopiedHostId(hostId);
+          notify.success(tr("已复制主机 {0} 的 AI 升级指令", hostId));
           window.setTimeout(() => setCopiedHostId((cur) => (cur === hostId ? null : cur)), 1800);
         })
-        .catch((err) => console.warn("Failed to copy host upgrade command", err));
+        .catch((err) => {
+          console.warn("Failed to copy host upgrade command", err);
+          notify.error(tr("复制升级指令失败"));
+        });
     }
   };
 
@@ -303,8 +312,11 @@ export function SystemUpdatesView({
       await cancelManagedJob(id);
       const res = await fetchManagedJobs();
       setJobs(filterUpgradeJobs(res.jobs ?? []));
+      notify.success(tr("已发送升级作业中止指令"));
     } catch (err) {
-      setErrMsg(err instanceof Error ? err.message : tr("中止作业失败"));
+      const msg = err instanceof Error ? err.message : tr("中止作业失败");
+      setErrMsg(msg);
+      notify.error(msg);
     }
   };
 
@@ -348,7 +360,7 @@ export function SystemUpdatesView({
           </div>
         )}
 
-        <section className="flex flex-col gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
+        <section className="u5-precision-card flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--u5-hairline)] pb-3">
             <div className="flex flex-wrap items-center gap-1 text-[length:var(--u5-fs-xs)]">
               {filterTabs.map((t) => (

@@ -233,9 +233,11 @@ export function AIControlCenterView({
     healthScore: cachedAIState?.healthScore ?? null,
   }));
   const [loading, setLoading] = useState(() => !cachedAIState);
-  const [verifyResult, setVerifyResult] = useState<{ title: string; data: unknown } | null>(null);
-  const [verifyErr, setVerifyErr] = useState("");
-  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [verifyState, setVerifyState] = useState<{
+    busy: string | null;
+    err: string;
+    result: { title: string; data: unknown } | null;
+  }>({ busy: null, err: "", result: null });
 
   const hostNameMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -281,20 +283,24 @@ export function AIControlCenterView({
   }, [reload]);
 
   const runVerify = async (action: string, humanTitle: string) => {
-    setBusyAction(action);
-    setVerifyErr("");
-    setVerifyResult(null);
+    setVerifyState({ busy: action, err: "", result: null });
     try {
       const rec = await runControlPlaneAction(action, {});
-      setVerifyResult({
-        title: tr("{0}（{1}）", humanTitle, formatHumanDuration(rec.durationMs)),
-        data: rec.result ?? rec,
+      setVerifyState({
+        busy: null,
+        err: "",
+        result: {
+          title: tr("{0}（{1}）", humanTitle, formatHumanDuration(rec.durationMs)),
+          data: rec.result ?? rec,
+        },
       });
       reload();
     } catch (err) {
-      setVerifyErr(err instanceof Error ? err.message : tr("通道验证失败"));
-    } finally {
-      setBusyAction(null);
+      setVerifyState({
+        busy: null,
+        err: err instanceof Error ? err.message : tr("通道验证失败"),
+        result: null,
+      });
     }
   };
 
@@ -333,11 +339,11 @@ export function AIControlCenterView({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={busyAction !== null}
+              disabled={verifyState.busy !== null}
               onClick={() => void runVerify("knowledge.status", tr("检查知识库与向量状态"))}
               className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
             >
-              {busyAction === "knowledge.status" ? tr("验证中…") : tr("验证通道")}
+              {verifyState.busy === "knowledge.status" ? tr("验证中…") : tr("验证通道")}
             </button>
             <button
               type="button"
@@ -358,14 +364,14 @@ export function AIControlCenterView({
           onOpenAccessTab={onSubTabChange ? () => onSubTabChange("access") : undefined}
         />
 
-        {verifyErr && (
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{verifyErr}</div>
+        {verifyState.err && (
+          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{verifyState.err}</div>
         )}
-        {verifyResult && (
+        {verifyState.result && (
           <StructuredResultView
-            title={verifyResult.title}
-            data={verifyResult.data}
-            onClose={() => setVerifyResult(null)}
+            title={verifyState.result.title}
+            data={verifyState.result.data}
+            onClose={() => setVerifyState((s) => ({ ...s, result: null }))}
           />
         )}
 
@@ -384,7 +390,7 @@ export function AIControlCenterView({
           <div className="u5-precision-card lg:col-span-5">
             <AICapabilityMapPanel
               catalog={catalog}
-              busyAction={busyAction}
+              busyAction={verifyState.busy}
               onVerifyAction={(name, title) => void runVerify(name, title)}
             />
           </div>

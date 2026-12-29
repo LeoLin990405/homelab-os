@@ -47,11 +47,11 @@ func TestMiWiFiOfficialAPICollectAndActions(t *testing.T) {
 				"code": 0,
 				"list": []map[string]any{
 					{
-						"mac": "AA:BB:CC:DD:EE:01", "name": "iPhone-Leo", "online": 1, "type": 2, "signal": -58,
-						"ip": []map[string]any{{"ip": "192.168.101.191", "downspeed": 1250000, "upspeed": 250000, "online": 3600}},
+						"mac": "02:00:00:00:01:01", "name": "iPhone-Leo", "online": 1, "type": 2, "signal": -58,
+						"ip": []map[string]any{{"ip": "192.0.2.191", "downspeed": 1250000, "upspeed": 250000, "online": 3600}},
 					},
 					{
-						"mac": "AA:BB:CC:DD:EE:02", "name": "Offline-Pad", "online": 0, "type": 1,
+						"mac": "02:00:00:00:01:02", "name": "Offline-Pad", "online": 0, "type": 1,
 					},
 				},
 			})
@@ -59,8 +59,8 @@ func TestMiWiFiOfficialAPICollectAndActions(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"code": 0,
 				"info": []map[string]any{
-					{"wifiIndex": 1, "ssid": "LJC10503-Lab", "password": "wifi-test-psk", "hidden": 0, "status": 1, "channel": 6, "bandwidth": "20", "txpwr": "mid", "encryption": "psk2", "bssid": "A4:39:B3:00:00:01"},
-					{"wifiIndex": 2, "ssid": "LJC10503-Lab", "password": "wifi-test-psk", "hidden": 0, "status": 1, "channel": 52, "bandwidth": "80", "txpwr": "max", "encryption": "psk2", "bssid": "A4:39:B3:00:00:02"},
+					{"wifiIndex": 1, "ssid": "LJC10503-Lab", "password": "wifi-test-psk", "hidden": 0, "status": 1, "channel": 6, "bandwidth": "20", "txpwr": "mid", "encryption": "psk2", "bssid": "02:00:00:00:00:01"},
+					{"wifiIndex": 2, "ssid": "LJC10503-Lab", "password": "wifi-test-psk", "hidden": 0, "status": 1, "channel": 52, "bandwidth": "80", "txpwr": "max", "encryption": "psk2", "bssid": "02:00:00:00:00:02"},
 				},
 			})
 		case strings.Contains(r.URL.Path, ";stok="+validToken+"/api/xqnetwork/set_wifi"):
@@ -89,7 +89,7 @@ func TestMiWiFiOfficialAPICollectAndActions(t *testing.T) {
 	emptyDir := t.TempDir()
 	ap := config.APNode{
 		ID: "ap-downstairs", Name: "楼下 AP", Model: "Xiaomi AX6000 (RA72)",
-		IP: srv.URL, MAC: "A4:39:B3:D2:90:B0", Driver: "miwifi", UplinkSSID: "LJC10503-Lab",
+		IP: srv.URL, MAC: "02:00:00:00:00:10", Driver: "miwifi", UplinkSSID: "LJC10503-Lab",
 	}
 	stNoPwd := collectMiWiFiAPStatus(context.Background(), ap, emptyDir)
 	if !stNoPwd.Online || stNoPwd.Hardware != "RA72" || stNoPwd.RomVersion != "1.0.122" || stNoPwd.AuthStatus != "credentials_required" {
@@ -107,7 +107,7 @@ func TestMiWiFiOfficialAPICollectAndActions(t *testing.T) {
 	if len(statuses) != 1 || statuses[0].AuthStatus != "authenticated" || statuses[0].MemUsagePct != 42.0 {
 		t.Fatalf("unexpected authenticated status: %+v", statuses)
 	}
-	if len(clients) != 1 || clients["AA:BB:CC:DD:EE:01"].UplinkNode != "ap-downstairs" || clients["AA:BB:CC:DD:EE:01"].Band != "5g" {
+	if len(clients) != 1 || clients["02:00:00:00:01:01"].UplinkNode != "ap-downstairs" || clients["02:00:00:00:01:01"].Band != "5g" {
 		t.Fatalf("unexpected clients map: %+v", clients)
 	}
 	if len(radios) != 2 || radios[1].Channel != 52 || radios[1].ClientsCount != 1 {

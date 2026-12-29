@@ -591,7 +591,10 @@ func collectAllMiWiFiTelemetry(parent context.Context, site *config.SiteConfig, 
 		ap := ap
 		wg.Add(1)
 		go func() {
-			defer wg.Done()
+			defer func() {
+				_ = recover()
+				wg.Done()
+			}()
 			st := collectMiWiFiAPStatus(ctx, ap, dataDir)
 			mu.Lock()
 			defer mu.Unlock()

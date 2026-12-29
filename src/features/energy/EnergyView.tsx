@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
+import { notify } from "../../components/ui/RadixPrimitives";
 import {
   fetchFleetEnergy,
   updateEnergyConfig,
@@ -26,7 +27,7 @@ function EnergyPowerChart({
   const geom = useMemo(() => buildPowerTrendGeometry(data.history ?? [], 600, 140), [data.history]);
 
   return (
-    <div className="flex flex-col gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
+    <div className="u5-precision-card flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
           {tr("24 小时功率趋势")}
@@ -92,7 +93,7 @@ function PlugSharePanel({
   totalPowerW: number;
 }) {
   return (
-    <div className="flex flex-col gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
+    <div className="u5-precision-card flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
           {subPlugs.length > 0 ? tr("主进线功耗与串联支路") : tr("各插座功耗占比")}
@@ -379,10 +380,14 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
     try {
       await updateEnergyConfig({ tariffRmbPerKwh: val });
       setConfigOpen(false);
-      setBanner({ tone: "ok", text: tr("已更新电价为 {0}{1}/kWh", data?.currency || "¥", val.toFixed(2)) });
+      const msg = tr("已更新电价为 {0}{1}/kWh", data?.currency || "¥", val.toFixed(2));
+      setBanner({ tone: "ok", text: msg });
+      notify.success(msg);
       loadEnergy(true);
     } catch (err) {
-      setBanner({ tone: "error", text: err instanceof Error ? err.message : tr("保存电价失败") });
+      const msg = err instanceof Error ? err.message : tr("保存电价失败");
+      setBanner({ tone: "error", text: msg });
+      notify.error(msg);
     } finally {
       setSaving(false);
     }
@@ -393,10 +398,14 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
     setBanner(null);
     try {
       await updateEnergyConfig({ plugAliases: { [plugId]: alias } });
-      setBanner({ tone: "ok", text: tr("已更新插座名称：{0}", alias) });
+      const msg = tr("已更新插座名称：{0}", alias);
+      setBanner({ tone: "ok", text: msg });
+      notify.success(msg);
       loadEnergy(true);
     } catch (err) {
-      setBanner({ tone: "error", text: err instanceof Error ? err.message : tr("保存插座名称失败") });
+      const msg = err instanceof Error ? err.message : tr("保存插座名称失败");
+      setBanner({ tone: "error", text: msg });
+      notify.error(msg);
     } finally {
       setSaving(false);
     }
@@ -440,7 +449,7 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
         </header>
 
         {configOpen && (
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] border-l-2 border-l-[var(--u5-blue)] bg-[var(--u5-surface)] p-4 text-[length:var(--u5-fs-xs)]">
+          <section className="u5-precision-card flex flex-wrap items-center justify-between gap-3 border-l-2 border-l-[var(--u5-blue)] text-[length:var(--u5-fs-xs)]">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="font-semibold text-[var(--u5-ink)]">{tr("电价单价 ({0}/kWh)", currency)}</span>
               <input
@@ -504,7 +513,7 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
           </div>
         ) : data && sum ? (
           <>
-            <section className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-hairline)] sm:grid-cols-5">
+            <section className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--u5-r-panel)] border border-[var(--u5-border)] bg-[var(--u5-hairline)] shadow-[var(--u5-shadow-card)] sm:grid-cols-5">
               <div className="flex flex-col gap-1 bg-[var(--u5-surface)] px-4 py-3">
                 <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("实时总功率")}</span>
                 <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-blue)]">
@@ -564,7 +573,7 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
               </div>
             </section>
 
-            <section className="flex flex-col gap-2 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
+            <section className="u5-precision-card flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--u5-hairline)] pb-2.5">
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                   {tr("智能计量插座明细")} ({sortedPlugs.length})
