@@ -288,7 +288,66 @@ func (h servicesRoutes) handleV2AIAssetsAction(w http.ResponseWriter, r *http.Re
 }
 
 func (b aiBackend) AIAssetsStatus(_ context.Context) (any, error) {
-	return buildAIAssetsSnapshot(b.a), nil
+	snap := buildAIAssetsSnapshot(b.a)
+	compactNodes := make([]map[string]any, 0, len(snap.Nodes))
+	for _, n := range snap.Nodes {
+		compactNodes = append(compactNodes, map[string]any{
+			"nodeId":   n.NodeID,
+			"hostName": n.HostName,
+			"os":       n.OS,
+			"stale":    n.Stale,
+			"mcps":     len(n.MCPs),
+			"skills":   len(n.Skills),
+			"plugins":  len(n.Plugins),
+		})
+	}
+	compactMCPs := make([]map[string]any, 0, len(snap.MCPCatalog))
+	for _, m := range snap.MCPCatalog {
+		stMap := make(map[string]string, len(m.Nodes))
+		for nid, st := range m.Nodes {
+			if !st.Installed {
+				stMap[nid] = "absent"
+			} else if !st.BinaryOK {
+				stMap[nid] = fmt.Sprintf("broken(%d/%d)", st.EnabledCount, st.TotalCount)
+			} else {
+				stMap[nid] = fmt.Sprintf("ok(%d/%d)", st.EnabledCount, st.TotalCount)
+			}
+		}
+		compactMCPs = append(compactMCPs, map[string]any{
+			"name":            m.Name,
+			"transport":       m.Transport,
+			"envKeys":         m.EnvKeys,
+			"baselineClients": m.BaselineClients,
+			"brokenCount":     m.BrokenCount,
+			"nodes":           stMap,
+		})
+	}
+	driftedSkills := make([]map[string]any, 0)
+	syncedSkills := 0
+	for _, sk := range snap.SkillCatalog {
+		if sk.DriftedNodes == 0 && sk.MissingNodes == 0 {
+			syncedSkills++
+			continue
+		}
+		stMap := make(map[string]string, len(sk.Nodes))
+		for nid, st := range sk.Nodes {
+			stMap[nid] = st.Status
+		}
+		driftedSkills = append(driftedSkills, map[string]any{
+			"name":  sk.Name,
+			"nodes": stMap,
+		})
+	}
+	return map[string]any{
+		"ok":               true,
+		"generatedAt":      snap.GeneratedAt,
+		"summary":          snap.Summary,
+		"nodes":            compactNodes,
+		"mcps":             compactMCPs,
+		"syncedSkillCount": syncedSkills,
+		"driftedSkills":    driftedSkills,
+		"plugins":          snap.PluginCatalog,
+	}, nil
 }
 
 func (b aiBackend) AIAssetsAction(ctx context.Context, req mcp.AIAssetsActionRequest, actor registry.Actor) (any, error) {
