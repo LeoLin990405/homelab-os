@@ -464,7 +464,7 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                 "rssMb": round(child_rss, 1),
                 "cpuPct": round(child_cpu, 1),
             })
-        elif "lmstudio" in low or "llama-server" in low or "mlx_lm.server" in low or "vllm" in low:
+        elif ("lmstudio" in low or "llama-server" in low or "mlx_lm.server" in low or "vllm" in low) and "ollama" not in low:
             eng_port = 0
             for lpid, _, _, lport in listeners:
                 if lpid == pid:
