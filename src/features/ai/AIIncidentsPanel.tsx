@@ -32,13 +32,34 @@ function humanSeverity(sev: string): { label: string; dot: string } {
   }
 }
 
-function fmtRelativeTime(ms?: number): string {
-  if (!ms || ms <= 0) return "—";
+function fmtRelativeTime(ts?: number): string {
+  if (!ts || ts <= 0) return "—";
+  // Backend stores Unix seconds (~1.8e9); tolerate milliseconds (~1.8e12) too.
+  const ms = ts < 1e12 ? ts * 1000 : ts;
   const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   if (diffSec < 60) return tr("刚刚");
   if (diffSec < 3600) return tr("{0} 分钟前", Math.floor(diffSec / 60));
   if (diffSec < 86400) return tr("{0} 小时前", Math.floor(diffSec / 3600));
   return tr("{0} 天前", Math.floor(diffSec / 86400));
+}
+
+function humanizeIncidentText(raw?: string): string {
+  const s = (raw || "").replace(/@{4,}/g, "").replace(/\s+/g, " ").trim();
+  if (!s) return "—";
+  if (/REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(s)) {
+    return tr("SSH 主机指纹已变更（节点重装或换卡后需刷新 known_hosts）");
+  }
+  if (/no online node has tools\s*\[([^\]]+)\]/i.test(s)) {
+    const m = s.match(/no online node has tools\s*\[([^\]]+)\]/i);
+    return tr("目标节点缺少所需构建工具（{0}），排队等待超时", m?.[1] || "");
+  }
+  if (/Fault-injection end-to-end verification/i.test(s)) {
+    return tr("端到端故障注入演练验证");
+  }
+  if (/Fault-injection drill complete/i.test(s)) {
+    return tr("故障演练已完成，全闪 NAS 实时遥测正常");
+  }
+  return s.length > 140 ? `${s.slice(0, 140)}…` : s;
 }
 
 export function AIIncidentsPanel({
@@ -129,11 +150,11 @@ export function AIIncidentsPanel({
                     <span className={`u5-badge ${st.cls}`}>{st.label}</span>
                   </div>
                   <div className="mt-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                    {inc.summary || inc.cause || "—"}
+                    {humanizeIncidentText(inc.summary || inc.cause)}
                   </div>
                   {inc.verifyNote && (
                     <div className="mt-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ok)]">
-                      {tr("复核结论：{0}", inc.verifyNote)}
+                      {tr("复核结论：{0}", humanizeIncidentText(inc.verifyNote))}
                     </div>
                   )}
                 </div>

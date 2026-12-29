@@ -227,7 +227,13 @@ def sync_readonly_mirror(spec: RepoSpec, mirror_root: Path) -> tuple[Path, str]:
     return repo_dir, sha
 
 
-def ensure_host_awake(client: HomelabMCPClient, os_name: str, preferred_host: str, wait_timeout: int = 240) -> tuple[str, bool]:
+def ensure_host_awake(
+    client: HomelabMCPClient,
+    os_name: str,
+    preferred_host: str,
+    required_tools: set[str] | None = None,
+    wait_timeout: int = 240,
+) -> tuple[str, bool]:
     """Ensure a matching Linux or Windows worker is online; wake standby host if needed.
 
     Returns `(selected_host, woke_by_us)`.
@@ -235,6 +241,7 @@ def ensure_host_awake(client: HomelabMCPClient, os_name: str, preferred_host: st
     cap = client.call_tool("homelab_compute_capacity", {"os": os_name})
     nodes = cap.get("nodes") or []
     wakeable = cap.get("scheduler", {}).get("wakeableNodes") or []
+    req_tools = {t.strip().lower() for t in (required_tools or set()) if t.strip()}
 
     # 1. If caller explicitly requested a preferred host and it is already online with slots, use it.
     if preferred_host:
@@ -242,15 +249,29 @@ def ensure_host_awake(client: HomelabMCPClient, os_name: str, preferred_host: st
             if str(n.get("id", "")).lower() == preferred_host.lower() and int(n.get("freeSlots", 0)) > 0:
                 return n["id"], False
     else:
-        # Without explicit preferred host, check already-online non-HDD nodes matching OS.
+        # Without explicit preferred host, pick best online LAN compute node (skip remote vps-*).
+        candidates_online: list[tuple[int, int, int, str]] = []
         for n in nodes:
+            nid = str(n.get("id", "")).strip()
+            if not nid or nid.lower().startswith("vps-"):
+                continue
             if str(n.get("os", "")).lower() != os_name.lower():
                 continue
             can = n.get("canAccept") or []
             if "hdd_sleep_protected" in can or "standby_wakeable" in can:
                 continue
-            if int(n.get("freeSlots", 0)) > 0:
-                return n["id"], False
+            free_slots = int(n.get("freeSlots", 0))
+            if free_slots <= 0:
+                continue
+            node_tools = {str(t).strip().lower() for t in (n.get("tools") or [])}
+            has_all_tools = 1 if (not req_tools or req_tools.issubset(node_tools)) else 0
+            is_flash = 1 if nid.lower() == "flash" else 0
+            candidates_online.append((has_all_tools, is_flash, free_slots, nid))
+        if candidates_online:
+            candidates_online.sort(reverse=True)
+            best_has_tools, _, _, best_id = candidates_online[0]
+            if best_has_tools or not req_tools:
+                return best_id, False
 
     # 2. Pick a standby wakeable node matching preferred_host / os_name.
     candidates = [
@@ -377,8 +398,15 @@ def run_ci_matrix(args: argparse.Namespace) -> int:
             if os_name == "windows" and not preferred:
                 preferred = "n305"
 
+            needed_tools: set[str] = set()
+            for _, tspec, _, _ in items:
+                for t in (tspec.tools or "").split(","):
+                    if t.strip():
+                        needed_tools.add(t.strip().lower())
             try:
-                target_host, woke = ensure_host_awake(client, os_name, preferred, wait_timeout=args.wake_timeout)
+                target_host, woke = ensure_host_awake(
+                    client, os_name, preferred, required_tools=needed_tools, wait_timeout=args.wake_timeout
+                )
             except Exception as exc:
                 msg = f"{os_name} worker unavailable: {exc}"
                 failures.append(msg)
