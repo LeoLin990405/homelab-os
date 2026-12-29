@@ -245,7 +245,14 @@ done`
 		}
 	}
 
-	// 2. Merge live clients from MiWiFi official HTTP API APs (e.g. RA72 wired APs, no SSH needed).
+	// 2. Merge live clients from OpenWrt SSH APs (e.g. Redmi AX6000 OpenWrt).
+	owClients, _, _ := collectAllOpenWrtAPTelemetry(parent, site)
+	for mac, info := range owClients {
+		res[mac] = info
+		gotAny = true
+	}
+
+	// 3. Merge live clients from MiWiFi official HTTP API APs (e.g. RA72 wired APs, no SSH needed).
 	miClients, _, _ := collectAllMiWiFiTelemetry(parent, site, activeDataDir())
 	for mac, info := range miClients {
 		res[mac] = info
@@ -511,7 +518,9 @@ iw dev wl0 scan dump 2>/dev/null | awk '/^BSS / {b=$2; f=0; s=-100} /freq:/ {f=$
 		}
 	}
 
-	// Merge radios from official MiWiFi HTTP API APs.
+	// Merge radios from OpenWrt SSH APs (e.g. ap-main) and MiWiFi HTTP API APs.
+	_, owRadios, _ := collectAllOpenWrtAPTelemetry(parent, site)
+	result = append(result, owRadios...)
 	_, miRadios, _ := collectAllMiWiFiTelemetry(parent, site, activeDataDir())
 	result = append(result, miRadios...)
 	if len(result) == 0 {

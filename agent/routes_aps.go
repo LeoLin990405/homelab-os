@@ -21,6 +21,7 @@ func buildAPsStatusSnapshot(ctx context.Context, a *Agent) map[string]any {
 	for _, s := range miwifiList {
 		byID[strings.ToLower(s.ID)] = s
 	}
+	_, _, openWrtByID := collectAllOpenWrtAPTelemetry(ctx, site)
 
 	// Build unified AP list covering both OpenWrt SSH APs (e.g. ap-main) and MiWiFi HTTP APs.
 	a.cache.mu.RLock()
@@ -28,15 +29,22 @@ func buildAPsStatusSnapshot(ctx context.Context, a *Agent) map[string]any {
 	for _, fn := range a.cache.fleetNodes {
 		fleetByID[strings.ToLower(fn.ID)] = fn
 	}
+	clientByMAC := make(map[string]ClientTelemetry, len(a.cache.cachedClients))
+	for _, c := range a.cache.cachedClients {
+		if m := strings.ToLower(strings.TrimSpace(c.MAC)); m != "" {
+			clientByMAC[m] = c
+		}
+	}
 	a.cache.mu.RUnlock()
 
 	out := make([]APDetailedStatus, 0, len(site.APNodes))
 	for _, ap := range site.APNodes {
-		if st, ok := byID[strings.ToLower(ap.ID)]; ok {
+		idKey := strings.ToLower(ap.ID)
+		if st, ok := byID[idKey]; ok {
 			out = append(out, st)
 			continue
 		}
-		fn := fleetByID[strings.ToLower(ap.ID)]
+		fn := fleetByID[idKey]
 		authSt := "ssh"
 		if !fn.Online {
 			authSt = "unreachable"
@@ -52,6 +60,31 @@ func buildAPsStatusSnapshot(ctx context.Context, a *Agent) map[string]any {
 			Online:     fn.Online,
 			AuthStatus: authSt,
 			CheckedAt:  time.Now().UnixMilli(),
+		}
+		if ow, ok := openWrtByID[idKey]; ok {
+			st.Online = true
+			st.AuthStatus = "ssh"
+			st.OnlineClients = ow.OnlineClients
+			st.Radios = ow.Radios
+			if len(ow.Clients) > 0 {
+				enriched := make([]MiWiFiClientEntry, len(ow.Clients))
+				for i, c := range ow.Clients {
+					if known, ok := clientByMAC[strings.ToLower(c.MAC)]; ok {
+						if c.IP == "" {
+							c.IP = known.IP
+						}
+						if c.Name == "" {
+							c.Name = strings.TrimSpace(known.Alias)
+							if c.Name == "" {
+								c.Name = strings.TrimSpace(known.Hostname)
+							}
+						}
+					}
+					enriched[i] = c
+				}
+				st.Clients = enriched
+			}
+			st.CheckedAt = ow.CheckedAt
 		}
 		if fn.Load1 != nil {
 			st.CPULoad = *fn.Load1
