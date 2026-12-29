@@ -172,6 +172,9 @@ func (f *fakeBackend) SwitchesStatus(_ context.Context) (any, error) {
 func (f *fakeBackend) SwitchAction(_ context.Context, req SwitchActionRequest, _ registry.Actor) (any, error) {
 	return map[string]any{"ok": true, "switchId": req.SwitchID, "action": req.Action}, nil
 }
+func (f *fakeBackend) ModelsStatus(_ context.Context) (any, error) {
+	return map[string]any{"ok": true, "nodes": []any{}}, nil
+}
 func (f *fakeBackend) DispatchAction(_ context.Context, action string, args map[string]any, _ registry.Actor) (json.RawMessage, error) {
 	raw, _ := json.Marshal(map[string]any{"ok": true, "action": action, "args": args})
 	return raw, nil
@@ -728,8 +731,12 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
 		t.Fatalf("read token calling homelab_switches_status failed: %d %s", rec.Code, rec.Body.String())
 	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"homelab_models_status","arguments":{}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token calling homelab_models_status failed: %d %s", rec.Code, rec.Body.String())
+	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 77 {
-		t.Fatalf("expected 77 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 78 {
+		t.Fatalf("expected 78 total MCP tools for full token, got %d", got)
 	}
 }

@@ -1092,6 +1092,127 @@ export function fetchManagedSwitches(signal?: AbortSignal): Promise<ManagedSwitc
   });
 }
 
+// ── Local AI Models Real-Time Monitor (M5 / M4a / Fleet) ──────────────────────
+
+export interface ModelEngineInfo {
+  id: string;
+  kind: string;
+  label: string;
+  endpoint?: string;
+  port?: number;
+  pid?: number;
+  status: "online" | "degraded" | "offline" | string;
+  latencyMs?: number;
+  rssMb?: number;
+  cpuPct?: number;
+  loadedCount: number;
+  installedCount: number;
+  installedModels?: string[];
+  error?: string;
+}
+
+export interface LoadedModelInfo {
+  engineId: string;
+  engineKind: string;
+  name: string;
+  family?: string;
+  parameterSize?: string;
+  quantization?: string;
+  vramGb: number;
+  ramGb?: number;
+  contextLen?: number;
+  processor?: string;
+  expiresAt?: string;
+  callerHint?: string;
+}
+
+export interface ModelCallerInfo {
+  appName: string;
+  pid?: number;
+  processCmd?: string;
+  remoteHost?: string;
+  engineId: string;
+  port?: number;
+  modelName?: string;
+  state: "active" | "preload" | "idle" | "tunnel" | string;
+  rssMb?: number;
+  cpuPct?: number;
+}
+
+export interface ModelCallEvent {
+  ts: string;
+  engineId: string;
+  method?: string;
+  path?: string;
+  modelName?: string;
+  callerApp?: string;
+  clientIp?: string;
+  statusCode: number;
+  latencyMs: number;
+  error?: string;
+}
+
+export interface ModelAnomaly {
+  code: string;
+  severity: "critical" | "warn" | string;
+  engineId?: string;
+  modelName?: string;
+  title: string;
+  summary: string;
+}
+
+export interface ModelNodeSnapshot {
+  nodeId: string;
+  hostName: string;
+  os?: string;
+  arch?: string;
+  collectedAt: number;
+  receivedAt: number;
+  ttlSec?: number;
+  stale: boolean;
+  memoryTotalGb: number;
+  memoryUsedGb: number;
+  memoryFreePct: number;
+  swapUsedGb: number;
+  memoryPressure?: string;
+  thermalState?: string;
+  cpuLoad1?: number;
+  engines: ModelEngineInfo[];
+  loadedModels: LoadedModelInfo[];
+  activeCallers: ModelCallerInfo[];
+  recentCalls: ModelCallEvent[];
+  anomalies: ModelAnomaly[];
+}
+
+export interface ModelFleetSummary {
+  totalNodes: number;
+  onlineNodes: number;
+  totalEngines: number;
+  onlineEngines: number;
+  degradedEngines: number;
+  loadedModels: number;
+  totalVramGb: number;
+  activeCallers: number;
+  anomalyCount: number;
+  recentErrors: number;
+}
+
+export interface ModelFleetResponse {
+  ok: boolean;
+  generatedAt: number;
+  summary: ModelFleetSummary;
+  nodes: ModelNodeSnapshot[];
+}
+
+export function fetchManagedModels(signal?: AbortSignal): Promise<ModelFleetResponse> {
+  return httpGet<ModelFleetResponse>("/api/v2/models", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}
+
 // ── Incident Bus (Auto Security Audit + CI + Fleet Super-Agent) ───────────────
 
 export interface IncidentItem {

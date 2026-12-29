@@ -92,7 +92,7 @@ func TokenRouteAllowed(method, p string, tok *TokenInfo) bool {
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
 	case method == http.MethodGet && p == "/api/v1/spokes/summary":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
-	case method == http.MethodGet && (p == "/api/v2/overview" || p == "/api/v2/machines" || p == "/api/v2/actions" || p == "/api/v2/egress/audit" || p == "/api/v2/egress/ping" || p == "/api/v2/portal/apps" || p == "/api/v2/fleet/history" || p == "/api/v2/fleet/discovered" || p == "/api/v2/insights/live" || p == "/api/v2/terminal/hosts" || p == "/api/v2/desktop/hosts" || p == "/api/v2/compute/capacity" || p == "/api/v2/jobs" || p == "/api/v2/topology/home" || p == "/api/v2/updates" || p == "/api/v2/energy" || p == "/api/v2/power-mode" || p == "/api/v2/aps" || p == "/api/v2/switches"):
+	case method == http.MethodGet && (p == "/api/v2/overview" || p == "/api/v2/machines" || p == "/api/v2/actions" || p == "/api/v2/egress/audit" || p == "/api/v2/egress/ping" || p == "/api/v2/portal/apps" || p == "/api/v2/fleet/history" || p == "/api/v2/fleet/discovered" || p == "/api/v2/insights/live" || p == "/api/v2/terminal/hosts" || p == "/api/v2/desktop/hosts" || p == "/api/v2/compute/capacity" || p == "/api/v2/jobs" || p == "/api/v2/topology/home" || p == "/api/v2/updates" || p == "/api/v2/energy" || p == "/api/v2/power-mode" || p == "/api/v2/aps" || p == "/api/v2/switches" || p == "/api/v2/models"):
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
 	case method == http.MethodPost && p == "/api/v2/actions/run":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
@@ -100,7 +100,7 @@ func TokenRouteAllowed(method, p string, tok *TokenInfo) bool {
 		return tok.HasScope(ScopeOps)
 	case method == http.MethodGet && (p == "/api/v2/spokes/poll" || p == "/api/v2/spokes/heartbeat"):
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
-	case method == http.MethodPost && p == "/api/v2/spokes/result":
+	case method == http.MethodPost && (p == "/api/v2/spokes/result" || p == "/api/v2/models/ingest"):
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
 	default:
 		return false

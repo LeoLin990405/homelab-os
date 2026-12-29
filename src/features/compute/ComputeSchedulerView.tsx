@@ -16,6 +16,7 @@ import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
 import { ComputeOverviewStrip } from "./ComputeOverviewStrip";
 import { ComputeJobsPanel } from "./ComputeJobsPanel";
 import { ComputeTaskQueuePanel } from "./ComputeTaskQueuePanel";
+import { LocalModelsMonitorPanel } from "./LocalModelsMonitorPanel";
 
 function formatCanAcceptLabel(canAccept?: string[]): string {
   if (!canAccept || canAccept.length === 0) return "";
@@ -393,6 +394,8 @@ export function ComputeSchedulerView({
           idleCount={sum?.idle ?? 0}
           scheduler={capacity?.scheduler}
         />
+
+        <LocalModelsMonitorPanel />
 
         {capacity?.scheduler && (
           <div className="u5-precision-card [&>section]:border-t-0 [&>section]:pt-0">

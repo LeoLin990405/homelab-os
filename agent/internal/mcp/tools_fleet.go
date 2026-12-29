@@ -157,6 +157,12 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		return toolTextResult(reqID, res, false, modern)
+	case "homelab_models_status":
+		res, err := s.Backend.ModelsStatus(ctx)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}

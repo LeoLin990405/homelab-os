@@ -456,6 +456,7 @@ type Backend interface {
 	APAction(ctx context.Context, req APActionRequest, actor registry.Actor) (any, error)
 	SwitchesStatus(ctx context.Context) (any, error)
 	SwitchAction(ctx context.Context, req SwitchActionRequest, actor registry.Actor) (any, error)
+	ModelsStatus(ctx context.Context) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 

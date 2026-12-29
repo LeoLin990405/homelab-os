@@ -649,6 +649,19 @@ var allTools = []struct {
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_models_status",
+			Description: "Return real-time local AI model telemetry across Homelab machines (M5, M4a, etc.): running engines (Ollama/MLX/LM Studio), resident loaded models with VRAM usage, live App-to-Model caller attribution, unified memory/thermal pressure, recent call errors/latency, and active anomalies.",
+			InputSchema: map[string]any{
+				"type":                 "object",
+				"properties":           map[string]any{},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func tokenCanUseScope(tok *auth.TokenInfo, scope string) bool {
@@ -925,7 +938,7 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status", "homelab_incidents_list", "homelab_aps_status", "homelab_switches_status":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status", "homelab_incidents_list", "homelab_aps_status", "homelab_switches_status", "homelab_models_status":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_task_submit", "homelab_task_claim", "homelab_task_heartbeat", "homelab_task_complete", "homelab_machine_upgrade", "homelab_power_mode_switch", "homelab_incident_report", "homelab_incident_claim", "homelab_incident_update", "homelab_incident_resolve", "homelab_ap_action", "homelab_switch_action":
