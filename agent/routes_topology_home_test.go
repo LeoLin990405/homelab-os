@@ -8,8 +8,7 @@ import (
 
 func TestBuildHomeTopologyTree_RespectsExplicitAPUplinkNode(t *testing.T) {
 	site := &config.SiteConfig{
-		GatewayIP:  "192.0.2.1",
-		RouterName: "Main Router",
+		GatewayIP: "192.0.2.1",
 		FleetNodes: []config.FleetNodeConfig{
 			{ID: "gateway", Name: "Main Router", Host: "192.0.2.1", OS: "openwrt", Tags: []string{"router", "gateway"}},
 			{ID: "r4s", Name: "Downstairs Router R4S", Host: "100.64.0.10", OS: "openwrt", SSHAlias: "r4s", Tags: []string{"router", "downstairs"}},
