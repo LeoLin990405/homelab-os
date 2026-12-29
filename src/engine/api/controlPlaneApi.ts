@@ -1037,6 +1037,61 @@ export function fetchManagedAPs(signal?: AbortSignal): Promise<ManagedAPsRespons
   });
 }
 
+// ── Managed LAN Switches (Mercury / TP-Link Easy Smart HTTP CGI) ──────────────
+
+export interface ManagedSwitchPort {
+  port: number;
+  enabled: boolean;
+  linkUp: boolean;
+  speedConfig?: string;
+  speedActual: string;
+  speedMbps: number;
+  flowControlCfg?: boolean;
+  flowControlAct?: boolean;
+  txGoodPkt: number;
+  txBadPkt: number;
+  rxGoodPkt: number;
+  rxBadPkt: number;
+}
+
+export interface ManagedSwitchItem {
+  id: string;
+  name: string;
+  model?: string;
+  location?: string;
+  ip: string;
+  mac?: string;
+  driver: string;
+  online: boolean;
+  authStatus: "authenticated" | "credentials_required" | "auth_failed" | "unreachable" | string;
+  webUrl?: string;
+  portalPath?: string;
+  firmwareYear?: number;
+  description?: string;
+  hardware?: string;
+  firmware?: string;
+  maxPorts: number;
+  portsUp: number;
+  ports?: ManagedSwitchPort[];
+  error?: string;
+  checkedAt: number;
+}
+
+export interface ManagedSwitchesResponse {
+  ok: boolean;
+  count: number;
+  switches: ManagedSwitchItem[];
+}
+
+export function fetchManagedSwitches(signal?: AbortSignal): Promise<ManagedSwitchesResponse> {
+  return httpGet<ManagedSwitchesResponse>("/api/v2/switches", {
+    signal,
+    cache: "no-store",
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}
+
 // ── Incident Bus (Auto Security Audit + CI + Fleet Super-Agent) ───────────────
 
 export interface IncidentItem {

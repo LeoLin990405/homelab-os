@@ -615,6 +615,40 @@ var allTools = []struct {
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_switches_status",
+			Description: "Return live telemetry for all configured managed LAN switches (e.g. Mercury / TP-Link Easy Smart via local HTTP CGI): online state, auth status, model/firmware/MAC, and per-port link speed, enabled state, and Tx/Rx packet & error counters.",
+			InputSchema: map[string]any{
+				"type":                 "object",
+				"properties":           map[string]any{},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeOps,
+		def: toolDef{
+			Name:        "homelab_switch_action",
+			Description: "Execute a management action on a configured Mercury/TP-Link Easy Smart switch via its local HTTP CGI interface (refresh status, toggle/configure a physical port with Read-Modify-Write, clear port statistics, or reboot). Requires ops scope and writes an audit record.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"switchId":    map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+					"action":      map[string]any{"type": "string", "enum": []string{"refresh", "set_port", "clear_stats", "reboot"}},
+					"port":        map[string]any{"type": "integer", "minimum": 1, "maximum": 64},
+					"enabled":     map[string]any{"type": "boolean"},
+					"speedMode":   map[string]any{"type": "integer", "minimum": 1, "maximum": 9},
+					"flowControl": map[string]any{"type": "boolean"},
+				},
+				"required":             []string{"switchId", "action"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
 }
 
 func tokenCanUseScope(tok *auth.TokenInfo, scope string) bool {
@@ -891,10 +925,10 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status", "homelab_incidents_list", "homelab_aps_status":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status", "homelab_incidents_list", "homelab_aps_status", "homelab_switches_status":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
-	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_task_submit", "homelab_task_claim", "homelab_task_heartbeat", "homelab_task_complete", "homelab_machine_upgrade", "homelab_power_mode_switch", "homelab_incident_report", "homelab_incident_claim", "homelab_incident_update", "homelab_incident_resolve", "homelab_ap_action":
+	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_task_submit", "homelab_task_claim", "homelab_task_heartbeat", "homelab_task_complete", "homelab_machine_upgrade", "homelab_power_mode_switch", "homelab_incident_report", "homelab_incident_claim", "homelab_incident_update", "homelab_incident_resolve", "homelab_ap_action", "homelab_switch_action":
 		return s.handleOpsToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	default:

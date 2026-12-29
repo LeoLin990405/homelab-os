@@ -151,6 +151,12 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		return toolTextResult(reqID, res, false, modern)
+	case "homelab_switches_status":
+		res, err := s.Backend.SwitchesStatus(ctx)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
@@ -262,6 +268,19 @@ func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, n
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		s.emitAudit(AuditEvent{Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP AP %s action=%s", in.APID, in.Action), TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.APID, Result: "ok"})
+		return toolTextResult(reqID, res, false, modern)
+
+	case "homelab_switch_action":
+		var in SwitchActionRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.SwitchAction(ctx, in, actor)
+		if err != nil {
+			s.emitAudit(AuditEvent{Category: "operation", Level: "info", Summary: "MCP switch action rejected", TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.SwitchID, Result: "rejected", ErrorKind: "validation_error"})
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		s.emitAudit(AuditEvent{Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP switch %s action=%s", in.SwitchID, in.Action), TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.SwitchID, Result: "ok"})
 		return toolTextResult(reqID, res, false, modern)
 
 	case "homelab_machine_upgrade":

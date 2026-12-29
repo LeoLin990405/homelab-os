@@ -166,6 +166,12 @@ func (f *fakeBackend) APsStatus(_ context.Context) (any, error) {
 func (f *fakeBackend) APAction(_ context.Context, req APActionRequest, _ registry.Actor) (any, error) {
 	return map[string]any{"ok": true, "apId": req.APID, "action": req.Action}, nil
 }
+func (f *fakeBackend) SwitchesStatus(_ context.Context) (any, error) {
+	return map[string]any{"ok": true, "count": 0, "switches": []any{}}, nil
+}
+func (f *fakeBackend) SwitchAction(_ context.Context, req SwitchActionRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "switchId": req.SwitchID, "action": req.Action}, nil
+}
 func (f *fakeBackend) DispatchAction(_ context.Context, action string, args map[string]any, _ registry.Actor) (json.RawMessage, error) {
 	raw, _ := json.Marshal(map[string]any{"ok": true, "action": action, "args": args})
 	return raw, nil
@@ -707,6 +713,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		{"homelab_incident_claim", `{"incidentId":"inc_1","agentId":"orca-watchdog"}`},
 		{"homelab_incident_update", `{"incidentId":"inc_1","status":"escalated","escalatedAgent":"agy","escalationMode":"plan"}`},
 		{"homelab_incident_resolve", `{"incidentId":"inc_1"}`},
+		{"homelab_switch_action", `{"switchId":"mercury-switch-a","action":"refresh"}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -717,8 +724,12 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 			t.Fatalf("ops token calling %s failed: %d %s", tc.name, rec.Code, rec.Body.String())
 		}
 	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"homelab_switches_status","arguments":{}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token calling homelab_switches_status failed: %d %s", rec.Code, rec.Body.String())
+	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 75 {
-		t.Fatalf("expected 75 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 77 {
+		t.Fatalf("expected 77 total MCP tools for full token, got %d", got)
 	}
 }

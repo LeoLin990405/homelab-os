@@ -51,6 +51,20 @@ type APNode struct {
 	Radios         []APRadioRule `json:"radios,omitempty"`
 }
 
+// SwitchNode describes a managed LAN switch polled via its local HTTP/API interface.
+type SwitchNode struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Model        string `json:"model,omitempty"`
+	IP           string `json:"ip,omitempty"`
+	MAC          string `json:"mac,omitempty"`
+	Driver       string `json:"driver,omitempty"`       // "mercury" (Mercury / TP-Link Easy Smart HTTP CGI)
+	Username     string `json:"username,omitempty"`     // default "admin"
+	PasswordFile string `json:"passwordFile,omitempty"` // 0600 file path for HTTP CGI auth
+	Location     string `json:"location,omitempty"`
+	UplinkNode   string `json:"uplinkNode,omitempty"`
+}
+
 // RoomMapping maps a Home Assistant entity or area identifier/keyword to a floorplan room.
 type RoomMapping struct {
 	RoomID   string `json:"roomId"`
@@ -160,6 +174,7 @@ type SiteConfig struct {
 	PrivateDomains       []string               `json:"privateDomains,omitempty"`
 	ProtectedDomains     []string               `json:"protectedDomains,omitempty"`
 	APNodes              []APNode               `json:"apNodes,omitempty"`
+	SwitchNodes          []SwitchNode           `json:"switchNodes,omitempty"`
 	InfraMACs            []string               `json:"infraMacs,omitempty"`
 	InfraMACMasks        [][2]string            `json:"infraMacMasks,omitempty"`
 	RoomPresence         map[string]RoomMapping `json:"roomPresence,omitempty"`
@@ -351,6 +366,22 @@ func (s *SiteConfig) normalize() {
 		if norm := normalizeMAC(ap.MAC); norm != "" {
 			ap.MAC = norm
 			s.apByMAC[norm] = *ap
+			s.infraMACSet[norm] = true
+		}
+	}
+	for i := range s.SwitchNodes {
+		sw := &s.SwitchNodes[i]
+		sw.ID = strings.TrimSpace(sw.ID)
+		sw.Name = strings.TrimSpace(sw.Name)
+		sw.Model = strings.TrimSpace(sw.Model)
+		sw.IP = strings.TrimSpace(sw.IP)
+		sw.Driver = strings.ToLower(strings.TrimSpace(sw.Driver))
+		sw.Username = strings.TrimSpace(sw.Username)
+		sw.PasswordFile = strings.TrimSpace(sw.PasswordFile)
+		sw.Location = strings.TrimSpace(sw.Location)
+		sw.UplinkNode = strings.TrimSpace(sw.UplinkNode)
+		if norm := normalizeMAC(sw.MAC); norm != "" {
+			sw.MAC = norm
 			s.infraMACSet[norm] = true
 		}
 	}

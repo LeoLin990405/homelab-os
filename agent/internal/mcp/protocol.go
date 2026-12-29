@@ -454,6 +454,8 @@ type Backend interface {
 	IncidentResolve(ctx context.Context, req IncidentResolveRequest, actor registry.Actor) (any, error)
 	APsStatus(ctx context.Context) (any, error)
 	APAction(ctx context.Context, req APActionRequest, actor registry.Actor) (any, error)
+	SwitchesStatus(ctx context.Context) (any, error)
+	SwitchAction(ctx context.Context, req SwitchActionRequest, actor registry.Actor) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 
@@ -465,6 +467,15 @@ type APActionRequest struct {
 	TxPower   string `json:"txPower,omitempty"`
 	Bandwidth string `json:"bandwidth,omitempty"`
 	Enabled   *bool  `json:"enabled,omitempty"`
+}
+
+type SwitchActionRequest struct {
+	SwitchID    string `json:"switchId"`
+	Action      string `json:"action"`
+	Port        int    `json:"port,omitempty"`
+	Enabled     *bool  `json:"enabled,omitempty"`
+	SpeedMode   *int   `json:"speedMode,omitempty"`
+	FlowControl *bool  `json:"flowControl,omitempty"`
 }
 
 type Server struct {

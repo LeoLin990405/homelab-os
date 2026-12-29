@@ -22,6 +22,7 @@ import {
 } from "../../features/hardware/HardwarePortsSection";
 import { HardwareThermalSection } from "../../features/hardware/HardwareThermalSection";
 import { HardwareSpecsCard } from "../../features/hardware/HardwareSpecsCard";
+import { ManagedSwitchesStrip } from "../../features/hardware/ManagedSwitchesStrip";
 import { HardwareRadioSection } from "../../features/hardware/HardwareRadioSection";
 import { HostServicesCard } from "../services/HostServicesCard";
 
@@ -168,6 +169,8 @@ export function HardwareRadioV5({
             <HardwareThermalSection snap={snap} fan={fan} nvmeDrive={nvmeDrive} compact={compact} />
           </div>
         </div>
+
+        <ManagedSwitchesStrip />
 
         <HardwareSpecsCard snap={snap} fan={fan} nvmeDrive={nvmeDrive} compact={compact} />
 
