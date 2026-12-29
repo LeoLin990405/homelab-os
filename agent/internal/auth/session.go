@@ -92,11 +92,11 @@ func TokenRouteAllowed(method, p string, tok *TokenInfo) bool {
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
 	case method == http.MethodGet && p == "/api/v1/spokes/summary":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
-	case method == http.MethodGet && (p == "/api/v2/overview" || p == "/api/v2/machines" || p == "/api/v2/actions" || p == "/api/v2/egress/audit" || p == "/api/v2/egress/ping" || p == "/api/v2/portal/apps" || p == "/api/v2/fleet/history" || p == "/api/v2/fleet/discovered" || p == "/api/v2/insights/live" || p == "/api/v2/terminal/hosts" || p == "/api/v2/desktop/hosts" || p == "/api/v2/compute/capacity" || p == "/api/v2/jobs" || p == "/api/v2/topology/home" || p == "/api/v2/updates" || p == "/api/v2/energy" || p == "/api/v2/power-mode"):
+	case method == http.MethodGet && (p == "/api/v2/overview" || p == "/api/v2/machines" || p == "/api/v2/actions" || p == "/api/v2/egress/audit" || p == "/api/v2/egress/ping" || p == "/api/v2/portal/apps" || p == "/api/v2/fleet/history" || p == "/api/v2/fleet/discovered" || p == "/api/v2/insights/live" || p == "/api/v2/terminal/hosts" || p == "/api/v2/desktop/hosts" || p == "/api/v2/compute/capacity" || p == "/api/v2/jobs" || p == "/api/v2/topology/home" || p == "/api/v2/updates" || p == "/api/v2/energy" || p == "/api/v2/power-mode" || p == "/api/v2/aps" || p == "/api/v2/switches"):
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
 	case method == http.MethodPost && p == "/api/v2/actions/run":
 		return tok.HasScope(ScopeRead) || tok.HasScope(ScopeOps)
-	case method == http.MethodPost && (p == "/api/v2/ai/triage" || p == "/api/v2/fleet/adopt" || p == "/api/v2/fleet/ignore" || p == "/api/v2/fleet/auto-register" || p == "/api/v2/terminal/exec" || p == "/api/v2/jobs/run" || p == "/api/v2/jobs/cancel" || p == "/api/v2/updates/upgrade" || p == "/api/v2/energy/config" || p == "/api/v2/power-mode/apply"):
+	case method == http.MethodPost && (p == "/api/v2/ai/triage" || p == "/api/v2/fleet/adopt" || p == "/api/v2/fleet/ignore" || p == "/api/v2/fleet/auto-register" || p == "/api/v2/terminal/exec" || p == "/api/v2/jobs/run" || p == "/api/v2/jobs/cancel" || p == "/api/v2/updates/upgrade" || p == "/api/v2/energy/config" || p == "/api/v2/power-mode/apply" || p == "/api/v2/aps/action" || p == "/api/v2/switches/action"):
 		return tok.HasScope(ScopeOps)
 	case method == http.MethodGet && (p == "/api/v2/spokes/poll" || p == "/api/v2/spokes/heartbeat"):
 		return tok.HasScope(ScopeSpoke) || tok.HasScope(ScopeOps)
