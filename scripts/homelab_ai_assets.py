@@ -70,16 +70,17 @@ SKILL_ROOTS: list[dict[str, str]] = [
 
 SKILL_ROOT_MAP = {r["id"]: r for r in SKILL_ROOTS}
 
-# Default fleet hosts reachable from M5 via SSH (id -> {ssh, name, os})
+# Default fleet hosts reachable from M5 via SSH (id -> {ssh, name, os, home?})
 DEFAULT_FLEET_HOSTS: list[dict[str, str]] = [
     {"id": "m5", "ssh": "local", "name": "MacBook Pro M5", "os": "macos"},
     {"id": "m4a", "ssh": "m4a", "name": "Mac mini M4a", "os": "macos"},
     {"id": "m2", "ssh": "m2", "name": "MacBook M2", "os": "macos"},
     {"id": "n305", "ssh": "n305", "name": "Win11 N305", "os": "windows"},
-    {"id": "nucbox", "ssh": "nucbox", "name": "Win11 NucBox", "os": "windows"},
-    {"id": "leo-01", "ssh": "leo-01", "name": "Ubuntu leo-01", "os": "linux"},
-    {"id": "leo-02", "ssh": "leo-02", "name": "Ubuntu leo-02", "os": "linux"},
-    {"id": "leo-03", "ssh": "leo-03", "name": "Ubuntu leo-03", "os": "linux"},
+    {"id": "n305-wsl", "ssh": "n305-wsl", "name": "Win11 N305 (WSL)", "os": "linux"},
+    {"id": "nucbox", "ssh": "nucbox", "name": "Omarchy NucBox (N100)", "os": "linux"},
+    {"id": "leo-01", "ssh": "leo-01", "name": "Ubuntu K3s-A (leo-01)", "os": "linux"},
+    {"id": "leo-02", "ssh": "leo-02", "name": "Ubuntu K3s-B (leo-02)", "os": "linux"},
+    {"id": "leo-03", "ssh": "leo-03", "name": "Ubuntu K3s-C (leo-03)", "os": "linux", "home": "/home/m750"},
 ]
 
 FLEET_HOST_MAP = {h["id"]: h for h in DEFAULT_FLEET_HOSTS}
@@ -909,16 +910,17 @@ def self_source_bytes() -> bytes:
     return Path(__file__).read_bytes()
 
 
-def run_remote_self(ssh_alias: str, cli_args: list[str], timeout: int = 18) -> dict[str, Any]:
-    """Execute this script on a remote Unix host via `ssh <alias> python3 - <args>`."""
+def run_remote_self(ssh_alias: str, cli_args: list[str], timeout: int = 18, remote_home: str = "") -> dict[str, Any]:
+    """Execute this script on a remote Unix host via `ssh <alias> [HOME=...] python3 - <args>`."""
     quoted = " ".join(subprocess.list2cmdline([a]) for a in cli_args)
+    env_prefix = f"HOME={subprocess.list2cmdline([remote_home])} " if remote_home else ""
     cmd = [
         "ssh",
         "-o", "BatchMode=yes",
         "-o", "ConnectTimeout=4",
         "-o", "StrictHostKeyChecking=accept-new",
         ssh_alias,
-        f"python3 - {quoted}",
+        f"{env_prefix}python3 - {quoted}",
     ]
     proc = subprocess.run(cmd, input=self_source_bytes(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     out = proc.stdout.decode("utf-8", errors="replace").strip()
@@ -1025,11 +1027,12 @@ def sync_skill_from_m5(target_id: str, skill_name: str, clients_csv: str) -> dic
     if host_cfg["os"] == "windows":
         raise ValueError("Windows remote skill tar sync requires SMB/SSH bash; currently supported for macOS/Linux hosts")
 
+    remote_home = host_cfg.get("home", "")
     src_root = Path.home() / ".agents/skills"
     names: list[str] = []
     if skill_name == "ALL_DRIFTED":
         # Compute drifted/missing skills by scanning target live first
-        target_snap = run_remote_self(host_cfg["ssh"], ["scan", "--node-id", target_id, "--host-name", host_cfg["name"]])
+        target_snap = run_remote_self(host_cfg["ssh"], ["scan", "--node-id", target_id, "--host-name", host_cfg["name"]], remote_home=remote_home)
         target_hashes = {s["name"]: s.get("sha256", "") for s in (target_snap.get("skills") or []) if s.get("canonical")}
         local_snap = collect_local_snapshot("m5", "MacBook Pro M5")
         for s in local_snap.get("skills") or []:
@@ -1052,11 +1055,12 @@ def sync_skill_from_m5(target_id: str, skill_name: str, clients_csv: str) -> dic
         ["tar", "-czf", "-", "-C", str(src_root), "--exclude=._*", "--exclude=.DS_Store"] + names,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
     )
+    target_skills_dir = f"{remote_home}/.agents/skills" if remote_home else "$HOME/.agents/skills"
     ssh_proc = subprocess.Popen(
         [
             "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
             host_cfg["ssh"],
-            "mkdir -p ~/.agents/skills && tar -xzf - -C ~/.agents/skills",
+            f"mkdir -p {target_skills_dir} && tar -xzf - -C {target_skills_dir}",
         ],
         stdin=tar_proc.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
@@ -1075,7 +1079,7 @@ def sync_skill_from_m5(target_id: str, skill_name: str, clients_csv: str) -> dic
             linked[nm] = []
             for cl in link_clients:
                 try:
-                    run_remote_self(host_cfg["ssh"], ["toggle-skill", "--host", "local", "--client", cl, "--name", nm, "--enabled", "true"])
+                    run_remote_self(host_cfg["ssh"], ["toggle-skill", "--host", "local", "--client", cl, "--name", nm, "--enabled", "true"], remote_home=remote_home)
                     linked[nm].append(cl)
                 except Exception:
                     pass
@@ -1146,7 +1150,11 @@ def scan_and_push_host(host_cfg: dict[str, str], urls: list[str], auth_val: str,
         elif host_cfg["os"] == "windows":
             snap = scan_remote_windows(host_cfg["ssh"], hid, hname, ttl_sec=ttl_sec)
         else:
-            snap = run_remote_self(host_cfg["ssh"], ["scan", "--node-id", hid, "--host-name", hname, "--ttl", str(ttl_sec)])
+            snap = run_remote_self(
+                host_cfg["ssh"],
+                ["scan", "--node-id", hid, "--host-name", hname, "--ttl", str(ttl_sec)],
+                remote_home=host_cfg.get("home", ""),
+            )
         ok, resp = push_snapshot(urls, auth_val, snap)
         return {
             "nodeId": hid,
@@ -1269,7 +1277,11 @@ def main() -> int:
                 if hid not in FLEET_HOST_MAP:
                     raise ValueError(f"unknown host: {hid}")
                 hcfg = FLEET_HOST_MAP[hid]
-                res = run_remote_self(hcfg["ssh"], ["toggle-mcp", "--host", "local", "--client", args.client, "--name", args.name, "--enabled", args.enabled])
+                res = run_remote_self(
+                    hcfg["ssh"],
+                    ["toggle-mcp", "--host", "local", "--client", args.client, "--name", args.name, "--enabled", args.enabled],
+                    remote_home=hcfg.get("home", ""),
+                )
                 if auth_val:
                     res["rescan"] = scan_and_push_host(hcfg, urls, auth_val, 600)
             print(json.dumps(res, ensure_ascii=False))
@@ -1286,7 +1298,11 @@ def main() -> int:
                 if hid not in FLEET_HOST_MAP:
                     raise ValueError(f"unknown host: {hid}")
                 hcfg = FLEET_HOST_MAP[hid]
-                res = run_remote_self(hcfg["ssh"], ["toggle-skill", "--host", "local", "--client", args.client, "--name", args.name, "--enabled", args.enabled])
+                res = run_remote_self(
+                    hcfg["ssh"],
+                    ["toggle-skill", "--host", "local", "--client", args.client, "--name", args.name, "--enabled", args.enabled],
+                    remote_home=hcfg.get("home", ""),
+                )
                 if auth_val:
                     res["rescan"] = scan_and_push_host(hcfg, urls, auth_val, 600)
             print(json.dumps(res, ensure_ascii=False))
@@ -1316,7 +1332,11 @@ def main() -> int:
                 res = mutate_local_upsert_mcp(args.target_client, args.name, tpl)
             else:
                 hcfg = FLEET_HOST_MAP[tid]
-                res = run_remote_self(hcfg["ssh"], ["upsert-mcp-b64", "--client", args.target_client, "--name", args.name, "--payload", b64])
+                res = run_remote_self(
+                    hcfg["ssh"],
+                    ["upsert-mcp-b64", "--client", args.target_client, "--name", args.name, "--payload", b64],
+                    remote_home=hcfg.get("home", ""),
+                )
             if auth_val:
                 res["rescan"] = scan_and_push_host(FLEET_HOST_MAP[tid], urls, auth_val, 600)
             print(json.dumps(res, ensure_ascii=False))
