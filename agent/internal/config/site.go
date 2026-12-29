@@ -40,6 +40,8 @@ type APNode struct {
 	SSHHost        string        `json:"sshHost,omitempty"`
 	SSHUser        string        `json:"sshUser,omitempty"`
 	SSHKeyPath     string        `json:"sshKeyPath,omitempty"`
+	Driver         string        `json:"driver,omitempty"`       // "openwrt-ssh" | "miwifi"
+	PasswordFile   string        `json:"passwordFile,omitempty"` // 0600 file path for MiWiFi official HTTP API auth
 	IsMesh         bool          `json:"isMesh,omitempty"`
 	Location       string        `json:"location,omitempty"`
 	RadioMACPrefix string        `json:"radioMacPrefix,omitempty"`

@@ -211,39 +211,47 @@ func mergeIWAssocList(site *config.SiteConfig, res map[string]apClientInfo, asso
 
 func fetchXiaomiAPTrafficd(parent context.Context) (map[string]apClientInfo, bool) {
 	site := activeSite()
-	if site.PrimaryAPSSHTarget() == "" {
-		return make(map[string]apClientInfo), false
-	}
-	if _, err := os.Stat(apSSHKeyPath()); err != nil {
-		return make(map[string]apClientInfo), false
-	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
-	defer cancel()
-	script := `ubus call trafficd hw
+	res := make(map[string]apClientInfo)
+	gotAny := false
+
+	// 1. Poll primary OpenWrt/SSH AP when configured & key exists.
+	if site.PrimaryAPSSHTarget() != "" {
+		if _, err := os.Stat(apSSHKeyPath()); err == nil {
+			ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+			script := `ubus call trafficd hw
 echo "===IWASSOC==="
 for i in wl0 wl1 wl16 wl17 wl5; do
 echo "===IF:$i==="
 iwinfo $i assoclist 2>/dev/null
 done`
-	out, err := sysx.Command(ctx, "/usr/bin/ssh", primaryAPArgs(script)...).Output()
-	if err != nil || len(out) == 0 {
-		return make(map[string]apClientInfo), false
+			out, err := sysx.Command(ctx, "/usr/bin/ssh", primaryAPArgs(script)...).Output()
+			cancel()
+			if err == nil && len(out) > 0 {
+				rawStr := string(out)
+				trafficPart := rawStr
+				assocPart := ""
+				if idx := strings.Index(rawStr, "===IWASSOC==="); idx != -1 {
+					trafficPart = rawStr[:idx]
+					assocPart = rawStr[idx+len("===IWASSOC==="):]
+				}
+				if parsed, ok := parseTrafficdPayload(site, trafficPart); ok {
+					mergeIWAssocList(site, parsed, assocPart)
+					for k, v := range parsed {
+						res[k] = v
+					}
+					gotAny = true
+				}
+			}
+		}
 	}
 
-	rawStr := string(out)
-	trafficPart := rawStr
-	assocPart := ""
-	if idx := strings.Index(rawStr, "===IWASSOC==="); idx != -1 {
-		trafficPart = rawStr[:idx]
-		assocPart = rawStr[idx+len("===IWASSOC==="):]
+	// 2. Merge live clients from MiWiFi official HTTP API APs (e.g. RA72 wired APs, no SSH needed).
+	miClients, _, _ := collectAllMiWiFiTelemetry(parent, site, activeDataDir())
+	for mac, info := range miClients {
+		res[mac] = info
+		gotAny = true
 	}
-
-	res, ok := parseTrafficdPayload(site, trafficPart)
-	if !ok {
-		return res, false
-	}
-	mergeIWAssocList(site, res, assocPart)
-	return res, true
+	return res, gotAny
 }
 
 func isOwnMeshBSSID(mac string) bool {
@@ -477,15 +485,13 @@ func finalizeRadioTelemetry(order []string, byIf map[string]*RadioTelemetry, sca
 }
 
 func fetchXiaomiAPRadios(parent context.Context) ([]RadioTelemetry, bool) {
-	if activeSite().PrimaryAPSSHTarget() == "" {
-		return nil, false
-	}
-	if _, err := os.Stat(apSSHKeyPath()); err != nil {
-		return nil, false
-	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
-	defer cancel()
-	script := `for i in wl0 wl1 wl17; do
+	site := activeSite()
+	var result []RadioTelemetry
+
+	if site.PrimaryAPSSHTarget() != "" {
+		if _, err := os.Stat(apSSHKeyPath()); err == nil {
+			ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+			script := `for i in wl0 wl1 wl17; do
 echo "===IF:$i==="
 iwinfo $i info 2>/dev/null
 iw dev $i info 2>/dev/null | grep -o 'width: [0-9]* MHz'
@@ -496,13 +502,18 @@ echo "===SCAN:24==="
 iw dev wl1 scan dump 2>/dev/null | awk '/^BSS / {b=$2; f=0; s=-100} /freq:/ {f=$2} /signal:/ {s=$2; print b, f, s}'
 echo "===SCAN:5==="
 iw dev wl0 scan dump 2>/dev/null | awk '/^BSS / {b=$2; f=0; s=-100} /freq:/ {f=$2} /signal:/ {s=$2; print b, f, s}'`
-	out, err := sysx.Command(ctx, "/usr/bin/ssh", apSSHArgs(script, 3)...).Output()
-	if err != nil || len(out) == 0 {
-		return nil, false
+			out, err := sysx.Command(ctx, "/usr/bin/ssh", apSSHArgs(script, 3)...).Output()
+			cancel()
+			if err == nil && len(out) > 0 {
+				order, byIf, scan24, scan5 := parseXiaomiRadioSections(string(out))
+				result = append(result, finalizeRadioTelemetry(order, byIf, scan24, scan5)...)
+			}
+		}
 	}
 
-	order, byIf, scan24, scan5 := parseXiaomiRadioSections(string(out))
-	result := finalizeRadioTelemetry(order, byIf, scan24, scan5)
+	// Merge radios from official MiWiFi HTTP API APs.
+	_, miRadios, _ := collectAllMiWiFiTelemetry(parent, site, activeDataDir())
+	result = append(result, miRadios...)
 	if len(result) == 0 {
 		return nil, false
 	}

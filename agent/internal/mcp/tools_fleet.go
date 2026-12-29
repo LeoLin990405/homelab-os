@@ -145,6 +145,12 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		return toolTextResult(reqID, res, false, modern)
+	case "homelab_aps_status":
+		res, err := s.Backend.APsStatus(ctx)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
 	default:
 		return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "unknown tool"}}
 	}
@@ -244,6 +250,19 @@ func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, n
 
 	case "homelab_incident_report", "homelab_incident_claim", "homelab_incident_update", "homelab_incident_resolve":
 		return s.handleIncidentOpsToolCall(ctx, reqID, name, args, tok, actor, modern)
+
+	case "homelab_ap_action":
+		var in APActionRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.APAction(ctx, in, actor)
+		if err != nil {
+			s.emitAudit(AuditEvent{Category: "operation", Level: "info", Summary: "MCP AP action rejected", TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.APID, Result: "rejected", ErrorKind: "validation_error"})
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		s.emitAudit(AuditEvent{Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP AP %s action=%s", in.APID, in.Action), TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.APID, Result: "ok"})
+		return toolTextResult(reqID, res, false, modern)
 
 	case "homelab_machine_upgrade":
 		var in MachineUpgradeRequest

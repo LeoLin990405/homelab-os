@@ -452,7 +452,19 @@ type Backend interface {
 	IncidentClaim(ctx context.Context, req IncidentClaimRequest, actor registry.Actor) (any, error)
 	IncidentUpdate(ctx context.Context, req IncidentUpdateRequest, actor registry.Actor) (any, error)
 	IncidentResolve(ctx context.Context, req IncidentResolveRequest, actor registry.Actor) (any, error)
+	APsStatus(ctx context.Context) (any, error)
+	APAction(ctx context.Context, req APActionRequest, actor registry.Actor) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
+}
+
+type APActionRequest struct {
+	APID      string `json:"apId"`
+	Action    string `json:"action"`
+	WifiIndex int    `json:"wifiIndex,omitempty"`
+	Channel   int    `json:"channel,omitempty"`
+	TxPower   string `json:"txPower,omitempty"`
+	Bandwidth string `json:"bandwidth,omitempty"`
+	Enabled   *bool  `json:"enabled,omitempty"`
 }
 
 type Server struct {
