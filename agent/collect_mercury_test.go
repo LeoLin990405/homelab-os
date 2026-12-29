@@ -49,9 +49,9 @@ func TestMercurySwitchCollectAndSetPort(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`<script>var info_ds = { descriStr:["SE106 Pro"], macStr:["02-00-00-00-01-01"], firmwareStr:["1.0.0 Build 20260101"], hardwareStr:["SE106 Pro 1.0"] };</script>`))
 		case "/PortSettingRpm.htm":
-			_, _ = w.Write([]byte(`<script>var max_port_num = 5; var all_info = { state:[1,1,1,1,0], spd_cfg:[1,1,1,1,1], spd_act:[7,6,5,0,0], fc_cfg:[0,1,0,0,0], fc_act:[0,1,0,0,0] };</script>`))
+			_, _ = w.Write([]byte(`<script>var max_port_num = 6; var all_info = { state:[1,1,1,1,0,1], spd_cfg:[1,1,1,1,1,1], spd_act:[7,6,5,0,0,8], fc_cfg:[0,1,0,0,0,0], fc_act:[0,1,0,0,0,0] };</script>`))
 		case "/PortStatisticsRpm.htm":
-			_, _ = w.Write([]byte(`<script>var max_port_num = 5; var all_info = { state:[1,1,1,1,0], link_status:[7,6,5,0,0], pkts:[1000,0,2000,1, 500,0,600,0, 100,2,120,0, 0,0,0,0, 0,0,0,0] };</script>`))
+			_, _ = w.Write([]byte(`<script>var max_port_num = 6; var all_info = { state:[1,1,1,1,0,1], link_status:[7,6,5,0,0,8], pkts:[1000,0,2000,1, 500,0,600,0, 100,2,120,0, 0,0,0,0, 0,0,0,0, 4300000,0,7100000,0] };</script>`))
 		case "/port_setting.cgi":
 			lastPortQuery = r.URL.RawQuery
 			_, _ = w.Write([]byte(`ok`))
@@ -97,10 +97,10 @@ func TestMercurySwitchCollectAndSetPort(t *testing.T) {
 	if !stOK.Online || stOK.AuthStatus != "authenticated" {
 		t.Fatalf("expected authenticated, got %+v", stOK)
 	}
-	if stOK.Model != "SE106 Pro" || stOK.MaxPorts != 5 || stOK.PortsUp != 3 {
+	if stOK.Model != "SE106 Pro" || stOK.MaxPorts != 6 || stOK.PortsUp != 4 {
 		t.Fatalf("unexpected parsed summary: %+v", stOK)
 	}
-	if len(stOK.Ports) != 5 || stOK.Ports[0].SpeedMbps != 2500 || stOK.Ports[1].SpeedMbps != 1000 || stOK.Ports[4].Enabled {
+	if len(stOK.Ports) != 6 || stOK.Ports[0].SpeedMbps != 2500 || stOK.Ports[1].SpeedMbps != 1000 || stOK.Ports[4].Enabled || stOK.Ports[5].SpeedMbps != 10000 {
 		t.Fatalf("unexpected ports: %+v", stOK.Ports)
 	}
 	if stOK.Ports[0].RxGoodPkt != 2000 || stOK.Ports[0].RxBadPkt != 1 {

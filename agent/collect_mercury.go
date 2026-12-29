@@ -238,25 +238,41 @@ func newMercuryHTTPClient() *http.Client {
 }
 
 func mercuryHTTPGet(ctx context.Context, client *http.Client, baseURL, path string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
-	if err != nil {
-		return "", err
+	var lastErr error
+	backoff := 350 * time.Millisecond
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(backoff):
+				backoff = backoff * 2
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Referer", baseURL+"/")
+		req.Header.Set("User-Agent", "HomelabOS/3.0")
+		req.Close = true
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+		_ = resp.Body.Close()
+		if readErr != nil {
+			lastErr = readErr
+			continue
+		}
+		if resp.StatusCode >= 400 {
+			return "", fmt.Errorf("HTTP %d on %s", resp.StatusCode, path)
+		}
+		return string(body), nil
 	}
-	req.Header.Set("Referer", baseURL+"/")
-	req.Header.Set("User-Agent", "HomelabOS/3.0")
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("HTTP %d on %s", resp.StatusCode, path)
-	}
-	return string(body), nil
+	return "", lastErr
 }
 
 func parseMercuryLogonErrCode(html string) (code int, found bool) {
@@ -404,7 +420,7 @@ func mercurySpeedLabel(code int64) (label string, mbps int) {
 	case 7:
 		return "2.5G Full", 2500
 	case 8:
-		return "5G Full", 5000
+		return "10G Full", 10000
 	case 9:
 		return "10G Full", 10000
 	default:
@@ -581,7 +597,16 @@ func collectMercurySwitchStatus(ctx context.Context, sw config.SwitchNode, dataD
 		st.Hardware = hw
 	}
 
+	// Mercury embedded httpd handles one connection at a time; pace requests slightly to avoid EOF resets.
+	pace := func() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+	pace()
 	settingHTML, _ := mercuryHTTPGet(ctx, client, baseURL, "/PortSettingRpm.htm")
+	pace()
 	statsHTML, _ := mercuryHTTPGet(ctx, client, baseURL, "/PortStatisticsRpm.htm")
 	maxPorts, ports := parseMercuryPorts(settingHTML, statsHTML)
 	st.MaxPorts = maxPorts
