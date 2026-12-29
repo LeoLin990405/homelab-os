@@ -95,11 +95,14 @@ export function AIIncidentsPanel({
       )}
 
       {loading && recent.length === 0 ? (
-        <div className="py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{tr("正在读取巡检事件流…")}</div>
+        <div className="flex flex-col gap-2 py-2">
+          <span className="u5-skel-line w-48" />
+          <span className="u5-skel-line w-72" />
+        </div>
       ) : recent.length === 0 ? (
-        <div className="flex items-center justify-between rounded-[var(--u5-r-sm)] bg-[var(--u5-subtle)]/60 px-3.5 py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
+        <div className="flex items-center justify-between rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 px-3.5 py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
           <span>{tr("安全基线巡检（4 路由器 + 7 VPS）、弹性 CI 与全网设备监控均无异常记录")}</span>
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ok)]">{tr("全部正常")}</span>
+          <span className="u5-mono text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ok)]">{tr("全部正常")}</span>
         </div>
       ) : (
         <div className="divide-y divide-[var(--u5-hairline)]">
@@ -108,7 +111,10 @@ export function AIIncidentsPanel({
             const sev = humanSeverity(inc.severity);
             const nodeLabel = inc.nodeId ? resolveMachineLabel(inc.nodeId, hostNameMap) : "";
             return (
-              <div key={inc.id} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+              <div
+                key={inc.id}
+                className="flex flex-col gap-1 rounded-[var(--u5-r-xs)] px-1.5 py-2.5 transition-colors duration-150 hover:bg-[var(--u5-hover)]/65 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+              >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${sev.dot}`} />

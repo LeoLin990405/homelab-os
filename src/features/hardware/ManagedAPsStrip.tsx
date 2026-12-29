@@ -88,7 +88,14 @@ export function ManagedAPsStrip({ refreshTrigger }: { refreshTrigger: number }) 
       {loadErr && aps.length === 0 ? (
         <div className="py-3 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{loadErr}</div>
       ) : loading && aps.length === 0 ? (
-        <div className="py-4 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{tr("正在读取全屋 AP 实况…")}</div>
+        <div className="grid grid-cols-1 gap-4 py-2 lg:grid-cols-3 lg:gap-6">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex flex-col gap-2">
+              <span className="u5-skel-line w-36" />
+              <span className="u5-skel-line h-12 w-full rounded-[var(--u5-r-sm)]" />
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-[var(--u5-hairline)]">
           {aps.map((ap, idx) => {
@@ -119,10 +126,15 @@ export function ManagedAPsStrip({ refreshTrigger }: { refreshTrigger: number }) 
                 </div>
 
                 {ap.radios && ap.radios.length > 0 ? (
-                  <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-sm)] bg-[var(--u5-subtle)]/70 px-3 py-2 text-[length:var(--u5-fs-xs)]">
+                  <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/65 px-3 py-2 text-[length:var(--u5-fs-xs)]">
                     {ap.radios.map((r) => (
                       <div key={r.wifiIndex} className="flex items-center justify-between gap-2">
-                        <span className="u5-mono font-medium text-[var(--u5-ink)]">
+                        <span className="u5-mono flex items-center gap-1.5 font-medium text-[var(--u5-ink)]">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              r.band.includes("5") ? "bg-[var(--u5-blue)]" : "bg-[var(--u5-ok)]"
+                            }`}
+                          />
                           {r.band} · CH {r.channel}
                           {r.bandwidth ? ` (${r.bandwidth}MHz)` : ""}
                         </span>

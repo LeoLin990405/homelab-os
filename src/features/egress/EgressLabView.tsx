@@ -241,9 +241,9 @@ export function EgressLabView({
                 key={it.id}
                 type="button"
                 onClick={() => setSection(it.id)}
-                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 text-[length:var(--u5-fs-xs)] transition-colors ${
+                className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
                   on
-                    ? "bg-[var(--u5-selected)] font-medium text-[var(--u5-blue)]"
+                    ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                     : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
                 }`}
               >

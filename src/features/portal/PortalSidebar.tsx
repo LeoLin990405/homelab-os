@@ -159,9 +159,9 @@ function MachineSidebarBlock({
                 key={entry.tabId}
                 type="button"
                 onClick={() => onSelectEntry(entry)}
-                className={`u5-tactile flex w-full items-center justify-between gap-2 rounded-[var(--u5-r-xs)] px-2 py-1 text-left text-[length:var(--u5-fs-xs)] transition-colors ${
+                className={`u5-tactile flex w-full items-center justify-between gap-2 rounded-[var(--u5-r-xs)] px-2 py-1 text-left text-[length:var(--u5-fs-xs)] font-medium transition-colors ${
                   isActive
-                    ? "bg-[var(--u5-blue-soft)] font-medium text-[var(--u5-blue)]"
+                    ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
                     : "text-[var(--u5-ink-2)] hover:bg-[var(--u5-subtle)] hover:text-[var(--u5-ink)]"
                 }`}
               >

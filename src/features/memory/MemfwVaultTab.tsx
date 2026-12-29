@@ -296,9 +296,9 @@ export function MemfwVaultTab({ onMutated }: { onMutated: () => void }) {
                         type="button"
                         disabled={status.busy === "layer" || detail.layer === lv}
                         onClick={() => void handleLayerChange(lv)}
-                        className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 text-[length:var(--u5-fs-xs)] ${
+                        className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 text-[length:var(--u5-fs-xs)] font-medium ${
                           detail.layer === lv
-                            ? "bg-[var(--u5-selected)] font-medium text-[var(--u5-blue)]"
+                            ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                             : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
                         }`}
                       >

@@ -83,9 +83,9 @@ export function AIAuditFeedPanel({
               key={t.id}
               type="button"
               onClick={() => setFilter(t.id)}
-              className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+              className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium ${
                 filter === t.id
-                  ? "bg-[var(--u5-selected)] font-medium text-[var(--u5-blue)]"
+                  ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                   : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
               }`}
             >
@@ -100,7 +100,7 @@ export function AIAuditFeedPanel({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={tr("筛选动作名称、机器名、发起方或报错…")}
-        className="h-[32px] w-full rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none placeholder:text-[var(--u5-ink-3)] focus:border-[var(--u5-blue)]"
+        className="h-[32px] w-full rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--u5-ink-3)] focus:border-[var(--u5-blue)] focus:shadow-[var(--u5-focus-ring)]"
       />
 
       {filtered.length === 0 ? (
