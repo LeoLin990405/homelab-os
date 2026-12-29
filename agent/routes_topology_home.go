@@ -405,6 +405,16 @@ func classifyTopologyBuckets(
 	}
 
 	placedIDs := make(map[string]bool)
+	apUplinkByID := make(map[string]string)
+	if site != nil {
+		for _, ap := range site.APNodes {
+			aid := strings.ToLower(strings.TrimSpace(ap.ID))
+			up := strings.ToLower(strings.TrimSpace(ap.UplinkNode))
+			if aid != "" && up != "" {
+				apUplinkByID[aid] = up
+			}
+		}
+	}
 	for _, fn := range site.FleetNodes {
 		id := strings.ToLower(strings.TrimSpace(fn.ID))
 		if id == "" || isSiteHostBlocked(site, id) || isTopologyExcludedFleetNode(fn) || (b.modemCfg != nil && strings.EqualFold(b.modemCfg.ID, fn.ID)) {
@@ -443,6 +453,11 @@ func classifyTopologyBuckets(
 		}
 	}
 
+	secRouterIDs := make(map[string]bool, len(b.secondaryRouters))
+	for _, sr := range b.secondaryRouters {
+		secRouterIDs[strings.ToLower(strings.TrimSpace(sr.ID))] = true
+	}
+
 	for _, fn := range site.FleetNodes {
 		id := strings.ToLower(strings.TrimSpace(fn.ID))
 		if id == "" || placedIDs[id] || isSiteHostBlocked(site, id) || isTopologyExcludedFleetNode(fn) || (b.modemCfg != nil && strings.EqualFold(b.modemCfg.ID, fn.ID)) {
@@ -461,7 +476,8 @@ func classifyTopologyBuckets(
 			continue
 		}
 		if node.Kind == "ap" {
-			isSecAP := len(b.secondaryRouters) > 0 && (nodeHasTag(fn.Tags, "downstairs") || (primaryPrefix != "" && prefix != "" && prefix != primaryPrefix))
+			explicitUp := apUplinkByID[id]
+			isSecAP := len(b.secondaryRouters) > 0 && (secRouterIDs[explicitUp] || nodeHasTag(fn.Tags, "downstairs") || (primaryPrefix != "" && prefix != "" && prefix != primaryPrefix))
 			if isSecAP {
 				b.secondaryAPs = append(b.secondaryAPs, node)
 			} else {
@@ -557,12 +573,24 @@ func attachSecondaryRouterClients(
 	secondaryClientsCount := 0
 	zoneTags := fleetNodeZoneTags(site)
 	primaryPrefix := ""
+	apUplinkByID := make(map[string]string)
 	if site != nil {
 		primaryPrefix = ipv4Slash24(site.GatewayIP)
+		for _, ap := range site.APNodes {
+			aid := strings.ToLower(strings.TrimSpace(ap.ID))
+			up := strings.ToLower(strings.TrimSpace(ap.UplinkNode))
+			if aid != "" && up != "" {
+				apUplinkByID[aid] = up
+			}
+		}
+	}
+	secRouterIDs := make(map[string]bool, len(b.secondaryRouters))
+	for _, sr := range b.secondaryRouters {
+		secRouterIDs[strings.ToLower(strings.TrimSpace(sr.ID))] = true
 	}
 	attachedAP := make(map[string]bool)
 	for i := range b.secondaryRouters {
-		rid := b.secondaryRouters[i].ID
+		rid := strings.ToLower(strings.TrimSpace(b.secondaryRouters[i].ID))
 		rPrefix := b.secondaryRouterPrefixes[rid]
 		secIPs, secMACs := make(map[string]bool), make(map[string]bool)
 		recordTopoNodeEndpoints(b.secondaryRouters[i], secIPs, secMACs)
@@ -581,12 +609,19 @@ func attachSecondaryRouterClients(
 			if attachedAP[sap.ID] {
 				continue
 			}
-			sapIP := strings.TrimSpace(sap.Host)
-			sapPrefix := ipv4Slash24(sapIP)
-			matched := (rPrefix != "" && sapPrefix == rPrefix) ||
-				clientIPs[sapIP] || (sapPrefix != "" && clientPrefixes[sapPrefix]) ||
-				shareTopoTag(zoneTags[rid], zoneTags[sap.ID]) ||
-				len(b.secondaryRouters) == 1
+			sapID := strings.ToLower(strings.TrimSpace(sap.ID))
+			explicitUp := apUplinkByID[sapID]
+			var matched bool
+			if explicitUp != "" && secRouterIDs[explicitUp] {
+				matched = explicitUp == rid
+			} else {
+				sapIP := strings.TrimSpace(sap.Host)
+				sapPrefix := ipv4Slash24(sapIP)
+				matched = (rPrefix != "" && sapPrefix == rPrefix) ||
+					clientIPs[sapIP] || (sapPrefix != "" && clientPrefixes[sapPrefix]) ||
+					shareTopoTag(zoneTags[rid], zoneTags[sap.ID]) ||
+					len(b.secondaryRouters) == 1
+			}
 			if matched {
 				attachedAP[sap.ID] = true
 				b.secondaryRouters[i].Children = append(b.secondaryRouters[i].Children, sap)
@@ -664,6 +699,29 @@ func buildHomeTopologyTree(
 		}
 	}
 
+	for i := range b.secondaryAPs {
+		apID := b.secondaryAPs[i].ID
+		b.secondaryAPs[i].Children = append(b.secondaryAPs[i].Children, b.wifiFleetByAP[apID]...)
+		delete(b.wifiFleetByAP, apID)
+		for _, c := range b.unmatchedWifiByAP[apID] {
+			if isTopoClientBlocked(site, c.IP, c.MAC, []string{c.Alias, c.Hostname}, blockedIPs, blockedMACs) {
+				continue
+			}
+			name := firstNonEmptyStr(c.Alias, c.Hostname, c.Model, c.IP)
+			ifaces := []HomeTopoInterface{{IP: strings.TrimSpace(c.IP), MAC: strings.TrimSpace(c.MAC), Band: c.Band, Online: c.Online}}
+			b.secondaryAPs[i].Children = append(b.secondaryAPs[i].Children, HomeTopoNode{
+				ID:             clientTopoNodeID("client", c.MAC, c.IP),
+				Name:           name,
+				Role:           firstNonEmptyStr(c.Model, c.Band),
+				Kind:           inferClientTopoKind(strings.Join([]string{c.Alias, c.Hostname, c.Model}, " "), c.Band),
+				Host:           strings.TrimSpace(c.IP),
+				Online:         c.Online,
+				AutoDiscovered: true,
+				InterfaceCount: len(ifaces),
+				Interfaces:     ifaces,
+			})
+		}
+	}
 	for i := range b.primaryAPs {
 		apID := b.primaryAPs[i].ID
 		b.primaryAPs[i].Children = append(b.primaryAPs[i].Children, b.wifiFleetByAP[apID]...)
