@@ -1,0 +1,192 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ModelActionRequest describes a whitelisted safe control action on fleet local models.
+type ModelActionRequest struct {
+	Action string `json:"action"` // unload_ollama | swap_lane_primary | reset_policy | clear_route_history
+	NodeID string `json:"nodeId,omitempty"`
+	Port   int    `json:"port,omitempty"`
+	Model  string `json:"model,omitempty"`
+	LaneID string `json:"laneId,omitempty"`
+}
+
+// ModelActionResult summarizes the outcome of a local model control action.
+type ModelActionResult struct {
+	OK      bool   `json:"ok"`
+	Action  string `json:"action"`
+	NodeID  string `json:"nodeId,omitempty"`
+	LaneID  string `json:"laneId,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Message string `json:"message"`
+}
+
+var knownModelNodeTailscaleIP = map[string]string{
+	"m5":  "100.97.22.64",
+	"m4a": "100.94.112.1",
+}
+
+func isSafeModelName(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '-' || r == '_' || r == '.' || r == ':' || r == '/' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func unloadOllamaOverHTTP(ctx context.Context, baseURL, model string) error {
+	client := &http.Client{Timeout: 6 * time.Second}
+	payload := map[string]any{"model": model, "keep_alive": 0}
+	raw, _ := json.Marshal(payload)
+
+	// Try /api/generate first (standard LLM models), then /api/embed (embedding-only models like bge-m3).
+	var lastErr error
+	for _, ep := range []string{"/api/generate", "/api/embed"} {
+		body := raw
+		if ep == "/api/embed" {
+			body, _ = json.Marshal(map[string]any{"model": model, "input": "", "keep_alive": 0})
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+ep, bytes.NewReader(body))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return nil
+		}
+		lastErr = fmt.Errorf("HTTP %d from %s", resp.StatusCode, ep)
+	}
+	if lastErr == nil {
+		lastErr = errors.New("unload failed")
+	}
+	return lastErr
+}
+
+func (h *modelRouteHistoryStore) Clear(dataDir string) {
+	h.mu.Lock()
+	h.events = nil
+	h.loaded = true
+	dir := strings.TrimSpace(dataDir)
+	h.loadedDir = dir
+	if dir != "" {
+		_ = atomicWriteFile(filepathJoin(dir, "models-route-history.json"), []byte("[]"), 0o600)
+	}
+	h.mu.Unlock()
+}
+
+func filepathJoin(dir, name string) string {
+	return strings.TrimRight(dir, "/") + "/" + name
+}
+
+// ExecuteModelAction executes one whitelisted safe model management action.
+func ExecuteModelAction(ctx context.Context, dataDir string, req ModelActionRequest, ollamaBaseOverride string) (ModelActionResult, error) {
+	act := strings.ToLower(strings.TrimSpace(req.Action))
+	switch act {
+	case "unload_ollama":
+		nodeKey := strings.ToLower(strings.TrimSpace(req.NodeID))
+		model := strings.TrimSpace(req.Model)
+		if !isSafeModelName(model) {
+			return ModelActionResult{}, errors.New("invalid model name")
+		}
+		baseURL := strings.TrimSpace(ollamaBaseOverride)
+		if baseURL == "" {
+			ip, ok := knownModelNodeTailscaleIP[nodeKey]
+			if !ok {
+				return ModelActionResult{}, fmt.Errorf("unsupported nodeId for direct Ollama unload: %s", nodeKey)
+			}
+			port := req.Port
+			if port == 0 {
+				port = 11444
+			}
+			if port != 11444 && port != 11434 {
+				return ModelActionResult{}, fmt.Errorf("unsupported Ollama port: %d", port)
+			}
+			baseURL = fmt.Sprintf("http://%s:%d", ip, port)
+		}
+		if err := unloadOllamaOverHTTP(ctx, baseURL, model); err != nil {
+			return ModelActionResult{}, fmt.Errorf("failed to unload %s on %s: %w", model, nodeKey, err)
+		}
+		return ModelActionResult{
+			OK:      true,
+			Action:  act,
+			NodeID:  nodeKey,
+			Model:   model,
+			Message: fmt.Sprintf("已通知 %s 卸载驻留模型 %s (keep_alive=0)", strings.ToUpper(nodeKey), model),
+		}, nil
+
+	case "swap_lane_primary":
+		laneKey := strings.ToLower(strings.TrimSpace(req.LaneID))
+		pol := globalModelPolicy.Load(dataDir)
+		idx := -1
+		for i := range pol.Lanes {
+			if strings.ToLower(strings.TrimSpace(pol.Lanes[i].ID)) == laneKey {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return ModelActionResult{}, fmt.Errorf("unknown laneId: %s", laneKey)
+		}
+		if len(pol.Lanes[idx].Targets) < 2 {
+			return ModelActionResult{}, fmt.Errorf("lane %s has fewer than 2 targets to swap", laneKey)
+		}
+		pol.Lanes[idx].Targets[0], pol.Lanes[idx].Targets[1] = pol.Lanes[idx].Targets[1], pol.Lanes[idx].Targets[0]
+		saved, err := globalModelPolicy.Save(dataDir, pol)
+		if err != nil {
+			return ModelActionResult{}, err
+		}
+		newPrimary := saved.Lanes[idx].Targets[0]
+		return ModelActionResult{
+			OK:      true,
+			Action:  act,
+			LaneID:  laneKey,
+			NodeID:  newPrimary.NodeID,
+			Model:   newPrimary.Model,
+			Message: fmt.Sprintf("泳道 %s 首选已切换为 %s · %s", saved.Lanes[idx].Name, strings.ToUpper(newPrimary.NodeID), newPrimary.Model),
+		}, nil
+
+	case "reset_policy":
+		def := defaultModelRoutingPolicy()
+		if _, err := globalModelPolicy.Save(dataDir, def); err != nil {
+			return ModelActionResult{}, err
+		}
+		return ModelActionResult{
+			OK:      true,
+			Action:  act,
+			Message: "已恢复 7 条默认跨机模型调度策略与算力红线",
+		}, nil
+
+	case "clear_route_history":
+		globalModelRouteHistory.Clear(dataDir)
+		return ModelActionResult{
+			OK:      true,
+			Action:  act,
+			Message: "已清空历史跨 App 调度流水记录",
+		}, nil
+
+	default:
+		return ModelActionResult{}, fmt.Errorf("unsupported model action: %s", act)
+	}
+}

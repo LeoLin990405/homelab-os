@@ -342,6 +342,16 @@ func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, n
 		s.emitAudit(AuditEvent{Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP switched Homelab power mode to %s", in.Mode), TokenID: tok.ID, Source: "mcp", Tool: name, Result: "ok"})
 		return toolTextResult(reqID, res, false, modern)
 
+	case "homelab_models_action":
+		var in ModelActionToolRequest
+		if err := json.Unmarshal(args, &in); err != nil {
+			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		res, err := s.Backend.ModelsAction(ctx, in, actor)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
 	case "homelab_ai_assets_action":
 		var in AIAssetsActionRequest
 		if err := json.Unmarshal(args, &in); err != nil {

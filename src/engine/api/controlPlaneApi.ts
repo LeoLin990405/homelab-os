@@ -1357,6 +1357,28 @@ export function saveModelRoutingPolicy(policy: ModelRoutingPolicy): Promise<{ ok
   });
 }
 
+export interface ModelActionResult {
+  ok: boolean;
+  action: string;
+  nodeId?: string;
+  laneId?: string;
+  model?: string;
+  message: string;
+}
+
+export function runModelAction(payload: {
+  action: "unload_ollama" | "swap_lane_primary" | "reset_policy" | "clear_route_history";
+  nodeId?: string;
+  port?: number;
+  model?: string;
+  laneId?: string;
+}): Promise<ModelActionResult> {
+  return httpPost<ModelActionResult>("/api/v2/models/action", payload as unknown as Record<string, unknown>, {
+    credentials: "same-origin",
+    timeoutMs: 10000,
+  });
+}
+
 // ── Incident Bus (Auto Security Audit + CI + Fleet Super-Agent) ───────────────
 
 export interface IncidentItem {

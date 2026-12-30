@@ -73,6 +73,7 @@ func (h servicesRoutes) registerV2(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v2/models/ingest", h.handleV2ModelsIngest)
 	mux.HandleFunc("/api/v2/models/policy", h.handleV2ModelsPolicy)
 	mux.HandleFunc("/api/v2/models/route", h.handleV2ModelsRoute)
+	mux.HandleFunc("/api/v2/models/action", h.handleV2ModelsAction)
 	mux.HandleFunc("/api/v2/ai-assets", h.handleV2AIAssets)
 	mux.HandleFunc("/api/v2/ai-assets/ingest", h.handleV2AIAssetsIngest)
 	mux.HandleFunc("/api/v2/ai-assets/action", h.handleV2AIAssetsAction)

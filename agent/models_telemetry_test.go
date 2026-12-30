@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -204,5 +207,57 @@ func TestEvaluateModelRouteCrossMachineAndFailover(t *testing.T) {
 	}
 	if clients[0].CallerApp != "ocr" || clients[0].Label != "OCR MCP (MinerU/Paddle)" {
 		t.Fatalf("unexpected ocr client aggregation: %+v", clients[0])
+	}
+}
+
+func TestExecuteModelActionsSwapResetClearAndUnload(t *testing.T) {
+	dir := t.TempDir()
+	origPolicy := globalModelPolicy
+	origHist := globalModelRouteHistory
+	globalModelPolicy = &modelPolicyStore{}
+	globalModelRouteHistory = &modelRouteHistoryStore{}
+	defer func() {
+		globalModelPolicy = origPolicy
+		globalModelRouteHistory = origHist
+	}()
+
+	// 1. swap_lane_primary flips embedding from m4a -> m5 and persists.
+	res, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "swap_lane_primary", LaneID: "embedding"}, "")
+	if err != nil || !res.OK || res.NodeID != "m5" {
+		t.Fatalf("expected embedding primary swapped to m5, got %+v err=%v", res, err)
+	}
+	// 2. reset_policy restores m4a as embedding primary.
+	if _, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "reset_policy"}, ""); err != nil {
+		t.Fatalf("reset_policy failed: %v", err)
+	}
+	pol := globalModelPolicy.Load(dir)
+	for _, l := range pol.Lanes {
+		if l.ID == "embedding" && l.Targets[0].NodeID != "m4a" {
+			t.Fatalf("expected embedding primary restored to m4a, got %s", l.Targets[0].NodeID)
+		}
+	}
+	// 3. clear_route_history wipes events.
+	globalModelRouteHistory.Record(dir, "mcp", "orca", ModelRouteDecision{Lane: "embedding", Decision: "local_direct"}, time.Now())
+	if _, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "clear_route_history"}, ""); err != nil {
+		t.Fatalf("clear_route_history failed: %v", err)
+	}
+	if _, evs := globalModelRouteHistory.Snapshot(dir, time.Now()); len(evs) != 0 {
+		t.Fatalf("expected 0 events after clear, got %d", len(evs))
+	}
+	// 4. unload_ollama posts keep_alive=0 to mock Ollama.
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/generate" {
+			hit = true
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"done":true}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	ures, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "unload_ollama", NodeID: "m4a", Model: "qwen3:4b"}, srv.URL)
+	if err != nil || !ures.OK || !hit {
+		t.Fatalf("expected unload_ollama success, got %+v err=%v hit=%v", ures, err, hit)
 	}
 }

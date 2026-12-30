@@ -9,6 +9,7 @@ import (
 	"homelab-agent/internal/auth"
 	"homelab-agent/internal/httpx"
 	"homelab-agent/internal/mcp"
+	"homelab-agent/internal/registry"
 )
 
 func buildModelsStatusSnapshot(a *Agent) ModelFleetSnapshot {
@@ -93,6 +94,37 @@ func (h servicesRoutes) handleV2ModelsRoute(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, dec)
 }
 
+func (h servicesRoutes) handleV2ModelsAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	actor := actorFromRequest(r)
+	if !actor.IsAdmin && !requestHasScope(r, auth.ScopeOps) {
+		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "ops scope required")
+		return
+	}
+	var req ModelActionRequest
+	if err := decodeJSONBody(w, r, &req, 32<<10); err != nil {
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid model action JSON")
+		return
+	}
+	res, err := ExecuteModelAction(r.Context(), h.a.life.cfg.DataDir, req, "")
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, err.Error())
+		return
+	}
+	h.a.recordAudit("local-model", "info", "model control action executed", map[string]string{
+		"action": res.Action,
+		"nodeId": res.NodeID,
+		"laneId": res.LaneID,
+		"model":  res.Model,
+		"actor":  actor.Label,
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, res)
+}
+
 func (h servicesRoutes) handleV2ModelsIngest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
@@ -149,4 +181,25 @@ func (b aiBackend) ModelsPolicy(_ context.Context) (any, error) {
 		"ok":     true,
 		"policy": globalModelPolicy.Load(b.a.life.cfg.DataDir),
 	}, nil
+}
+
+func (b aiBackend) ModelsAction(ctx context.Context, req mcp.ModelActionToolRequest, actor registry.Actor) (any, error) {
+	res, err := ExecuteModelAction(ctx, b.a.life.cfg.DataDir, ModelActionRequest{
+		Action: req.Action,
+		NodeID: req.NodeID,
+		Port:   req.Port,
+		Model:  req.Model,
+		LaneID: req.LaneID,
+	}, "")
+	if err != nil {
+		return nil, err
+	}
+	b.a.recordAudit("local-model", "info", "mcp model control action", map[string]string{
+		"action": res.Action,
+		"nodeId": res.NodeID,
+		"laneId": res.LaneID,
+		"model":  res.Model,
+		"actor":  actor.Label,
+	})
+	return res, nil
 }

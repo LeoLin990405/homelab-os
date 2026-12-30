@@ -459,6 +459,7 @@ type Backend interface {
 	ModelsStatus(ctx context.Context) (any, error)
 	ModelsRoute(ctx context.Context, req ModelRouteToolRequest) (any, error)
 	ModelsPolicy(ctx context.Context) (any, error)
+	ModelsAction(ctx context.Context, req ModelActionToolRequest, actor registry.Actor) (any, error)
 	AIAssetsStatus(ctx context.Context) (any, error)
 	AIAssetsAction(ctx context.Context, req AIAssetsActionRequest, actor registry.Actor) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
@@ -470,6 +471,14 @@ type ModelRouteToolRequest struct {
 	EstimatedVRAMGB    float64 `json:"estimatedVramGb,omitempty"`
 	PreferNode         string  `json:"preferNode,omitempty"`
 	AllowCloudFallback *bool   `json:"allowCloudFallback,omitempty"`
+}
+
+type ModelActionToolRequest struct {
+	Action string `json:"action"` // unload_ollama | swap_lane_primary | reset_policy | clear_route_history
+	NodeID string `json:"nodeId,omitempty"`
+	Port   int    `json:"port,omitempty"`
+	Model  string `json:"model,omitempty"`
+	LaneID string `json:"laneId,omitempty"`
 }
 
 type AIAssetsActionRequest struct {

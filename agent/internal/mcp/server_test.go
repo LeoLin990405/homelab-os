@@ -181,6 +181,9 @@ func (f *fakeBackend) ModelsRoute(_ context.Context, req ModelRouteToolRequest) 
 func (f *fakeBackend) ModelsPolicy(_ context.Context) (any, error) {
 	return map[string]any{"ok": true, "policy": map[string]any{"version": 1}}, nil
 }
+func (f *fakeBackend) ModelsAction(_ context.Context, req ModelActionToolRequest, _ registry.Actor) (any, error) {
+	return map[string]any{"ok": true, "action": req.Action}, nil
+}
 func (f *fakeBackend) AIAssetsStatus(_ context.Context) (any, error) {
 	return map[string]any{"ok": true, "nodes": []any{}, "mcpCatalog": []any{}, "skillCatalog": []any{}}, nil
 }
@@ -761,7 +764,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		t.Fatalf("read token calling homelab_ai_assets_status failed: %d %s", rec.Code, rec.Body.String())
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 82 {
-		t.Fatalf("expected 82 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 83 {
+		t.Fatalf("expected 83 total MCP tools for full token, got %d", got)
 	}
 }
