@@ -667,7 +667,46 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                     "processor": kind.upper(),
                 })
 
-    # 2b. On-demand Local OCR Engines (MinerU MPS + PaddleOCR CPU under ~/.leo-farm)
+    # 2b. On-demand Local OCR Engines (ocr-decision-0.8b + MinerU MPS + PaddleOCR CPU under ~/.leo-farm)
+    decision_dir = Path.home() / ".leo-farm/ocr-decision-0.8b"
+    if (decision_dir / "config.json").is_file():
+        active_dec = [
+            p for p in procs.values()
+            if ("ocr_decision.py" in p["cmd"].lower() and "homelab" not in p["cmd"].lower())
+        ]
+        d_rss = round(sum(p["rssMb"] for p in active_dec), 1)
+        d_cpu = round(sum(p["cpu"] for p in active_dec), 1)
+        engines.append({
+            "id": "ocr-decision",
+            "kind": "decision",
+            "label": "OCR Decision 0.8B (分诊门禁)",
+            "endpoint": "local://ocr-decision-0.8b",
+            "status": "online",
+            "rssMb": d_rss,
+            "cpuPct": d_cpu,
+            "loadedCount": 1 if active_dec else 0,
+            "installedCount": 1,
+            "installedModels": ["davanstrien/ocr-decision-0.8b (Qwen3.5-0.8B)"],
+        })
+        if active_dec:
+            loaded_models.append({
+                "engineId": "ocr-decision",
+                "engineKind": "decision",
+                "name": "ocr-decision-0.8b",
+                "vramGb": round(max(d_rss / 1024.0, 0.1), 2),
+                "processor": "Apple Silicon MPS (按需)",
+                "callerHint": "OCR MCP 前置分诊/后置质检",
+            })
+            active_callers.append({
+                "appName": "OCR MCP (Decision 0.8B)",
+                "pid": active_dec[0]["pid"],
+                "engineId": "ocr-decision",
+                "modelName": "ocr-decision-0.8b",
+                "state": "active",
+                "rssMb": d_rss,
+                "cpuPct": d_cpu,
+            })
+
     mineru_bin = Path.home() / ".local/bin/mineru-ocr"
     paddle_dir = Path.home() / ".leo-farm/paddleocr"
     if mineru_bin.exists():
