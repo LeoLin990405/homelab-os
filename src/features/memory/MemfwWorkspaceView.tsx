@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { tr } from "../../i18n/index.ts";
-import { useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
+import { telemetryStore, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
 import { KnowledgeMemoryPanel } from "../nas/KnowledgeMemoryPanel";
@@ -34,6 +34,8 @@ export function MemfwWorkspaceView({
     fetchMemfwOverview()
       .then((res) => {
         setOverview(res);
+        const nextPending = res.candidates?.remember ?? res.status?.pendingCandidates ?? 0;
+        telemetryStore.setMemfwPendingCandidates(nextPending);
         if (showToast) notify.success(tr("记忆库状态已刷新"));
       })
       .catch((e) => {

@@ -168,16 +168,16 @@ function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; activeTab:
   if (mod === "docker" || (mod === "machines" && route.tab === "updates")) {
     return {
       tabs: [
-        { id: "dom:docker-compute", label: tr("算力调度与作业") },
+        { id: "dom:docker-compute", label: tr("模型与算力调度") },
         { id: "dom:docker-k3s", label: tr("K3s 与容器") },
         { id: "dom:updates", label: tr("系统更新") },
       ],
       activeTab:
         mod === "machines" && route.tab === "updates"
           ? "dom:updates"
-          : route.tab === "compute"
-            ? "dom:docker-compute"
-            : "dom:docker-k3s",
+          : route.tab === "k3s" || route.tab === "containers"
+            ? "dom:docker-k3s"
+            : "dom:docker-compute",
     };
   }
   // Devices & Workspace Domain (machines + portal + local)
@@ -500,18 +500,18 @@ const ActiveModuleView = memo(function ActiveModuleView({
         />
       );
     case "docker":
-      if (route.tab === "compute") {
+      if (route.tab === "k3s" || route.tab === "containers") {
         return (
-          <ComputeSchedulerView
-            onSelectMachine={(id) => onOpenMachine(id)}
-            onOpenTerminal={(id) => onOpenTerminal(id)}
+          <DockerV5
+            initialScope={route.tab === "containers" ? "nas-docker" : "k3s"}
+            onDockerAction={onDockerAction}
           />
         );
       }
       return (
-        <DockerV5
-          initialScope={route.tab === "containers" ? "nas-docker" : "k3s"}
-          onDockerAction={onDockerAction}
+        <ComputeSchedulerView
+          onSelectMachine={(id) => onOpenMachine(id)}
+          onOpenTerminal={(id) => onOpenTerminal(id)}
         />
       );
     case "drive":
@@ -669,7 +669,7 @@ export function App() {
         return;
       }
       if (tabId === "dom:docker-k3s") {
-        navigate({ module: "docker", tab: "main", clientId: null });
+        navigate({ module: "docker", tab: "k3s", clientId: null });
         return;
       }
       if (tabId === "dom:docker-containers") {

@@ -49,6 +49,7 @@ class TelemetryStore {
   private failStreak = 0;
   private needsFull = false;
   private pendingHistoryRecovery = false;
+  private memfwPendingOverride: { value: number; expiresAt: number } | null = null;
 
   getState = (): TelemetryState => this.state;
 
@@ -167,10 +168,32 @@ class TelemetryStore {
           this.failStreak = 0;
           if (wantHistory) this.pendingHistoryRecovery = false;
           const isPaused = !this.state.live || this.state.pausedForSpeed;
+          let patchedSnap = nextSnap;
+          if (this.memfwPendingOverride) {
+            const ov = this.memfwPendingOverride;
+            const serverVal = nextSnap.spoke?.knowledge?.memfw?.pendingCandidates;
+            if (Date.now() > ov.expiresAt || serverVal === ov.value) {
+              this.memfwPendingOverride = null;
+            } else if (nextSnap.spoke?.knowledge?.memfw) {
+              patchedSnap = {
+                ...nextSnap,
+                spoke: {
+                  ...nextSnap.spoke,
+                  knowledge: {
+                    ...nextSnap.spoke.knowledge,
+                    memfw: {
+                      ...nextSnap.spoke.knowledge.memfw,
+                      pendingCandidates: ov.value,
+                    },
+                  },
+                },
+              };
+            }
+          }
           const finalSnap =
-            isPaused && nextSnap.freshness !== "paused"
-              ? { ...nextSnap, freshness: "paused" as const }
-              : nextSnap;
+            isPaused && patchedSnap.freshness !== "paused"
+              ? { ...patchedSnap, freshness: "paused" as const }
+              : patchedSnap;
           this.emit({
             snap: finalSnap,
             liveReady: true,
@@ -191,6 +214,31 @@ class TelemetryStore {
     this.activePromise = task;
     return task;
   }
+
+  /** Immediately sync sidebar memfw pending badge after candidate apply/reject (avoids 60s spoke lag). */
+  setMemfwPendingCandidates = (count: number): void => {
+    const clean = Math.max(0, Math.round(Number(count) || 0));
+    this.memfwPendingOverride = { value: clean, expiresAt: Date.now() + 90_000 };
+    const prev = this.state.snap;
+    const prevMemfw = prev.spoke?.knowledge?.memfw;
+    if (!prev.spoke || !prev.spoke.knowledge || !prevMemfw) return;
+    if (prevMemfw.pendingCandidates === clean) return;
+    this.emit({
+      snap: {
+        ...prev,
+        spoke: {
+          ...prev.spoke,
+          knowledge: {
+            ...prev.spoke.knowledge,
+            memfw: {
+              ...prevMemfw,
+              pendingCandidates: clean,
+            },
+          },
+        },
+      },
+    });
+  };
 
   /**
    * Single serialized fetch path shared by both periodic polling and manual refresh.
