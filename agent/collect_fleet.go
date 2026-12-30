@@ -284,9 +284,48 @@ func parsePrometheusBody(r io.Reader, wantMounts map[string]bool) scrapedNodeMet
 					m.services[unit] = "active"
 				}
 			}
+		case strings.HasPrefix(line, "windows_"):
+			parseWindowsMetricLine(line, &m)
 		}
 	}
 	return m
+}
+
+func parseWindowsMetricLine(line string, m *scrapedNodeMetrics) {
+	switch {
+	case strings.HasPrefix(line, "windows_memory_physical_total_bytes "):
+		if v, ok := parsePrometheusFloat(line); ok && v > 0 {
+			m.memTotal = v
+		}
+	case strings.HasPrefix(line, "windows_memory_physical_free_bytes "),
+		strings.HasPrefix(line, "windows_memory_available_bytes "):
+		if v, ok := parsePrometheusFloat(line); ok && v >= 0 {
+			m.memAvail = v
+		}
+	case strings.HasPrefix(line, "windows_system_boot_time_timestamp "),
+		strings.HasPrefix(line, "windows_system_system_up_time "):
+		if v, ok := parsePrometheusFloat(line); ok && v > 0 {
+			m.bootTime = v
+		}
+	case strings.HasPrefix(line, "windows_system_processor_queue_length "):
+		if v, ok := parsePrometheusFloat(line); ok && v >= 0 {
+			m.load1, m.hasLoad1 = v, true
+		}
+	case strings.HasPrefix(line, "windows_logical_disk_size_bytes{"):
+		vol := extractPromLabel(line, "volume")
+		if len(vol) == 2 && vol[1] == ':' {
+			if v, ok := parsePrometheusFloat(line); ok && v > m.volSize[vol] {
+				m.volSize[vol] = v
+			}
+		}
+	case strings.HasPrefix(line, "windows_logical_disk_free_bytes{"):
+		vol := extractPromLabel(line, "volume")
+		if len(vol) == 2 && vol[1] == ':' {
+			if v, ok := parsePrometheusFloat(line); ok && v > m.volAvail[vol] {
+				m.volAvail[vol] = v
+			}
+		}
+	}
 }
 
 func applyScrapedMetrics(m scrapedNodeMetrics, mountOrder []string, out *FleetNodeTelemetry) {
@@ -310,20 +349,26 @@ func applyScrapedMetrics(m scrapedNodeMetrics, mountOrder []string, out *FleetNo
 			out.MemUsedGB = &used
 		}
 	}
-	if sz := m.volSize["/"]; sz > 0 {
+	rootKey := "/"
+	if m.volSize[rootKey] <= 0 && m.volSize["C:"] > 0 {
+		rootKey = "C:"
+	}
+	if sz := m.volSize[rootKey]; sz > 0 {
 		tot := round1(sz / (1024 * 1024 * 1024))
 		out.DiskTotalGB = &tot
-		if av := m.volAvail["/"]; av >= 0 && av <= sz {
+		if av := m.volAvail[rootKey]; av >= 0 && av <= sz {
 			used := round1((sz - av) / (1024 * 1024 * 1024))
 			out.DiskUsedGB = &used
 		}
 	}
 	var vols []model.FleetVolumeTelemetry
+	seenVol := make(map[string]bool, len(mountOrder))
 	for _, mp := range mountOrder {
 		sz := m.volSize[mp]
 		if sz <= 0 {
 			continue
 		}
+		seenVol[mp] = true
 		av := m.volAvail[mp]
 		if av < 0 || av > sz {
 			av = 0
@@ -335,6 +380,29 @@ func applyScrapedMetrics(m scrapedNodeMetrics, mountOrder []string, out *FleetNo
 			TotalGB: round1(sz / (1024 * 1024 * 1024)),
 			UsedPct: round1(used * 100.0 / sz),
 		})
+	}
+	if len(vols) == 0 && len(m.volSize) > 0 {
+		keys := make([]string, 0, len(m.volSize))
+		for k := range m.volSize {
+			if !seenVol[k] && m.volSize[k] > 0 {
+				keys = append(keys, k)
+			}
+		}
+		sort.Strings(keys)
+		for _, mp := range keys {
+			sz := m.volSize[mp]
+			av := m.volAvail[mp]
+			if av < 0 || av > sz {
+				av = 0
+			}
+			used := sz - av
+			vols = append(vols, model.FleetVolumeTelemetry{
+				Mount:   mp,
+				UsedGB:  round1(used / (1024 * 1024 * 1024)),
+				TotalGB: round1(sz / (1024 * 1024 * 1024)),
+				UsedPct: round1(used * 100.0 / sz),
+			})
+		}
 	}
 	if len(vols) > 0 {
 		out.Volumes = vols

@@ -136,3 +136,39 @@ func TestRemoteFlapGraceHysteresis(t *testing.T) {
 		t.Fatalf("expected single miss after recovery to retain online state: %+v", afterRecover)
 	}
 }
+
+func TestProbeFleetNodesWindowsExporter(t *testing.T) {
+	boot := time.Now().Unix() - 7200
+	winSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "windows_memory_physical_total_bytes %d\n", 16*1024*1024*1024)
+		fmt.Fprintf(w, "windows_memory_physical_free_bytes %d\n", 10*1024*1024*1024)
+		fmt.Fprintf(w, "windows_logical_disk_size_bytes{volume=\"C:\"} %d\n", 120*1024*1024*1024)
+		fmt.Fprintf(w, "windows_logical_disk_free_bytes{volume=\"C:\"} %d\n", 45*1024*1024*1024)
+		fmt.Fprintf(w, "windows_logical_disk_size_bytes{volume=\"D:\"} %d\n", 140*1024*1024*1024)
+		fmt.Fprintf(w, "windows_logical_disk_free_bytes{volume=\"D:\"} %d\n", 130*1024*1024*1024)
+		fmt.Fprintf(w, "windows_logical_disk_size_bytes{volume=\"HarddiskVolume1\"} %d\n", 300*1024*1024)
+		fmt.Fprintf(w, "windows_logical_disk_free_bytes{volume=\"HarddiskVolume1\"} %d\n", 260*1024*1024)
+		fmt.Fprintf(w, "windows_system_boot_time_timestamp %d\n", boot)
+		fmt.Fprintf(w, "windows_system_processor_queue_length 1\n")
+	}))
+	defer winSrv.Close()
+
+	got := probeFleetNodes(context.Background(), []config.FleetNodeConfig{
+		{ID: "n305", Name: "Win11 N305", OS: "windows", Host: "127.0.0.1", MetricsURL: winSrv.URL},
+	})
+	if len(got) != 1 || !got[0].Online {
+		t.Fatalf("expected windows node online: %+v", got)
+	}
+	if got[0].MemTotalGB == nil || *got[0].MemTotalGB != 16 || got[0].MemUsedGB == nil || *got[0].MemUsedGB != 6 {
+		t.Fatalf("unexpected windows RAM: %+v", got[0])
+	}
+	if got[0].DiskTotalGB == nil || *got[0].DiskTotalGB != 120 || got[0].DiskUsedGB == nil || *got[0].DiskUsedGB != 75 {
+		t.Fatalf("unexpected windows C: disk: %+v", got[0])
+	}
+	if len(got[0].Volumes) != 2 || got[0].Volumes[0].Mount != "C:" || got[0].Volumes[1].Mount != "D:" {
+		t.Fatalf("expected C: and D: volumes only (no HarddiskVolume1): %+v", got[0].Volumes)
+	}
+	if got[0].UptimeSec < 7190 || got[0].Load1 == nil || *got[0].Load1 != 1 {
+		t.Fatalf("unexpected windows uptime/load: %+v", got[0])
+	}
+}

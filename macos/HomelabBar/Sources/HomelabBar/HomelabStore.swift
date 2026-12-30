@@ -63,15 +63,46 @@ final class HomelabStore: ObservableObject {
         return .healthy
     }
 
+    static func isLogicalServiceOrPeripheral(_ node: FleetNodeSummary) -> Bool {
+        let lowId = node.id.lowercased()
+        if lowId.hasSuffix("-lancedb") || lowId.hasSuffix("-ilo") || lowId == "gatus" {
+            return true
+        }
+        let group = (node.group ?? "").lowercased()
+        if group.contains("手机") || group.contains("phone") || group == "iot" {
+            return true
+        }
+        let tags = Set((node.tags ?? []).map { $0.lowercased() })
+        let nonHostTags: Set<String> = ["phone", "mobile", "ios", "android", "iot"]
+        return !tags.isDisjoint(with: nonHostTags)
+    }
+
+    var coreAlwaysOnNodes: [FleetNodeSummary] {
+        (overview?.fleet?.nodes ?? []).filter {
+            !Self.isLogicalServiceOrPeripheral($0) && ($0.powerMode ?? "").lowercased() != "on-demand"
+        }
+    }
+
+    var onDemandHostNodes: [FleetNodeSummary] {
+        (overview?.fleet?.nodes ?? []).filter {
+            !Self.isLogicalServiceOrPeripheral($0) && ($0.powerMode ?? "").lowercased() == "on-demand"
+        }
+    }
+
     var menuBarTitle: String {
         guard let gw = overview?.gateway else {
             return errorMessage != nil ? "离线" : "…"
         }
-        let online = overview?.fleet?.online ?? gw.fleetOnline ?? 0
-        let total = overview?.fleet?.total ?? gw.fleetTotal ?? 0
         if gw.wanOnline == false {
             return "WAN!"
         }
+        let core = coreAlwaysOnNodes
+        if !core.isEmpty {
+            let online = core.filter(\.online).count
+            return "\(online)/\(core.count)"
+        }
+        let online = overview?.fleet?.online ?? gw.fleetOnline ?? 0
+        let total = overview?.fleet?.total ?? gw.fleetTotal ?? 0
         if total > 0 {
             return "\(online)/\(total)"
         }
@@ -124,7 +155,7 @@ final class HomelabStore: ObservableObject {
     }
 
     var offlineAlwaysOnNodes: [FleetNodeSummary] {
-        (overview?.fleet?.nodes ?? []).filter { !$0.online && ($0.powerMode ?? "").lowercased() != "on-demand" }
+        coreAlwaysOnNodes.filter { !$0.online }
     }
 
     var keyProxyGroups: [ProxyGroupSummary] {

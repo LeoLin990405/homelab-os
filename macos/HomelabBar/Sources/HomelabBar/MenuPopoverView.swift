@@ -84,9 +84,21 @@ struct MenuPopoverView: View {
                     .font(.headline)
                 Spacer()
                 if let gw = store.overview?.gateway {
-                    Text("\(store.overview?.fleet?.online ?? gw.fleetOnline ?? 0)/\(store.overview?.fleet?.total ?? gw.fleetTotal ?? 0) 在线")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    let core = store.coreAlwaysOnNodes
+                    let onDemand = store.onDemandHostNodes
+                    if !core.isEmpty {
+                        let coreOnline = core.filter(\.online).count
+                        let odOnline = onDemand.filter(\.online).count
+                        Text(onDemand.isEmpty
+                             ? "常驻 \(coreOnline)/\(core.count)"
+                             : "常驻 \(coreOnline)/\(core.count) · 按需 \(odOnline)/\(onDemand.count)")
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("\(store.overview?.fleet?.online ?? gw.fleetOnline ?? 0)/\(store.overview?.fleet?.total ?? gw.fleetTotal ?? 0) 在线")
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Button {
                     Task { await store.refresh(forceEgress: false) }
