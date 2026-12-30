@@ -1299,12 +1299,37 @@ export interface ModelConnectedClient {
   activeRecently: boolean;
 }
 
+export interface ModelComputeGuardrails {
+  maxMemoryUsedPct: number;
+  maxVramPct: number;
+  maxSwapGb: number;
+  blockOnCriticalPressure: boolean;
+  blockOnSeriousThermal: boolean;
+}
+
+export interface ModelRouteLane {
+  id: string;
+  name: string;
+  priority: number;
+  apps: string[];
+  description?: string;
+  targets: ModelRouteTarget[];
+}
+
+export interface ModelRoutingPolicy {
+  version: number;
+  updatedAt: number;
+  guardrails: ModelComputeGuardrails;
+  lanes: ModelRouteLane[];
+}
+
 export interface ModelFleetResponse {
   ok: boolean;
   generatedAt: number;
   summary: ModelFleetSummary;
   nodes: ModelNodeSnapshot[];
   routing?: ModelLaneLiveStatus[];
+  policy?: ModelRoutingPolicy;
   connectedClients?: ModelConnectedClient[];
   recentRoutes?: ModelRouteEvent[];
 }
@@ -1320,6 +1345,13 @@ export function fetchManagedModels(signal?: AbortSignal): Promise<ModelFleetResp
 
 export function evaluateModelRoute(lane: string, callerApp = "web-console"): Promise<ModelRouteDecision> {
   return httpPost<ModelRouteDecision>("/api/v2/models/route", { lane, callerApp }, {
+    credentials: "same-origin",
+    timeoutMs: 8000,
+  });
+}
+
+export function saveModelRoutingPolicy(policy: ModelRoutingPolicy): Promise<{ ok: boolean; policy: ModelRoutingPolicy }> {
+  return httpPost<{ ok: boolean; policy: ModelRoutingPolicy }>("/api/v2/models/policy", policy as unknown as Record<string, unknown>, {
     credentials: "same-origin",
     timeoutMs: 8000,
   });

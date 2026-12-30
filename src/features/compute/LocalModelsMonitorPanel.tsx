@@ -4,12 +4,15 @@ import { tr } from "../../i18n/index.ts";
 import {
   evaluateModelRoute,
   fetchManagedModels,
+  saveModelRoutingPolicy,
+  type ModelComputeGuardrails,
   type ModelConnectedClient,
   type ModelFleetResponse,
   type ModelLaneLiveStatus,
   type ModelNodeSnapshot,
   type ModelRouteDecision,
   type ModelRouteEvent,
+  type ModelRoutingPolicy,
 } from "../../engine/api/controlPlaneApi";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
 
@@ -59,9 +62,44 @@ function humanAgoSec(tsMs: number): string {
   return tr("{0} 小时前", Math.floor(min / 60));
 }
 
-function RoutingWorkflowBoard({ lanes }: { lanes: ModelLaneLiveStatus[] }) {
+function RoutingWorkflowBoard({
+  lanes,
+  policy,
+  onPolicySaved,
+}: {
+  lanes: ModelLaneLiveStatus[];
+  policy?: ModelRoutingPolicy;
+  onPolicySaved: () => void;
+}) {
   const [simResult, setSimResult] = useState<ModelRouteDecision | null>(null);
   const [simLane, setSimLane] = useState<string>("");
+  const [showGuardrails, setShowGuardrails] = useState(false);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [saveMsg, setSaveMsg] = useState("");
+  const [draft, setDraft] = useState<ModelComputeGuardrails | null>(null);
+
+  const openGuardrails = useCallback(() => {
+    if (!showGuardrails && policy?.guardrails) {
+      setDraft({ ...policy.guardrails });
+      setSaveMsg("");
+    }
+    setShowGuardrails((v) => !v);
+  }, [showGuardrails, policy]);
+
+  const handleSaveGuardrails = useCallback(async () => {
+    if (!policy || !draft) return;
+    setSavingPolicy(true);
+    setSaveMsg("");
+    try {
+      await saveModelRoutingPolicy({ ...policy, guardrails: draft });
+      setSaveMsg(tr("保护红线已保存生效"));
+      onPolicySaved();
+    } catch (err) {
+      setSaveMsg(err instanceof Error ? err.message : tr("保存失败"));
+    } finally {
+      setSavingPolicy(false);
+    }
+  }, [policy, draft, onPolicySaved]);
 
   const runProbe = useCallback(async (laneId: string) => {
     setSimLane(laneId);
@@ -88,10 +126,78 @@ function RoutingWorkflowBoard({ lanes }: { lanes: ModelLaneLiveStatus[] }) {
             {tr("按任务意图自动路由 · 过载自动排队/降级")}
           </span>
         </div>
-        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          POST /api/v2/models/route
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            MCP: homelab_models_route
+          </span>
+          {policy?.guardrails && (
+            <button
+              type="button"
+              onClick={openGuardrails}
+              className="u5-btn u5-btn-ghost u5-btn-sm text-[11px]"
+            >
+              {showGuardrails ? tr("收起红线") : tr("算力红线调参")}
+            </button>
+          )}
+        </div>
       </div>
+
+      {showGuardrails && draft && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/45 px-3 py-2.5 text-[length:var(--u5-fs-xs)]">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1.5">
+              <span className="text-[var(--u5-ink-2)]">{tr("内存上限 %")}</span>
+              <input
+                type="number"
+                min={50}
+                max={98}
+                value={draft.maxMemoryUsedPct}
+                onChange={(e) => setDraft({ ...draft, maxMemoryUsedPct: Number(e.target.value) || 88 })}
+                className="u5-mono w-16 rounded border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-1.5 py-0.5 text-[var(--u5-ink)]"
+              />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span className="text-[var(--u5-ink-2)]">{tr("Swap 红线 GB")}</span>
+              <input
+                type="number"
+                min={1}
+                max={32}
+                step={0.5}
+                value={draft.maxSwapGb}
+                onChange={(e) => setDraft({ ...draft, maxSwapGb: Number(e.target.value) || 6 })}
+                className="u5-mono w-16 rounded border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-1.5 py-0.5 text-[var(--u5-ink)]"
+              />
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={draft.blockOnCriticalPressure}
+                onChange={(e) => setDraft({ ...draft, blockOnCriticalPressure: e.target.checked })}
+              />
+              <span className="text-[var(--u5-ink-2)]">{tr("高压自动降级")}</span>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={draft.blockOnSeriousThermal}
+                onChange={(e) => setDraft({ ...draft, blockOnSeriousThermal: e.target.checked })}
+              />
+              <span className="text-[var(--u5-ink-2)]">{tr("热节流自动降级")}</span>
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            {saveMsg && <span className="text-[11px] text-[var(--u5-ok)]">{saveMsg}</span>}
+            <button
+              type="button"
+              onClick={() => void handleSaveGuardrails()}
+              disabled={savingPolicy}
+              className="u5-btn u5-btn-primary u5-btn-sm text-[11px]"
+            >
+              {savingPolicy ? tr("保存中") : tr("保存策略")}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
         {lanes.map((lane) => {
@@ -263,24 +369,31 @@ function ConnectedClientsAndFeed({
               return (
                 <div
                   key={`${ev.ts}-${ev.callerApp}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                  className="flex flex-col gap-0.5 border-b border-[var(--u5-hairline)]/60 pb-1 last:border-b-0 last:pb-0 text-[11px]"
                 >
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="u5-mono shrink-0 text-[10px] text-[var(--u5-ink-3)]">
-                      {humanAgoSec(ev.ts)}
-                    </span>
-                    <span className="u5-mono shrink-0 rounded bg-[var(--u5-surface)] px-1 py-0.5 text-[10px] uppercase text-[var(--u5-ink-2)]">
-                      {ev.source}
-                    </span>
-                    <span className="font-medium text-[var(--u5-ink)]">{ev.callerApp}</span>
-                    <span className="text-[var(--u5-ink-3)]">·</span>
-                    <span className="u5-mono text-[var(--u5-ink-2)]">{ev.lane}</span>
-                    <span className="text-[var(--u5-ink-3)]">→</span>
-                    <span className="u5-mono truncate text-[var(--u5-ink)]">
-                      {humanNodeTag(ev.nodeId)} / {ev.model || "—"}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span className="u5-mono shrink-0 text-[10px] text-[var(--u5-ink-3)]">
+                        {humanAgoSec(ev.ts)}
+                      </span>
+                      <span className="u5-mono shrink-0 rounded bg-[var(--u5-surface)] px-1 py-0.5 text-[10px] uppercase text-[var(--u5-ink-2)]">
+                        {ev.source}
+                      </span>
+                      <span className="font-medium text-[var(--u5-ink)]">{ev.callerApp}</span>
+                      <span className="text-[var(--u5-ink-3)]">·</span>
+                      <span className="u5-mono text-[var(--u5-ink-2)]">{ev.lane}</span>
+                      <span className="text-[var(--u5-ink-3)]">→</span>
+                      <span className="u5-mono truncate text-[var(--u5-ink)]">
+                        {humanNodeTag(ev.nodeId)} / {ev.model || "—"}
+                      </span>
+                    </div>
+                    <span className={`u5-badge shrink-0 ${dec.cls}`}>{dec.label}</span>
                   </div>
-                  <span className={`u5-badge shrink-0 ${dec.cls}`}>{dec.label}</span>
+                  {ev.reason && (
+                    <div className="truncate pl-1 text-[10px] text-[var(--u5-ink-3)]" title={ev.reason}>
+                      {ev.reason}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -633,7 +746,13 @@ export function LocalModelsMonitorPanel() {
         </div>
       </div>
 
-      {routing.length > 0 && <RoutingWorkflowBoard lanes={routing} />}
+      {routing.length > 0 && (
+        <RoutingWorkflowBoard
+          lanes={routing}
+          policy={data?.policy}
+          onPolicySaved={() => void load(true)}
+        />
+      )}
 
       <ConnectedClientsAndFeed clients={connectedClients} events={recentRoutes} />
 
