@@ -261,7 +261,7 @@ func TestExecuteModelActionsSwapResetClearAndUnload(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
-	ures, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "unload_ollama", NodeID: "m4a", Model: "qwen3:4b"}, srv.URL)
+	ures, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "unload_ollama", NodeID: "m4a", Model: "qwen3.5:4b"}, srv.URL)
 	if err != nil || !ures.OK || !hit {
 		t.Fatalf("expected unload_ollama success, got %+v err=%v hit=%v", ures, err, hit)
 	}

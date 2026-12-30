@@ -103,7 +103,7 @@ func defaultM5ResidentLanes() []ModelRouteLane {
 			Apps: []string{"Conductor", "Orca", "Blurt"}, Description: "高频意图判别与路由门禁，优先由 24x7 M4a Metal Q4 常驻承接，释放 M5 显存",
 			Targets: []ModelRouteTarget{
 				{NodeID: "m4a", EngineID: "sensenova-8095", Model: "SenseNova-Decision-4B-Q4_K_M", Endpoint: "http://100.94.112.1:8095/v1/systemone", Tier: "L0_resident", Workload: "decision", EstimatedVRAMGB: 3.5, Note: "M4a 24x7 Metal Q4 常驻决策门禁"},
-				{NodeID: "m4a", EngineID: "ollama-11444", Model: "qwen3:4b", Endpoint: "http://100.94.112.1:11444", Tier: "L3_light", Workload: "decision", EstimatedVRAMGB: 2.5, Note: "M4a 24x7 兜底"},
+				{NodeID: "m4a", EngineID: "ollama-11444", Model: "qwen3.5:4b", Endpoint: "http://100.94.112.1:11444", Tier: "L3_light", Workload: "decision", EstimatedVRAMGB: 3.5, Note: "M4a 24x7 兜底"},
 				{NodeID: "m5", EngineID: "sensenova-8095", Model: "SenseNova-Decision-4B", Endpoint: "http://127.0.0.1:8095/v1/systemone", Tier: "L0_resident", Workload: "decision", EstimatedVRAMGB: 8, Note: "M5 本地备选"},
 			},
 		},
@@ -157,8 +157,8 @@ func defaultFleetScheduledLanes() []ModelRouteLane {
 			ID: "light_background", Name: "24x7 轻量巡检与定时摘要", Priority: 20,
 			Apps: []string{"Homelab OS", "自动化脚本", "后台批处理"}, Description: "低功耗常驻任务优先走 M4a，不唤醒/不抢占 M5 重槽",
 			Targets: []ModelRouteTarget{
-				{NodeID: "m4a", EngineID: "ollama-11444", Model: "qwen3:4b", Endpoint: "http://100.94.112.1:11444", Tier: "L3_light", Workload: "batch_distill", EstimatedVRAMGB: 2.5, Note: "M4a 24x7 轻量主力"},
-				{NodeID: "m5", EngineID: "ollama-11434", Model: "qwen3:4b", Endpoint: "http://127.0.0.1:11434", Tier: "L3_light", RequireLease: true, Workload: "batch_distill", EstimatedVRAMGB: 2.5, Note: "M5 低优排队兜底（高优任务随时插队）"},
+				{NodeID: "m4a", EngineID: "ollama-11444", Model: "qwen3.5:4b", Endpoint: "http://100.94.112.1:11444", Tier: "L3_light", Workload: "batch_distill", EstimatedVRAMGB: 3.5, Note: "M4a 24x7 新一代轻量主力 (256K + 多模态)"},
+				{NodeID: "cloud", EngineID: "deepseek", Model: "deepseek-chat", Endpoint: "https://api.deepseek.com", Tier: "cloud", Note: "M4a 离线时自动回退云端，不抢占 M5 重槽"},
 			},
 		},
 	}
