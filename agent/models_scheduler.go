@@ -145,6 +145,14 @@ func defaultFleetScheduledLanes() []ModelRouteLane {
 			},
 		},
 		{
+			ID: "ocr_document", Name: "本地 OCR 视觉解析", Priority: 40,
+			Apps: []string{"OCR MCP", "MinerU", "PaddleOCR"}, Description: "MinerU MPS 视觉大模型走 M5 重槽排队防撞车，高压时可降级 CPU PaddleOCR",
+			Targets: []ModelRouteTarget{
+				{NodeID: "m5", EngineID: "ocr-mineru", Model: "MinerU-4.5.2 (MPS)", Endpoint: "local://mineru-ocr", Tier: "L1_heavy", RequireLease: true, Workload: "batch_distill", EstimatedVRAMGB: 14, Note: "M5 本地 MinerU 视觉解析（走 sa-gpu-lease）"},
+				{NodeID: "m5", EngineID: "ocr-paddle", Model: "PaddleOCR (CPU)", Endpoint: "local://paddleocr", Tier: "L3_light", RequireLease: false, Workload: "batch_distill", EstimatedVRAMGB: 2, Note: "GPU 繁忙或高压时降级 CPU 扫描"},
+			},
+		},
+		{
 			ID: "light_background", Name: "24x7 轻量巡检与定时摘要", Priority: 20,
 			Apps: []string{"Homelab OS", "自动化脚本", "后台批处理"}, Description: "低功耗常驻任务优先走 M4a，不唤醒/不抢占 M5 重槽",
 			Targets: []ModelRouteTarget{
@@ -496,6 +504,9 @@ func normalizeCallerAppKey(raw string) string {
 	if strings.HasPrefix(s, "blurt") {
 		return "blurt"
 	}
+	if strings.HasPrefix(s, "ocr") || strings.Contains(s, "mineru") {
+		return "ocr"
+	}
 	if strings.HasPrefix(s, "openclaw") {
 		return "openclaw"
 	}
@@ -508,6 +519,8 @@ func friendlyCallerClientLabel(key string) string {
 		return "Orca / Conductor"
 	case "blurt":
 		return "Blurt 口喷机"
+	case "ocr":
+		return "OCR MCP (MinerU/Paddle)"
 	case "openclaw":
 		return "OpenClaw"
 	case "console-probe":

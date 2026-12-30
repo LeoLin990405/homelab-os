@@ -667,6 +667,77 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                     "processor": kind.upper(),
                 })
 
+    # 2b. On-demand Local OCR Engines (MinerU MPS + PaddleOCR CPU under ~/.leo-farm)
+    mineru_bin = Path.home() / ".local/bin/mineru-ocr"
+    paddle_dir = Path.home() / ".leo-farm/paddleocr"
+    if mineru_bin.exists():
+        active_mineru = [
+            p for p in procs.values()
+            if ("mineru" in p["cmd"].lower() and "homelab" not in p["cmd"].lower() and "server.py" not in p["cmd"].lower())
+        ]
+        m_rss = round(sum(p["rssMb"] for p in active_mineru), 1)
+        m_cpu = round(sum(p["cpu"] for p in active_mineru), 1)
+        engines.append({
+            "id": "ocr-mineru",
+            "kind": "ocr",
+            "label": "OCR MinerU (MPS 按需)",
+            "endpoint": "local://mineru-ocr",
+            "status": "online",
+            "rssMb": m_rss,
+            "cpuPct": m_cpu,
+            "loadedCount": 1 if active_mineru else 0,
+            "installedCount": 1,
+            "installedModels": ["MinerU-4.5.2 (MPS)"],
+        })
+        if active_mineru:
+            loaded_models.append({
+                "engineId": "ocr-mineru",
+                "engineKind": "ocr",
+                "name": "MinerU-4.5.2 (MPS)",
+                "vramGb": round(max(m_rss / 1024.0, 0.1), 2),
+                "processor": "Apple Silicon MPS",
+                "callerHint": "OCR MCP 文档解析",
+            })
+            active_callers.append({
+                "appName": "OCR MCP (MinerU)",
+                "pid": active_mineru[0]["pid"],
+                "engineId": "ocr-mineru",
+                "modelName": "MinerU-4.5.2 (MPS)",
+                "state": "active",
+                "rssMb": m_rss,
+                "cpuPct": m_cpu,
+            })
+
+    if paddle_dir.is_dir():
+        active_paddle = [
+            p for p in procs.values()
+            if (("paddleocr-pdf" in p["cmd"].lower() or "paddle_image.py" in p["cmd"].lower()) and "homelab" not in p["cmd"].lower())
+        ]
+        p_rss = round(sum(p["rssMb"] for p in active_paddle), 1)
+        p_cpu = round(sum(p["cpu"] for p in active_paddle), 1)
+        engines.append({
+            "id": "ocr-paddle",
+            "kind": "ocr",
+            "label": "OCR PaddleOCR (CPU 按需)",
+            "endpoint": "local://paddleocr",
+            "status": "online",
+            "rssMb": p_rss,
+            "cpuPct": p_cpu,
+            "loadedCount": 1 if active_paddle else 0,
+            "installedCount": 1,
+            "installedModels": ["PaddleOCR (CPU)"],
+        })
+        if active_paddle:
+            active_callers.append({
+                "appName": "OCR MCP (PaddleOCR)",
+                "pid": active_paddle[0]["pid"],
+                "engineId": "ocr-paddle",
+                "modelName": "PaddleOCR (CPU)",
+                "state": "active",
+                "rssMb": p_rss,
+                "cpuPct": p_cpu,
+            })
+
     # 3. Live App -> Model Caller Attribution via ESTABLISHED TCP connections on watched model ports
     if watched_ports:
         est_txt = run_cmd(["lsof", "-nP", "-iTCP", "-sTCP:ESTABLISHED"], timeout=4.0)

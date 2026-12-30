@@ -104,6 +104,8 @@ func TestEvaluateModelRouteCrossMachineAndFailover(t *testing.T) {
 					{ID: "sensenova-8095", Kind: "decision", Label: "SenseNova 决策门禁", Port: 8095, Status: "online"},
 					{ID: "ollama-11444", Kind: "ollama", Label: "Ollama 嵌入专用", Port: 11444, Status: "online"},
 					{ID: "ollama-11434", Kind: "ollama", Label: "Ollama 本地推理", Port: 11434, Status: "online"},
+					{ID: "ocr-mineru", Kind: "ocr", Label: "OCR MinerU (MPS)", Status: "online"},
+					{ID: "ocr-paddle", Kind: "ocr", Label: "OCR PaddleOCR (CPU)", Status: "online"},
 				},
 				GPUBudget: &ModelGPUBudget{
 					MaxTotalVRAMGB:         48,
@@ -177,19 +179,30 @@ func TestEvaluateModelRouteCrossMachineAndFailover(t *testing.T) {
 		t.Fatalf("expected embedding failover to m5 when m4a stale, got %+v", embFailover)
 	}
 
-	// 6. Route history store persists MCP/HTTP calls and aggregates connected clients (Orca + Blurt).
+	// 6. OCR document lane uses M5 MinerU (requireLease) when free, and queues when M5 heavy slot is busy.
+	ocrFree := EvaluateModelRoute(ModelRouteRequest{Lane: "ocr_document", CallerApp: "ocr-mcp"}, fleet, policy, now)
+	if !ocrFree.OK || ocrFree.Decision != "local_direct" || ocrFree.Selected == nil || ocrFree.Selected.EngineID != "ocr-mineru" || !ocrFree.Selected.RequireLease {
+		t.Fatalf("expected ocr_document on m5 ocr-mineru with lease, got %+v", ocrFree)
+	}
+	ocrBusy := EvaluateModelRoute(ModelRouteRequest{Lane: "ocr_document", CallerApp: "ocr-mcp"}, fleetBusy, policy, now)
+	if !ocrBusy.OK || ocrBusy.Decision != "local_queued" {
+		t.Fatalf("expected ocr_document local_queued when M5 heavy slot busy, got %+v", ocrBusy)
+	}
+
+	// 7. Route history store persists MCP/HTTP calls and aggregates connected clients (Orca + Blurt + OCR).
 	histDir := t.TempDir()
 	hs := &modelRouteHistoryStore{}
 	hs.Record(histDir, "mcp", "orca", heavy, now)
 	hs.Record(histDir, "mcp", "blurt", omni, now.Add(2*time.Second))
 	hs.Record(histDir, "mcp", "orca-audit", emb, now.Add(4*time.Second))
+	hs.Record(histDir, "mcp", "ocr-mcp", ocrFree, now.Add(5*time.Second))
 
 	hsReloaded := &modelRouteHistoryStore{}
-	clients, events := hsReloaded.Snapshot(histDir, now.Add(5*time.Second))
-	if len(events) != 3 || len(clients) != 2 {
-		t.Fatalf("expected 2 clients (orca, blurt) and 3 events, got clients=%+v events=%d", clients, len(events))
+	clients, events := hsReloaded.Snapshot(histDir, now.Add(6*time.Second))
+	if len(events) != 4 || len(clients) != 3 {
+		t.Fatalf("expected 3 clients (ocr, orca, blurt) and 4 events, got clients=%+v events=%d", clients, len(events))
 	}
-	if clients[0].CallerApp != "orca" || clients[0].TotalCalls != 2 || clients[0].DirectCount != 2 {
-		t.Fatalf("unexpected first client aggregation: %+v", clients[0])
+	if clients[0].CallerApp != "ocr" || clients[0].Label != "OCR MCP (MinerU/Paddle)" {
+		t.Fatalf("unexpected ocr client aggregation: %+v", clients[0])
 	}
 }

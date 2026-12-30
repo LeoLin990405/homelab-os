@@ -670,7 +670,7 @@ var allTools = []struct {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"lane":               map[string]any{"type": "string", "enum": []string{"decision", "omni_realtime", "voice_dictation", "heavy_reasoning", "embedding", "light_background"}},
+					"lane":               map[string]any{"type": "string", "enum": []string{"decision", "omni_realtime", "voice_dictation", "heavy_reasoning", "embedding", "ocr_document", "light_background"}},
 					"callerApp":          map[string]any{"type": "string", "maxLength": 64},
 					"preferNode":         map[string]any{"type": "string", "enum": []string{"m5", "m4a"}},
 					"estimatedVramGb":    map[string]any{"type": "number", "minimum": 0, "maximum": 128},
