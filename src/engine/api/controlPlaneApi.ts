@@ -1268,12 +1268,45 @@ export interface ModelFleetSummary {
   recentErrors: number;
 }
 
+export interface ModelRouteEvent {
+  ts: number;
+  callerApp: string;
+  source: "mcp" | "http" | string;
+  lane: string;
+  laneName?: string;
+  decision: string;
+  nodeId?: string;
+  engineId?: string;
+  model?: string;
+  requireLease: boolean;
+  reason?: string;
+}
+
+export interface ModelConnectedClient {
+  callerApp: string;
+  label: string;
+  sources: string[];
+  lanes: string[];
+  totalCalls: number;
+  directCount: number;
+  queuedCount: number;
+  cloudCount: number;
+  lastSeenAt: number;
+  lastLane?: string;
+  lastDecision?: string;
+  lastNodeId?: string;
+  lastModel?: string;
+  activeRecently: boolean;
+}
+
 export interface ModelFleetResponse {
   ok: boolean;
   generatedAt: number;
   summary: ModelFleetSummary;
   nodes: ModelNodeSnapshot[];
   routing?: ModelLaneLiveStatus[];
+  connectedClients?: ModelConnectedClient[];
+  recentRoutes?: ModelRouteEvent[];
 }
 
 export function fetchManagedModels(signal?: AbortSignal): Promise<ModelFleetResponse> {

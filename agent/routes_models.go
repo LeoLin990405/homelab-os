@@ -17,6 +17,7 @@ func buildModelsStatusSnapshot(a *Agent) ModelFleetSnapshot {
 	pol := globalModelPolicy.Load(a.life.cfg.DataDir)
 	snap.Policy = &pol
 	snap.Routing = buildLiveRoutingSummary(snap, pol, now)
+	snap.ConnectedClients, snap.RecentRoutes = globalModelRouteHistory.Snapshot(a.life.cfg.DataDir, now)
 	return snap
 }
 
@@ -77,6 +78,7 @@ func (h servicesRoutes) handleV2ModelsRoute(w http.ResponseWriter, r *http.Reque
 	fleet := globalModelMonitor.Snapshot(h.a.life.cfg.DataDir, now)
 	pol := globalModelPolicy.Load(h.a.life.cfg.DataDir)
 	dec := EvaluateModelRoute(req, fleet, pol, now)
+	globalModelRouteHistory.Record(h.a.life.cfg.DataDir, "http", req.CallerApp, dec, now)
 	selectedNode := ""
 	if dec.Selected != nil {
 		selectedNode = dec.Selected.NodeID
@@ -131,13 +133,15 @@ func (b aiBackend) ModelsRoute(_ context.Context, req mcp.ModelRouteToolRequest)
 	now := time.Now()
 	fleet := globalModelMonitor.Snapshot(b.a.life.cfg.DataDir, now)
 	pol := globalModelPolicy.Load(b.a.life.cfg.DataDir)
-	return EvaluateModelRoute(ModelRouteRequest{
+	dec := EvaluateModelRoute(ModelRouteRequest{
 		Lane:               req.Lane,
 		CallerApp:          req.CallerApp,
 		EstimatedVRAMGB:    req.EstimatedVRAMGB,
 		PreferNode:         req.PreferNode,
 		AllowCloudFallback: req.AllowCloudFallback,
-	}, fleet, pol, now), nil
+	}, fleet, pol, now)
+	globalModelRouteHistory.Record(b.a.life.cfg.DataDir, "mcp", req.CallerApp, dec, now)
+	return dec, nil
 }
 
 func (b aiBackend) ModelsPolicy(_ context.Context) (any, error) {

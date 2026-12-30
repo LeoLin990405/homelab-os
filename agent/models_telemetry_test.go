@@ -176,4 +176,20 @@ func TestEvaluateModelRouteCrossMachineAndFailover(t *testing.T) {
 	if !embFailover.OK || embFailover.Selected == nil || embFailover.Selected.NodeID != "m5" {
 		t.Fatalf("expected embedding failover to m5 when m4a stale, got %+v", embFailover)
 	}
+
+	// 6. Route history store persists MCP/HTTP calls and aggregates connected clients (Orca + Blurt).
+	histDir := t.TempDir()
+	hs := &modelRouteHistoryStore{}
+	hs.Record(histDir, "mcp", "orca", heavy, now)
+	hs.Record(histDir, "mcp", "blurt", omni, now.Add(2*time.Second))
+	hs.Record(histDir, "mcp", "orca-audit", emb, now.Add(4*time.Second))
+
+	hsReloaded := &modelRouteHistoryStore{}
+	clients, events := hsReloaded.Snapshot(histDir, now.Add(5*time.Second))
+	if len(events) != 3 || len(clients) != 2 {
+		t.Fatalf("expected 2 clients (orca, blurt) and 3 events, got clients=%+v events=%d", clients, len(events))
+	}
+	if clients[0].CallerApp != "orca" || clients[0].TotalCalls != 2 || clients[0].DirectCount != 2 {
+		t.Fatalf("unexpected first client aggregation: %+v", clients[0])
+	}
 }

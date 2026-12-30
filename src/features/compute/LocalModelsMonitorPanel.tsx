@@ -4,10 +4,12 @@ import { tr } from "../../i18n/index.ts";
 import {
   evaluateModelRoute,
   fetchManagedModels,
+  type ModelConnectedClient,
   type ModelFleetResponse,
   type ModelLaneLiveStatus,
   type ModelNodeSnapshot,
   type ModelRouteDecision,
+  type ModelRouteEvent,
 } from "../../engine/api/controlPlaneApi";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
 
@@ -171,6 +173,118 @@ function RoutingWorkflowBoard({ lanes }: { lanes: ModelLaneLiveStatus[] }) {
               {simResult.leaseCommand}
             </span>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ConnectedClientsAndFeed({
+  clients,
+  events,
+}: {
+  clients: ModelConnectedClient[];
+  events: ModelRouteEvent[];
+}) {
+  return (
+    <div className="flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+            {tr("已接入 AI 客户端与实时调度流水")}
+          </span>
+          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {tr("Orca · Blurt · CLI 经 MCP / HTTP 实时问路记录")}
+          </span>
+        </div>
+        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+          {tr("{0} 个客户端 · {1} 条近期调度", clients.length, events.length)}
+        </span>
+      </div>
+
+      {clients.length === 0 ? (
+        <div className="rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/40 px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+          {tr("尚未收到外部客户端（Orca / Blurt / CLI）的 MCP 调度请求；首次调用 homelab_models_route 后将自动在此展示")}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+          {clients.map((c) => {
+            const dec = humanRouteDecision(c.lastDecision || "local_direct");
+            return (
+              <div
+                key={c.callerApp}
+                className="flex min-w-0 flex-col gap-1.5 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/35 p-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        c.activeRecently ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-ink-3)]"
+                      }`}
+                    />
+                    <span className="truncate text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
+                      {c.label}
+                    </span>
+                    {c.sources.map((s) => (
+                      <span
+                        key={s}
+                        className="u5-mono rounded bg-[var(--u5-blue-soft)] px-1 py-0.5 text-[10px] font-semibold uppercase text-[var(--u5-blue)]"
+                      >
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                  <span className={`u5-badge shrink-0 ${dec.cls}`}>{dec.label}</span>
+                </div>
+                <div className="u5-mono flex flex-wrap items-center justify-between gap-1 text-[11px] text-[var(--u5-ink-2)]">
+                  <span className="truncate">
+                    {humanNodeTag(c.lastNodeId)} → {c.lastModel || c.lastLane || "—"}
+                  </span>
+                  <span className="shrink-0 text-[var(--u5-ink-3)]">{humanAgoSec(c.lastSeenAt)}</span>
+                </div>
+                <div className="u5-mono flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--u5-ink-3)]">
+                  <span>
+                    {tr("累计 {0} 次（直连 {1} · 排队 {2} · 云端 {3}）", c.totalCalls, c.directCount, c.queuedCount, c.cloudCount)}
+                  </span>
+                  <span className="truncate">{c.lanes.join(", ")}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {events.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/25 p-2.5">
+          <div className="text-[11px] font-semibold text-[var(--u5-ink-2)]">{tr("近期调度决策流水")}</div>
+          <div className="flex flex-col gap-1">
+            {events.slice(0, 8).map((ev, idx) => {
+              const dec = humanRouteDecision(ev.decision);
+              return (
+                <div
+                  key={`${ev.ts}-${ev.callerApp}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="u5-mono shrink-0 text-[10px] text-[var(--u5-ink-3)]">
+                      {humanAgoSec(ev.ts)}
+                    </span>
+                    <span className="u5-mono shrink-0 rounded bg-[var(--u5-surface)] px-1 py-0.5 text-[10px] uppercase text-[var(--u5-ink-2)]">
+                      {ev.source}
+                    </span>
+                    <span className="font-medium text-[var(--u5-ink)]">{ev.callerApp}</span>
+                    <span className="text-[var(--u5-ink-3)]">·</span>
+                    <span className="u5-mono text-[var(--u5-ink-2)]">{ev.lane}</span>
+                    <span className="text-[var(--u5-ink-3)]">→</span>
+                    <span className="u5-mono truncate text-[var(--u5-ink)]">
+                      {humanNodeTag(ev.nodeId)} / {ev.model || "—"}
+                    </span>
+                  </div>
+                  <span className={`u5-badge shrink-0 ${dec.cls}`}>{dec.label}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
@@ -474,6 +588,8 @@ export function LocalModelsMonitorPanel() {
 
   const nodes = data?.nodes ?? [];
   const routing = data?.routing ?? [];
+  const connectedClients = data?.connectedClients ?? [];
+  const recentRoutes = data?.recentRoutes ?? [];
   const sum = data?.summary;
 
   return (
@@ -518,6 +634,8 @@ export function LocalModelsMonitorPanel() {
       </div>
 
       {routing.length > 0 && <RoutingWorkflowBoard lanes={routing} />}
+
+      <ConnectedClientsAndFeed clients={connectedClients} events={recentRoutes} />
 
       {loadErr && nodes.length === 0 ? (
         <div className="py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{loadErr}</div>

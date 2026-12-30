@@ -171,12 +171,14 @@ type ModelFleetSummary struct {
 
 // ModelFleetSnapshot is returned by GET /api/v2/models and MCP homelab_models_status.
 type ModelFleetSnapshot struct {
-	OK          bool                  `json:"ok"`
-	GeneratedAt int64                 `json:"generatedAt"`
-	Summary     ModelFleetSummary     `json:"summary"`
-	Nodes       []ModelNodeSnapshot   `json:"nodes"`
-	Routing     []ModelLaneLiveStatus `json:"routing,omitempty"`
-	Policy      *ModelRoutingPolicy   `json:"policy,omitempty"`
+	OK               bool                   `json:"ok"`
+	GeneratedAt      int64                  `json:"generatedAt"`
+	Summary          ModelFleetSummary      `json:"summary"`
+	Nodes            []ModelNodeSnapshot    `json:"nodes"`
+	Routing          []ModelLaneLiveStatus  `json:"routing,omitempty"`
+	Policy           *ModelRoutingPolicy    `json:"policy,omitempty"`
+	ConnectedClients []ModelConnectedClient `json:"connectedClients,omitempty"`
+	RecentRoutes     []ModelRouteEvent      `json:"recentRoutes,omitempty"`
 }
 
 // ModelIngestResult summarizes side effects of ingesting a node snapshot.

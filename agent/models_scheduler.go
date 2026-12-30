@@ -440,3 +440,199 @@ func buildLiveRoutingSummary(fleet ModelFleetSnapshot, policy ModelRoutingPolicy
 	}
 	return out
 }
+
+const modelRouteHistoryLimit = 60
+
+// ModelRouteEvent records one real routing call issued by an external app (Orca, Blurt, CLI, etc.).
+type ModelRouteEvent struct {
+	TS           int64  `json:"ts"`
+	CallerApp    string `json:"callerApp"`
+	Source       string `json:"source"` // mcp | http
+	Lane         string `json:"lane"`
+	LaneName     string `json:"laneName,omitempty"`
+	Decision     string `json:"decision"`
+	NodeID       string `json:"nodeId,omitempty"`
+	EngineID     string `json:"engineId,omitempty"`
+	Model        string `json:"model,omitempty"`
+	RequireLease bool   `json:"requireLease"`
+	Reason       string `json:"reason,omitempty"`
+}
+
+// ModelConnectedClient summarizes an integrated AI client's live MCP/HTTP routing activity.
+type ModelConnectedClient struct {
+	CallerApp       string   `json:"callerApp"`
+	Label           string   `json:"label"`
+	Sources         []string `json:"sources"`
+	Lanes           []string `json:"lanes"`
+	TotalCalls      int      `json:"totalCalls"`
+	DirectCount     int      `json:"directCount"`
+	QueuedCount     int      `json:"queuedCount"`
+	CloudCount      int      `json:"cloudCount"`
+	LastSeenAt      int64    `json:"lastSeenAt"`
+	LastLane        string   `json:"lastLane,omitempty"`
+	LastDecision    string   `json:"lastDecision,omitempty"`
+	LastNodeID      string   `json:"lastNodeId,omitempty"`
+	LastModel       string   `json:"lastModel,omitempty"`
+	ActiveRecently  bool     `json:"activeRecently"`
+}
+
+type modelRouteHistoryStore struct {
+	mu        sync.RWMutex
+	loadedDir string
+	loaded    bool
+	events    []ModelRouteEvent
+}
+
+var globalModelRouteHistory = &modelRouteHistoryStore{}
+
+func normalizeCallerAppKey(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return "unknown"
+	}
+	if strings.HasPrefix(s, "orca") || strings.Contains(s, "conductor") {
+		return "orca"
+	}
+	if strings.HasPrefix(s, "blurt") {
+		return "blurt"
+	}
+	if strings.HasPrefix(s, "openclaw") {
+		return "openclaw"
+	}
+	return s
+}
+
+func friendlyCallerClientLabel(key string) string {
+	switch key {
+	case "orca":
+		return "Orca / Conductor"
+	case "blurt":
+		return "Blurt 口喷机"
+	case "openclaw":
+		return "OpenClaw"
+	case "console-probe":
+		return "Homelab OS 控制台"
+	default:
+		return key
+	}
+}
+
+func (h *modelRouteHistoryStore) ensureLoadedLocked(dataDir string) {
+	dir := strings.TrimSpace(dataDir)
+	if h.loaded && h.loadedDir == dir {
+		return
+	}
+	h.loadedDir = dir
+	h.loaded = true
+	h.events = nil
+	if dir == "" {
+		return
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "models-route-history.json"))
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	var saved []ModelRouteEvent
+	if err := json.Unmarshal(raw, &saved); err == nil {
+		if len(saved) > modelRouteHistoryLimit {
+			saved = saved[:modelRouteHistoryLimit]
+		}
+		h.events = saved
+	}
+}
+
+func (h *modelRouteHistoryStore) Record(dataDir, source, callerApp string, dec ModelRouteDecision, now time.Time) {
+	caller := strings.TrimSpace(callerApp)
+	if caller == "" {
+		caller = "anonymous"
+	}
+	ev := ModelRouteEvent{
+		TS:        now.UnixMilli(),
+		CallerApp: caller,
+		Source:    source,
+		Lane:      dec.Lane,
+		LaneName:  dec.LaneName,
+		Decision:  dec.Decision,
+		Reason:    dec.Reason,
+	}
+	if dec.Selected != nil {
+		ev.NodeID = dec.Selected.NodeID
+		ev.EngineID = dec.Selected.EngineID
+		ev.Model = dec.Selected.Model
+		ev.RequireLease = dec.Selected.RequireLease
+	}
+
+	h.mu.Lock()
+	h.ensureLoadedLocked(dataDir)
+	h.events = append([]ModelRouteEvent{ev}, h.events...)
+	if len(h.events) > modelRouteHistoryLimit {
+		h.events = h.events[:modelRouteHistoryLimit]
+	}
+	dir := strings.TrimSpace(dataDir)
+	if dir != "" {
+		if raw, err := json.Marshal(h.events); err == nil {
+			_ = atomicWriteFile(filepath.Join(dir, "models-route-history.json"), raw, 0o600)
+		}
+	}
+	h.mu.Unlock()
+}
+
+func (h *modelRouteHistoryStore) Snapshot(dataDir string, now time.Time) ([]ModelConnectedClient, []ModelRouteEvent) {
+	h.mu.Lock()
+	h.ensureLoadedLocked(dataDir)
+	events := append([]ModelRouteEvent(nil), h.events...)
+	h.mu.Unlock()
+
+	nowMs := now.UnixMilli()
+	byKey := make(map[string]*ModelConnectedClient)
+	order := make([]string, 0, 8)
+	srcSeen := make(map[string]map[string]bool)
+	laneSeen := make(map[string]map[string]bool)
+
+	for _, ev := range events {
+		k := normalizeCallerAppKey(ev.CallerApp)
+		c, ok := byKey[k]
+		if !ok {
+			c = &ModelConnectedClient{
+				CallerApp:      k,
+				Label:          friendlyCallerClientLabel(k),
+				LastSeenAt:     ev.TS,
+				LastLane:       ev.Lane,
+				LastDecision:   ev.Decision,
+				LastNodeID:     ev.NodeID,
+				LastModel:      ev.Model,
+				ActiveRecently: nowMs-ev.TS <= 30*60*1000,
+			}
+			byKey[k] = c
+			order = append(order, k)
+			srcSeen[k] = make(map[string]bool)
+			laneSeen[k] = make(map[string]bool)
+		}
+		c.TotalCalls++
+		switch ev.Decision {
+		case "local_direct":
+			c.DirectCount++
+		case "local_queued":
+			c.QueuedCount++
+		case "cloud_fallback":
+			c.CloudCount++
+		}
+		if ev.Source != "" && !srcSeen[k][ev.Source] {
+			srcSeen[k][ev.Source] = true
+			c.Sources = append(c.Sources, ev.Source)
+		}
+		if ev.Lane != "" && !laneSeen[k][ev.Lane] {
+			laneSeen[k][ev.Lane] = true
+			c.Lanes = append(c.Lanes, ev.Lane)
+		}
+	}
+
+	clients := make([]ModelConnectedClient, 0, len(order))
+	for _, k := range order {
+		clients = append(clients, *byKey[k])
+	}
+	if len(events) > 25 {
+		events = events[:25]
+	}
+	return clients, events
+}
