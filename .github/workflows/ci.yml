@@ -1,15 +1,33 @@
-name: CI
+# Local/Homelab-First CI Policy:
+# Full Go/Web test suites & linters run pre-push on Homelab (flash/m4a) via `~/bin/homelab-ci-local`.
+# GitHub Actions serves ONLY as the lightweight final cloud gate on PR merge to main, release tags, or manual dispatch.
+name: Cloud Final Gate
+
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
-  web:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.0 git /repo --redact --no-banner
+
+  final-build-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -21,26 +39,16 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: node --test tests/*.test.mjs
-      - run: pnpm build
-      - run: pnpm demo:build
-  agent:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
-      - run: bash scripts/check-backend.sh
-  secrets:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.0 git /repo --redact --no-banner
+      - name: Final frontend production build check
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Final Linux amd64/arm64 agent cross-build check
+        run: |
+          cd agent
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null .
