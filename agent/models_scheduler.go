@@ -100,10 +100,11 @@ func defaultM5ResidentLanes() []ModelRouteLane {
 	return []ModelRouteLane{
 		{
 			ID: "decision", Name: "极速决策门禁 (<200ms)", Priority: 100,
-			Apps: []string{"Conductor", "Orca"}, Description: "高频意图判别与路由门禁，L0 常驻免排队",
+			Apps: []string{"Conductor", "Orca", "Blurt"}, Description: "高频意图判别与路由门禁，优先由 24x7 M4a Metal Q4 常驻承接，释放 M5 显存",
 			Targets: []ModelRouteTarget{
-				{NodeID: "m5", EngineID: "sensenova-8095", Model: "SenseNova-Decision-4B", Endpoint: "http://127.0.0.1:8095/v1/systemone", Tier: "L0_resident", Workload: "decision", EstimatedVRAMGB: 8, Note: "M5 L0 常驻 MPS 门禁"},
+				{NodeID: "m4a", EngineID: "sensenova-8095", Model: "SenseNova-Decision-4B-Q4_K_M", Endpoint: "http://100.94.112.1:8095/v1/systemone", Tier: "L0_resident", Workload: "decision", EstimatedVRAMGB: 3.5, Note: "M4a 24x7 Metal Q4 常驻决策门禁"},
 				{NodeID: "m4a", EngineID: "ollama-11444", Model: "qwen3:4b", Endpoint: "http://100.94.112.1:11444", Tier: "L3_light", Workload: "decision", EstimatedVRAMGB: 2.5, Note: "M4a 24x7 兜底"},
+				{NodeID: "m5", EngineID: "sensenova-8095", Model: "SenseNova-Decision-4B", Endpoint: "http://127.0.0.1:8095/v1/systemone", Tier: "L0_resident", Workload: "decision", EstimatedVRAMGB: 8, Note: "M5 本地备选"},
 			},
 		},
 		{
@@ -141,7 +142,7 @@ func defaultFleetScheduledLanes() []ModelRouteLane {
 			Apps: []string{"全闪 NAS", "qmd", "memfw", "lance-corpus"}, Description: "优先由 24x7 常开的 M4a 承接，不打扰 M5 主算力",
 			Targets: []ModelRouteTarget{
 				{NodeID: "m4a", EngineID: "ollama-11444", Model: "bge-m3:latest", Endpoint: "http://100.94.112.1:11444", Tier: "L2_embed", Workload: "embed", EstimatedVRAMGB: 1.5, Note: "M4a 24x7 共享嵌入中心"},
-				{NodeID: "m5", EngineID: "ollama-11444", Model: "bge-m3:latest", Endpoint: "http://100.97.22.64:11444", Tier: "L2_embed", RequireLease: true, Workload: "embed", EstimatedVRAMGB: 1.5, Note: "M4a 离线时由 M5 接管（走 embed 租约）"},
+				{NodeID: "m5", EngineID: "ollama-11434", Model: "bge-m3:latest", Endpoint: "http://127.0.0.1:11434", Tier: "L2_embed", RequireLease: true, Workload: "embed", EstimatedVRAMGB: 1.5, Note: "M4a 离线时由 M5 接管（走 embed 租约）"},
 			},
 		},
 		{

@@ -131,15 +131,20 @@ func TestEvaluateModelRouteCrossMachineAndFailover(t *testing.T) {
 				ThermalState:   "nominal",
 				Engines: []ModelEngineInfo{
 					{ID: "ollama-11444", Kind: "ollama", Label: "Ollama 嵌入专用", Port: 11444, Status: "online"},
+					{ID: "sensenova-8095", Kind: "decision", Label: "SenseNova 决策门禁", Port: 8095, Status: "online"},
 				},
 			},
 		},
 	}
 
-	// 1. Embedding routes to M4a first, keeping M5 untouched.
+	// 1. Embedding and Decision route to M4a 24x7 first, keeping M5 untouched.
 	emb := EvaluateModelRoute(ModelRouteRequest{Lane: "embedding"}, fleet, policy, now)
 	if !emb.OK || emb.Decision != "local_direct" || emb.Selected == nil || emb.Selected.NodeID != "m4a" {
 		t.Fatalf("expected embedding on m4a, got %+v", emb)
+	}
+	dec := EvaluateModelRoute(ModelRouteRequest{Lane: "decision"}, fleet, policy, now)
+	if !dec.OK || dec.Decision != "local_direct" || dec.Selected == nil || dec.Selected.NodeID != "m4a" || dec.Selected.EngineID != "sensenova-8095" {
+		t.Fatalf("expected decision on m4a sensenova-8095, got %+v", dec)
 	}
 
 	// 2. Heavy reasoning routes to M5 oMLX with sa-gpu-lease command.
