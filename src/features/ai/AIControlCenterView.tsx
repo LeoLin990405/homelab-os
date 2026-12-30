@@ -14,6 +14,7 @@ import { fetchTokensStatus, type TokensStatusResponse } from "../../engine/servi
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import { AiAccessPanel } from "../../components/settings/AiAccessPanel";
+import { LocalModelsMonitorPanel } from "../compute/LocalModelsMonitorPanel";
 import { AIAuditFeedPanel } from "./AIAuditFeedPanel";
 import { AIAssetsHubPanel } from "./AIAssetsHubPanel";
 import { AICapabilityMapPanel } from "./AICapabilityMapPanel";
@@ -305,8 +306,18 @@ export function AIControlCenterView({
     }
   };
 
+  if (subTab === "models") {
+    return (
+      <div className="u5-pane-scroll flex-1">
+        <div className="u5-studio-page">
+          <LocalModelsMonitorPanel />
+        </div>
+      </div>
+    );
+  }
+
   if (subTab === "assets") {
-    return <AIAssetsHubPanel />;
+    return <AIAssetsHubPanel onOpenModels={onSubTabChange ? () => onSubTabChange("models") : undefined} />;
   }
 
   if (subTab === "access") {
@@ -343,13 +354,22 @@ export function AIControlCenterView({
           </div>
           <div className="flex items-center gap-2">
             {onSubTabChange && (
-              <button
-                type="button"
-                onClick={() => onSubTabChange("assets")}
-                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
-              >
-                {tr("MCP 与 Skills 中心")}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onSubTabChange("models")}
+                  className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+                >
+                  {tr("模型与算力")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSubTabChange("assets")}
+                  className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+                >
+                  {tr("MCP 与 Skills 中心")}
+                </button>
+              </>
             )}
             <button
               type="button"

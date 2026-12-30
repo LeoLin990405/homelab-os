@@ -145,6 +145,7 @@ const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
   ],
   ai: [
     { id: "main", label: tr("指令与审计") },
+    { id: "models", label: tr("模型与算力") },
     { id: "assets", label: tr("MCP 与 Skills") },
     { id: "access", label: tr("MCP 与授权密钥") },
   ],

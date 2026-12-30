@@ -3,13 +3,24 @@ import { IconRefresh as RefreshCw } from "../../components/v5/KubaiIcons";
 import { tr } from "../../i18n/index.ts";
 import {
   fetchAIAssets,
+  fetchManagedModels,
   runAIAssetsAction,
   type AIAssetsActionRequest,
   type AIAssetsFleetResponse,
   type AIAssetsNodeSnapshot,
   type AIMCPCatalogRow,
   type AISkillCatalogRow,
+  type ModelFleetResponse,
+  type ModelLaneLiveStatus,
 } from "../../engine/api/controlPlaneApi";
+
+const MCP_COMPUTE_LANES: Record<string, { laneId: string; shortLabel: string }> = {
+  ocr: { laneId: "ocr_document", shortLabel: "OCR 算力通道" },
+  blurt: { laneId: "omni_realtime", shortLabel: "实时语音 / Omni" },
+  asr: { laneId: "voice_dictation", shortLabel: "听译语音通道" },
+  memfw: { laneId: "embedding", shortLabel: "向量嵌入通道" },
+  "homelab-os": { laneId: "decision", shortLabel: "决策调度通道" },
+};
 
 type AssetsTab = "mcps" | "skills" | "machines";
 
@@ -63,13 +74,15 @@ function skillStatusBadge(status: string): { label: string; cls: string } {
   }
 }
 
-export function AIAssetsHubPanel() {
+export function AIAssetsHubPanel({ onOpenModels }: { onOpenModels?: () => void }) {
   const [data, setData] = useState<AIAssetsFleetResponse | null>(null);
+  const [modelsData, setModelsData] = useState<ModelFleetResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<AssetsTab>("mcps");
   const [query, setQuery] = useState("");
   const [onlyDrift, setOnlyDrift] = useState(false);
+  const [onlyOnline, setOnlyOnline] = useState(true);
   const [expandedKey, setExpandedKey] = useState<string>("");
   const [busyKey, setBusyKey] = useState<string>("");
   const [syncTargetClient, setSyncTargetClient] = useState<string>("claude");
@@ -77,8 +90,14 @@ export function AIAssetsHubPanel() {
 
   const load = useCallback(async () => {
     try {
-      const snap = await fetchAIAssets();
+      const [snap, modelsSnap] = await Promise.all([
+        fetchAIAssets(),
+        fetchManagedModels().catch(() => null),
+      ]);
       setData(snap);
+      if (modelsSnap) {
+        setModelsData(modelsSnap);
+      }
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : tr("读取全网 MCP 与 Skills 状态失败"));
@@ -127,10 +146,23 @@ export function AIAssetsHubPanel() {
   };
 
   const nodes = useMemo(() => data?.nodes ?? [], [data]);
+  const onlineNodeCount = useMemo(() => nodes.filter((n) => !n.stale).length, [nodes]);
+  const visibleNodes = useMemo(() => {
+    if (!onlyOnline) return nodes;
+    const live = nodes.filter((n) => !n.stale);
+    return live.length > 0 ? live : nodes;
+  }, [nodes, onlyOnline]);
+  const laneMap = useMemo(() => {
+    const m: Record<string, ModelLaneLiveStatus> = {};
+    for (const lane of modelsData?.routing ?? []) {
+      m[lane.laneId] = lane;
+    }
+    return m;
+  }, [modelsData]);
   const baselineId = data?.summary?.baselineNodeId || "m5";
   const nonBaselineNodes = useMemo(
-    () => nodes.filter((n) => n.nodeId !== baselineId && n.os !== "windows"),
-    [nodes, baselineId],
+    () => visibleNodes.filter((n) => n.nodeId !== baselineId && n.os !== "windows"),
+    [visibleNodes, baselineId],
   );
 
   const qLower = query.trim().toLowerCase();
@@ -138,7 +170,13 @@ export function AIAssetsHubPanel() {
   const filteredMcps = useMemo<AIMCPCatalogRow[]>(() => {
     const list = data?.mcpCatalog ?? [];
     return list.filter((row) => {
-      if (onlyDrift && row.brokenCount === 0 && row.nodeCount >= nodes.length) return false;
+      if (onlyDrift) {
+        const hasVisibleIssue = visibleNodes.some((n) => {
+          const st = row.nodes[n.nodeId];
+          return !st || !st.installed || !st.binaryOk;
+        });
+        if (!hasVisibleIssue) return false;
+      }
       if (!qLower) return true;
       return (
         row.name.toLowerCase().includes(qLower) ||
@@ -146,7 +184,7 @@ export function AIAssetsHubPanel() {
         (row.envKeys || []).some((k) => k.toLowerCase().includes(qLower))
       );
     });
-  }, [data, onlyDrift, nodes.length, qLower]);
+  }, [data, onlyDrift, visibleNodes, qLower]);
 
   const filteredSkills = useMemo<AISkillCatalogRow[]>(() => {
     const list = data?.skillCatalog ?? [];
@@ -181,6 +219,17 @@ export function AIAssetsHubPanel() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenModels && (
+              <button
+                type="button"
+                onClick={onOpenModels}
+                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+              >
+                {modelsData?.summary
+                  ? tr("模型与算力 ({0}/{1} 引擎)", modelsData.summary.onlineEngines, modelsData.summary.totalEngines)
+                  : tr("模型与算力")}
+              </button>
+            )}
             <button
               type="button"
               disabled={busyKey !== ""}
@@ -332,6 +381,14 @@ export function AIAssetsHubPanel() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+              <input
+                type="checkbox"
+                checked={onlyOnline}
+                onChange={(e) => setOnlyOnline(e.target.checked)}
+              />
+              <span>{tr("仅看在线节点 ({0}/{1})", onlineNodeCount, nodes.length)}</span>
+            </label>
             {tab !== "machines" && (
               <>
                 <input
@@ -401,7 +458,7 @@ export function AIAssetsHubPanel() {
                   <tr className="border-b border-[var(--u5-hairline)] bg-[var(--u5-subtle)] text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                     <th className="px-4 py-2.5 font-medium">{tr("MCP 服务")}</th>
                     <th className="px-3 py-2.5 font-medium">{tr("传输 / 密钥键")}</th>
-                    {nodes.map((n) => (
+                    {visibleNodes.map((n) => (
                       <th key={n.nodeId} className="px-3 py-2.5 font-medium">
                         <div className="flex items-center gap-1.5">
                           <span
@@ -420,14 +477,40 @@ export function AIAssetsHubPanel() {
                   {filteredMcps.map((row) => {
                     const isOpen = expandedKey === `mcp:${row.name}`;
                     const srcClient = row.baselineClients[0] || "";
+                    const laneLink = MCP_COMPUTE_LANES[row.name.toLowerCase()];
+                    const liveLane = laneLink ? laneMap[laneLink.laneId] : undefined;
                     return (
                       <FragmentRow key={row.name}>
                         <tr className="hover:bg-[var(--u5-subtle)]/50">
                           <td className="px-4 py-3">
-                            <div className="flex flex-col gap-0.5">
-                              <span className="u5-mono text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                                {row.name}
-                              </span>
+                            <div className="flex flex-col gap-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="u5-mono text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                                  {row.name}
+                                </span>
+                                {laneLink && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenModels?.()}
+                                    title={liveLane?.reason || tr("查看该 MCP 绑定的实时模型与算力通道")}
+                                    className={`u5-badge u5-tactile cursor-pointer ${
+                                      liveLane?.decision === "local_direct"
+                                        ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
+                                        : liveLane?.decision === "local_queued"
+                                          ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                                          : "bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]"
+                                    }`}
+                                  >
+                                    {liveLane?.activeTarget
+                                      ? tr(
+                                          "算力: {0} · {1}",
+                                          liveLane.activeTarget.nodeId.toUpperCase(),
+                                          liveLane.activeTarget.model,
+                                        )
+                                      : tr("算力: {0}", laneLink.shortLabel)}
+                                  </button>
+                                )}
+                              </div>
                               {(row.sampleCommand || row.sampleUrl) && (
                                 <span className="u5-mono max-w-[260px] truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                                   {row.sampleUrl || row.sampleCommand}
@@ -450,7 +533,7 @@ export function AIAssetsHubPanel() {
                               ))}
                             </div>
                           </td>
-                          {nodes.map((n) => {
+                          {visibleNodes.map((n) => {
                             const st = row.nodes[n.nodeId];
                             if (!st || !st.installed) {
                               return (
@@ -492,11 +575,11 @@ export function AIAssetsHubPanel() {
 
                         {isOpen && (
                           <tr className="bg-[var(--u5-subtle)]/70">
-                            <td colSpan={nodes.length + 3} className="px-4 py-4">
+                            <td colSpan={visibleNodes.length + 3} className="px-4 py-4">
                               <div className="flex flex-col gap-3">
                                 {/* Per-machine bindings */}
                                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                                  {nodes.map((n) => {
+                                  {visibleNodes.map((n) => {
                                     const st = row.nodes[n.nodeId];
                                     const bindings = st?.bindings ?? [];
                                     return (
@@ -644,7 +727,7 @@ export function AIAssetsHubPanel() {
                   <tr className="border-b border-[var(--u5-hairline)] bg-[var(--u5-subtle)] text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                     <th className="px-4 py-2.5 font-medium">{tr("Skill 名称与说明")}</th>
                     <th className="px-3 py-2.5 font-medium">{tr("M5 基准指纹")}</th>
-                    {nodes.map((n) => (
+                    {visibleNodes.map((n) => (
                       <th key={n.nodeId} className="px-3 py-2.5 font-medium">
                         {n.nodeId.toUpperCase()}
                       </th>
@@ -675,7 +758,7 @@ export function AIAssetsHubPanel() {
                               {row.baselineSha256 ? row.baselineSha256.slice(0, 8) : "—"}
                             </span>
                           </td>
-                          {nodes.map((n) => {
+                          {visibleNodes.map((n) => {
                             const st = row.nodes[n.nodeId];
                             const badge = skillStatusBadge(st?.status || "missing");
                             return (
@@ -704,9 +787,9 @@ export function AIAssetsHubPanel() {
 
                         {isOpen && (
                           <tr className="bg-[var(--u5-subtle)]/70">
-                            <td colSpan={nodes.length + 3} className="px-4 py-4">
+                            <td colSpan={visibleNodes.length + 3} className="px-4 py-4">
                               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                                {nodes.map((n) => {
+                                {visibleNodes.map((n) => {
                                   const st = row.nodes[n.nodeId];
                                   const canSync =
                                     Boolean(row.baselineSha256) &&
@@ -804,7 +887,7 @@ export function AIAssetsHubPanel() {
         ) : (
           /* ── Machines & Plugins Tab ─────────────────────────────────── */
           <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {nodes.map((node: AIAssetsNodeSnapshot) => (
+            {visibleNodes.map((node: AIAssetsNodeSnapshot) => (
               <div
                 key={node.nodeId}
                 className="u5-precision-card flex flex-col gap-3"
