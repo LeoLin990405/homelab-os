@@ -93,6 +93,43 @@ type ModelAnomaly struct {
 	Summary   string `json:"summary"`
 }
 
+// ModelGPULease represents one active cross-process GPU compute lease (sa-gpu-lease).
+type ModelGPULease struct {
+	ID              string  `json:"id"`
+	Owner           string  `json:"owner"`
+	Workload        string  `json:"workload"`
+	Model           string  `json:"model,omitempty"`
+	Priority        int     `json:"priority"`
+	EstimatedVRAMGB float64 `json:"estimatedVramGb"`
+	Heavy           bool    `json:"heavy"`
+	PID             int     `json:"pid,omitempty"`
+	AcquiredAt      int64   `json:"acquiredAt,omitempty"`
+	ExpiresAt       int64   `json:"expiresAt,omitempty"`
+}
+
+// ModelGPUWaiter represents a caller queued waiting for a GPU lease.
+type ModelGPUWaiter struct {
+	ID          string `json:"id"`
+	Owner       string `json:"owner"`
+	Workload    string `json:"workload"`
+	Priority    int    `json:"priority"`
+	PID         int    `json:"pid,omitempty"`
+	RequestedAt int64  `json:"requestedAt,omitempty"`
+}
+
+// ModelGPUBudget captures a node's L0 resident reservation and dynamic GPU lease pool.
+type ModelGPUBudget struct {
+	MaxTotalVRAMGB         float64            `json:"maxTotalVramGb"`
+	MaxConcurrentHeavyJobs int                `json:"maxConcurrentHeavyJobs"`
+	ReservedVRAMGB         map[string]float64 `json:"reservedVramGb,omitempty"`
+	ReservedTotalGB        float64            `json:"reservedTotalGb"`
+	ActiveVRAMGB           float64            `json:"activeVramGb"`
+	AvailableVRAMGB        float64            `json:"availableVramGb"`
+	ActiveHeavy            int                `json:"activeHeavy"`
+	Leases                 []ModelGPULease    `json:"leases"`
+	Waiters                []ModelGPUWaiter   `json:"waiters"`
+}
+
 // ModelNodeSnapshot is pushed periodically by each model-capable machine (M5, M4a, etc.).
 type ModelNodeSnapshot struct {
 	NodeID         string            `json:"nodeId"`
@@ -115,6 +152,7 @@ type ModelNodeSnapshot struct {
 	ActiveCallers  []ModelCallerInfo `json:"activeCallers"`
 	RecentCalls    []ModelCallEvent  `json:"recentCalls"`
 	Anomalies      []ModelAnomaly    `json:"anomalies"`
+	GPUBudget      *ModelGPUBudget   `json:"gpuBudget,omitempty"`
 }
 
 // ModelFleetSummary aggregates fleet-wide local model health metrics.
@@ -133,10 +171,12 @@ type ModelFleetSummary struct {
 
 // ModelFleetSnapshot is returned by GET /api/v2/models and MCP homelab_models_status.
 type ModelFleetSnapshot struct {
-	OK          bool                `json:"ok"`
-	GeneratedAt int64               `json:"generatedAt"`
-	Summary     ModelFleetSummary   `json:"summary"`
-	Nodes       []ModelNodeSnapshot `json:"nodes"`
+	OK          bool                  `json:"ok"`
+	GeneratedAt int64                 `json:"generatedAt"`
+	Summary     ModelFleetSummary     `json:"summary"`
+	Nodes       []ModelNodeSnapshot   `json:"nodes"`
+	Routing     []ModelLaneLiveStatus `json:"routing,omitempty"`
+	Policy      *ModelRoutingPolicy   `json:"policy,omitempty"`
 }
 
 // ModelIngestResult summarizes side effects of ingesting a node snapshot.

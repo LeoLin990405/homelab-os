@@ -179,6 +179,14 @@ def friendly_app_name(cmd: str) -> str:
         return "memfw 记忆检索"
     if "sensenova" in low:
         return "Conductor 决策引擎"
+    if "omlx" in low:
+        return "Conductor / Orca 主力"
+    if "llama-omni" in low or "minicpm" in low:
+        return "Blurt 多模态 (MiniCPM-o)"
+    if "qmd" in low:
+        return "qmd 知识库检索"
+    if "conductor" in low or "orca" in low:
+        return "Conductor / Orca"
     if "model-farm" in low or "farmctl" in low:
         return "ModelFarm"
     if "antigravity" in low:
@@ -464,6 +472,160 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                 "rssMb": round(child_rss, 1),
                 "cpuPct": round(child_cpu, 1),
             })
+        elif ("omlx" in low and "serve" in low) and "ollama" not in low:
+            eng_port = 0
+            for lpid, _, _, lport in listeners:
+                if lpid == pid:
+                    eng_port = lport
+                    break
+            if not eng_port:
+                continue
+            eng_id = f"omlx-{eng_port}"
+            if eng_id in seen_engine_ids:
+                continue
+            seen_engine_ids.add(eng_id)
+            watched_ports[eng_port] = eng_id
+            mdata, ms, merr = http_get_json(f"http://127.0.0.1:{eng_port}/v1/models", timeout=3.0)
+            mnames = [x.get("id", "") for x in (mdata or {}).get("data", []) if isinstance(x, dict) and x.get("id")]
+            rss_gb = round(pinfo["rssMb"] / 1024.0, 2)
+            engines.append({
+                "id": eng_id,
+                "kind": "omlx",
+                "label": "oMLX 主力推理",
+                "endpoint": f"http://127.0.0.1:{eng_port}/v1",
+                "port": eng_port,
+                "pid": pid,
+                "status": "degraded" if merr else "online",
+                "latencyMs": ms,
+                "rssMb": pinfo["rssMb"],
+                "cpuPct": pinfo["cpu"],
+                "loadedCount": 1 if rss_gb >= 1.0 and mnames else 0,
+                "installedCount": len(mnames),
+                "installedModels": mnames[:10],
+                "error": merr,
+            })
+            if mnames:
+                primary_name = next((m for m in mnames if "qwen4" in m.lower()), mnames[0])
+                loaded_models.append({
+                    "engineId": eng_id,
+                    "engineKind": "omlx",
+                    "name": primary_name,
+                    "vramGb": rss_gb,
+                    "processor": "oMLX (Apple Silicon · SSD KV)",
+                    "callerHint": "Conductor / Orca 重推理主力",
+                })
+                active_callers.append({
+                    "appName": "Conductor / Orca 主力",
+                    "pid": pid,
+                    "engineId": eng_id,
+                    "port": eng_port,
+                    "modelName": primary_name,
+                    "state": "active" if pinfo["cpu"] >= 2.0 else "preload",
+                    "rssMb": pinfo["rssMb"],
+                    "cpuPct": pinfo["cpu"],
+                })
+        elif ("llama-omni-server" in low or "minicpm-o" in low) and "ollama" not in low:
+            eng_port = 0
+            for lpid, _, _, lport in listeners:
+                if lpid == pid:
+                    eng_port = lport
+                    break
+            if not eng_port:
+                continue
+            eng_id = f"llama-omni-{eng_port}"
+            if eng_id in seen_engine_ids:
+                continue
+            seen_engine_ids.add(eng_id)
+            watched_ports[eng_port] = eng_id
+            hdata, ms, herr = http_get_json(f"http://127.0.0.1:{eng_port}/health", timeout=2.5)
+            model_name = "MiniCPM-o-5_5"
+            m_arg = re.search(r"-m\s+(\S+)", cmd)
+            if m_arg:
+                model_name = os.path.basename(m_arg.group(1)).replace(".gguf", "")
+            rss_gb = round(pinfo["rssMb"] / 1024.0, 2)
+            engines.append({
+                "id": eng_id,
+                "kind": "llamacpp",
+                "label": "MiniCPM-o 多模态常驻",
+                "endpoint": f"http://127.0.0.1:{eng_port}",
+                "port": eng_port,
+                "pid": pid,
+                "status": "degraded" if herr else "online",
+                "latencyMs": ms,
+                "rssMb": pinfo["rssMb"],
+                "cpuPct": pinfo["cpu"],
+                "loadedCount": 1,
+                "installedCount": 1,
+                "installedModels": [model_name],
+                "error": herr,
+            })
+            loaded_models.append({
+                "engineId": eng_id,
+                "engineKind": "llamacpp",
+                "name": model_name,
+                "vramGb": rss_gb,
+                "processor": "Metal GPU (L0 随时开)",
+                "callerHint": "Blurt 多模态 (随时开)",
+            })
+            active_callers.append({
+                "appName": "Blurt 多模态 (MiniCPM-o)",
+                "pid": pid,
+                "engineId": eng_id,
+                "port": eng_port,
+                "modelName": model_name,
+                "state": "active" if pinfo["cpu"] >= 2.0 else "preload",
+                "rssMb": pinfo["rssMb"],
+                "cpuPct": pinfo["cpu"],
+            })
+        elif ("sensenova" in low and ("decision" in low or "serve" in low or "uvicorn" in low or "8095" in low)) and "ollama" not in low:
+            eng_port = 0
+            for lpid, _, _, lport in listeners:
+                if lpid == pid:
+                    eng_port = lport
+                    break
+            if not eng_port:
+                continue
+            eng_id = f"sensenova-{eng_port}"
+            if eng_id in seen_engine_ids:
+                continue
+            seen_engine_ids.add(eng_id)
+            watched_ports[eng_port] = eng_id
+            _, ms, herr = http_get_json(f"http://127.0.0.1:{eng_port}/health", timeout=2.5)
+            rss_gb = round(pinfo["rssMb"] / 1024.0, 2)
+            engines.append({
+                "id": eng_id,
+                "kind": "decision",
+                "label": "SenseNova 决策门禁",
+                "endpoint": f"http://127.0.0.1:{eng_port}/v1/systemone",
+                "port": eng_port,
+                "pid": pid,
+                "status": "degraded" if herr else "online",
+                "latencyMs": ms,
+                "rssMb": pinfo["rssMb"],
+                "cpuPct": pinfo["cpu"],
+                "loadedCount": 1,
+                "installedCount": 1,
+                "installedModels": ["SenseNova-Decision-4B"],
+                "error": herr,
+            })
+            loaded_models.append({
+                "engineId": eng_id,
+                "engineKind": "decision",
+                "name": "SenseNova-Decision-4B",
+                "vramGb": rss_gb,
+                "processor": "MPS (L0 120ms 门禁)",
+                "callerHint": "Conductor Tier-1 决策",
+            })
+            active_callers.append({
+                "appName": "Conductor 决策引擎",
+                "pid": pid,
+                "engineId": eng_id,
+                "port": eng_port,
+                "modelName": "SenseNova-Decision-4B",
+                "state": "active" if pinfo["cpu"] >= 2.0 else "preload",
+                "rssMb": pinfo["rssMb"],
+                "cpuPct": pinfo["cpu"],
+            })
         elif ("lmstudio" in low or "llama-server" in low or "mlx_lm.server" in low or "vllm" in low) and "ollama" not in low:
             eng_port = 0
             for lpid, _, _, lport in listeners:
@@ -597,6 +759,8 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                 "state": "idle",
             })
 
+    gpu_budget = collect_gpu_budget(node_id, loaded_models)
+
     return {
         "nodeId": node_id,
         "hostName": host_name,
@@ -610,6 +774,120 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
         "activeCallers": active_callers[:20],
         "recentCalls": recent_calls[:20],
         "anomalies": anomalies,
+        "gpuBudget": gpu_budget,
+    }
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except Exception:
+        return False
+
+
+def collect_gpu_budget(node_id: str, loaded_models: list[dict[str, Any]]) -> dict[str, Any]:
+    """Read cross-process GPU lease pool (~/.conductor/run/gpu-leases) & computeBudget."""
+    cfg_path = Path.home() / ".conductor/model-pipeline.json"
+    cb: dict[str, Any] = {}
+    if cfg_path.is_file():
+        try:
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw.get("computeBudget"), dict):
+                cb = raw["computeBudget"]
+        except Exception:
+            cb = {}
+
+    if not cb:
+        # Lightweight default for non-Conductor nodes such as M4a (16GB)
+        max_vram = 8.0 if node_id.lower() == "m4a" else 32.0
+        active_vram = round(sum(float(m.get("vramGb") or 0.0) for m in loaded_models), 2)
+        return {
+            "maxTotalVramGb": max_vram,
+            "maxConcurrentHeavyJobs": 1,
+            "reservedVramGb": {},
+            "reservedTotalGb": 0.0,
+            "activeVramGb": active_vram,
+            "availableVramGb": max(0.0, round(max_vram - active_vram, 2)),
+            "activeHeavy": 0,
+            "leases": [],
+            "waiters": [],
+        }
+
+    lease_dir = Path(os.path.expanduser(str(cb.get("leaseDir") or "~/.conductor/run/gpu-leases")))
+    max_vram = float(cb.get("maxTotalVramGb") or 48.0)
+    max_heavy = int(cb.get("maxConcurrentHeavyJobs") or 1)
+    reserved_raw = cb.get("reservedVramGb") if isinstance(cb.get("reservedVramGb"), dict) else {}
+    reserved = {str(k): float(v) for k, v in reserved_raw.items() if isinstance(v, (int, float))}
+    reserved_total = round(sum(reserved.values()), 1)
+
+    now_ms = int(time.time() * 1000)
+    leases: list[dict[str, Any]] = []
+    waiters: list[dict[str, Any]] = []
+
+    if lease_dir.is_dir():
+        for p in sorted(lease_dir.glob("lease-*.json")):
+            try:
+                item = json.loads(p.read_text(encoding="utf-8"))
+                if int(item.get("expiresAt") or 0) <= now_ms:
+                    continue
+                pid = int(item.get("pid") or 0)
+                if item.get("checkPid") is not False and pid > 0 and not _pid_alive(pid):
+                    continue
+                leases.append({
+                    "id": str(item.get("id") or p.stem),
+                    "owner": str(item.get("owner") or "unknown"),
+                    "workload": str(item.get("workload") or "interactive"),
+                    "model": str(item.get("model") or ""),
+                    "priority": int(item.get("priority") or 0),
+                    "estimatedVramGb": float(item.get("estimatedVramGb") or 0.0),
+                    "heavy": bool(item.get("heavy", True)),
+                    "pid": pid,
+                    "acquiredAt": int(item.get("acquiredAt") or 0),
+                    "expiresAt": int(item.get("expiresAt") or 0),
+                })
+            except Exception:
+                continue
+
+        qdir = lease_dir / ".queue"
+        if qdir.is_dir():
+            for p in sorted(qdir.glob("wait-*.json")):
+                try:
+                    item = json.loads(p.read_text(encoding="utf-8"))
+                    if int(item.get("expiresAt") or 0) <= now_ms:
+                        continue
+                    pid = int(item.get("pid") or 0)
+                    if item.get("checkPid") is not False and pid > 0 and not _pid_alive(pid):
+                        continue
+                    waiters.append({
+                        "id": str(item.get("id") or p.stem),
+                        "owner": str(item.get("owner") or "unknown"),
+                        "workload": str(item.get("workload") or "batch_distill"),
+                        "priority": int(item.get("priority") or 0),
+                        "pid": pid,
+                        "requestedAt": int(item.get("requestedAt") or 0),
+                    })
+                except Exception:
+                    continue
+
+    active_vram = round(sum(l["estimatedVramGb"] for l in leases), 1)
+    active_heavy = sum(1 for l in leases if l["heavy"])
+    return {
+        "maxTotalVramGb": max_vram,
+        "maxConcurrentHeavyJobs": max_heavy,
+        "reservedVramGb": reserved,
+        "reservedTotalGb": reserved_total,
+        "activeVramGb": active_vram,
+        "availableVramGb": max(0.0, round(max_vram - active_vram, 1)),
+        "activeHeavy": active_heavy,
+        "leases": leases,
+        "waiters": waiters,
     }
 
 

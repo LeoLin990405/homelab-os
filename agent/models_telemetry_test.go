@@ -80,3 +80,100 @@ func TestModelMonitorIngestSummaryAndIncidentAutoLifecycle(t *testing.T) {
 		t.Fatalf("expected node stale after TTL, got %+v", staleSnap)
 	}
 }
+
+func TestEvaluateModelRouteCrossMachineAndFailover(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	policy := defaultModelRoutingPolicy()
+
+	fleet := ModelFleetSnapshot{
+		OK: true,
+		Nodes: []ModelNodeSnapshot{
+			{
+				NodeID:         "m5",
+				HostName:       "MacBook Pro M5",
+				Stale:          false,
+				MemoryTotalGB:  128,
+				MemoryUsedGB:   62,
+				MemoryFreePct:  51,
+				SwapUsedGB:     0.5,
+				MemoryPressure: "normal",
+				ThermalState:   "nominal",
+				Engines: []ModelEngineInfo{
+					{ID: "omlx-11450", Kind: "omlx", Label: "oMLX 主力推理", Port: 11450, Status: "online"},
+					{ID: "llama-omni-19095", Kind: "llamacpp", Label: "MiniCPM-o 多模态常驻", Port: 19095, Status: "online"},
+					{ID: "sensenova-8095", Kind: "decision", Label: "SenseNova 决策门禁", Port: 8095, Status: "online"},
+					{ID: "ollama-11444", Kind: "ollama", Label: "Ollama 嵌入专用", Port: 11444, Status: "online"},
+					{ID: "ollama-11434", Kind: "ollama", Label: "Ollama 本地推理", Port: 11434, Status: "online"},
+				},
+				GPUBudget: &ModelGPUBudget{
+					MaxTotalVRAMGB:         48,
+					MaxConcurrentHeavyJobs: 1,
+					ReservedTotalGB:        34,
+					ActiveVRAMGB:           0,
+					AvailableVRAMGB:        48,
+					ActiveHeavy:            0,
+				},
+			},
+			{
+				NodeID:         "m4a",
+				HostName:       "Mac mini M4a",
+				Stale:          false,
+				MemoryTotalGB:  16,
+				MemoryUsedGB:   2.4,
+				MemoryFreePct:  85,
+				SwapUsedGB:     0,
+				MemoryPressure: "normal",
+				ThermalState:   "nominal",
+				Engines: []ModelEngineInfo{
+					{ID: "ollama-11444", Kind: "ollama", Label: "Ollama 嵌入专用", Port: 11444, Status: "online"},
+				},
+			},
+		},
+	}
+
+	// 1. Embedding routes to M4a first, keeping M5 untouched.
+	emb := EvaluateModelRoute(ModelRouteRequest{Lane: "embedding"}, fleet, policy, now)
+	if !emb.OK || emb.Decision != "local_direct" || emb.Selected == nil || emb.Selected.NodeID != "m4a" {
+		t.Fatalf("expected embedding on m4a, got %+v", emb)
+	}
+
+	// 2. Heavy reasoning routes to M5 oMLX with sa-gpu-lease command.
+	heavy := EvaluateModelRoute(ModelRouteRequest{Lane: "heavy_reasoning", CallerApp: "conductor"}, fleet, policy, now)
+	if !heavy.OK || heavy.Decision != "local_direct" || heavy.Selected == nil || heavy.Selected.EngineID != "omlx-11450" || heavy.LeaseCommand == "" {
+		t.Fatalf("expected heavy_reasoning on m5 omlx with lease, got %+v", heavy)
+	}
+
+	// 3. When M5 heavy slot is busy, heavy_reasoning becomes local_queued.
+	fleetBusy := fleet
+	fleetBusy.Nodes = append([]ModelNodeSnapshot(nil), fleet.Nodes...)
+	busyBudget := *fleet.Nodes[0].GPUBudget
+	busyBudget.ActiveHeavy = 1
+	busyBudget.ActiveVRAMGB = 26
+	fleetBusy.Nodes[0].GPUBudget = &busyBudget
+	queued := EvaluateModelRoute(ModelRouteRequest{Lane: "heavy_reasoning"}, fleetBusy, policy, now)
+	if !queued.OK || queued.Decision != "local_queued" {
+		t.Fatalf("expected local_queued when M5 heavy slot busy, got %+v", queued)
+	}
+
+	// 4. When M5 enters critical memory pressure, heavy_reasoning falls back to cloud, while L0 omni stays local.
+	fleetCrit := fleet
+	fleetCrit.Nodes = append([]ModelNodeSnapshot(nil), fleet.Nodes...)
+	fleetCrit.Nodes[0].MemoryPressure = "critical"
+	cloud := EvaluateModelRoute(ModelRouteRequest{Lane: "heavy_reasoning"}, fleetCrit, policy, now)
+	if !cloud.OK || cloud.Decision != "cloud_fallback" || cloud.Selected == nil || cloud.Selected.NodeID != "cloud" {
+		t.Fatalf("expected cloud_fallback under critical pressure, got %+v", cloud)
+	}
+	omni := EvaluateModelRoute(ModelRouteRequest{Lane: "omni_realtime"}, fleetCrit, policy, now)
+	if !omni.OK || omni.Decision != "local_direct" || omni.Selected == nil || omni.Selected.EngineID != "llama-omni-19095" {
+		t.Fatalf("expected L0 omni_realtime to stay local, got %+v", omni)
+	}
+
+	// 5. When M4a goes stale, embedding automatically fails over to M5.
+	fleetM4Down := fleet
+	fleetM4Down.Nodes = append([]ModelNodeSnapshot(nil), fleet.Nodes...)
+	fleetM4Down.Nodes[1].Stale = true
+	embFailover := EvaluateModelRoute(ModelRouteRequest{Lane: "embedding"}, fleetM4Down, policy, now)
+	if !embFailover.OK || embFailover.Selected == nil || embFailover.Selected.NodeID != "m5" {
+		t.Fatalf("expected embedding failover to m5 when m4a stale, got %+v", embFailover)
+	}
+}

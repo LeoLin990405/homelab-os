@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { IconRefresh as RefreshCw } from "../../components/v5/KubaiIcons";
 import { tr } from "../../i18n/index.ts";
 import {
+  evaluateModelRoute,
   fetchManagedModels,
   type ModelFleetResponse,
+  type ModelLaneLiveStatus,
   type ModelNodeSnapshot,
+  type ModelRouteDecision,
 } from "../../engine/api/controlPlaneApi";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
 
@@ -30,6 +33,21 @@ function humanCallerState(state: string): { label: string; cls: string } {
   return { label: tr("近期调用"), cls: "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]" };
 }
 
+function humanRouteDecision(decision: string): { label: string; cls: string } {
+  if (decision === "local_direct") return { label: tr("本地直连"), cls: "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" };
+  if (decision === "local_queued") return { label: tr("租约排队"), cls: "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]" };
+  if (decision === "cloud_fallback") return { label: tr("云端降级"), cls: "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]" };
+  return { label: tr("不可用"), cls: "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]" };
+}
+
+function humanNodeTag(nodeId?: string): string {
+  const k = (nodeId || "").toLowerCase();
+  if (k === "m5") return "M5 Max";
+  if (k === "m4a") return "M4a 24x7";
+  if (k === "cloud") return tr("云端");
+  return nodeId || "—";
+}
+
 function humanAgoSec(tsMs: number): string {
   if (!tsMs) return "—";
   const sec = Math.max(0, Math.round((Date.now() - tsMs) / 1000));
@@ -39,11 +57,142 @@ function humanAgoSec(tsMs: number): string {
   return tr("{0} 小时前", Math.floor(min / 60));
 }
 
+function RoutingWorkflowBoard({ lanes }: { lanes: ModelLaneLiveStatus[] }) {
+  const [simResult, setSimResult] = useState<ModelRouteDecision | null>(null);
+  const [simLane, setSimLane] = useState<string>("");
+
+  const runProbe = useCallback(async (laneId: string) => {
+    setSimLane(laneId);
+    try {
+      const res = await evaluateModelRoute(laneId, "console-probe");
+      setSimResult(res);
+    } catch {
+      setSimResult(null);
+    } finally {
+      setSimLane("");
+    }
+  }, []);
+
+  if (!lanes || lanes.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+            {tr("跨机算力调度线（M5 重算力 × M4a 24×7 轻量）")}
+          </span>
+          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {tr("按任务意图自动路由 · 过载自动排队/降级")}
+          </span>
+        </div>
+        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+          POST /api/v2/models/route
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+        {lanes.map((lane) => {
+          const dec = humanRouteDecision(lane.decision);
+          const tgt = lane.activeTarget;
+          return (
+            <div
+              key={lane.laneId}
+              className="flex min-w-0 flex-col justify-between gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/35 p-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="u5-mono rounded bg-[var(--u5-surface)] px-1 py-0.5 text-[10px] font-semibold text-[var(--u5-ink-3)]">
+                      P{lane.priority}
+                    </span>
+                    <span className="truncate text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
+                      {lane.name}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] text-[var(--u5-ink-3)]">
+                    {lane.apps.join(" · ")}
+                  </div>
+                </div>
+                <span className={`u5-badge shrink-0 ${dec.cls}`}>{dec.label}</span>
+              </div>
+
+              <div className="flex flex-col gap-0.5 rounded-[var(--u5-r-xs)] bg-[var(--u5-surface)] px-2 py-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--u5-ink)]">
+                    {tgt ? humanNodeTag(tgt.nodeId) : tr("无可用节点")}
+                  </span>
+                  <span className="u5-mono text-[10px] text-[var(--u5-ink-3)]">
+                    {tgt?.requireLease ? tr("需 GPU 租约") : tgt?.tier === "L0_resident" ? tr("L0 常驻") : tr("免排队")}
+                  </span>
+                </div>
+                <div className="u5-mono truncate text-[var(--u5-ink-2)]">
+                  {tgt ? tgt.model : lane.reason}
+                </div>
+                {lane.fallbackHint && (
+                  <div className="truncate text-[10px] text-[var(--u5-ink-3)]">
+                    {tr("备选")}: {lane.fallbackHint}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="truncate text-[var(--u5-ink-3)]" title={lane.reason}>
+                  {lane.reason}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void runProbe(lane.laneId)}
+                  disabled={simLane === lane.laneId}
+                  className="u5-btn u5-btn-ghost shrink-0 px-1.5 py-0.5 text-[11px]"
+                >
+                  {simLane === lane.laneId ? tr("测算中") : tr("验证路由")}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {simResult && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-blue)]/25 bg-[var(--u5-blue-soft)]/50 px-3 py-2 text-[length:var(--u5-fs-xs)]">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="font-semibold text-[var(--u5-ink)]">
+              {tr("实测路由")} · {simResult.laneName}:
+            </span>
+            <span className="u5-mono text-[var(--u5-ink-2)]">
+              {simResult.selected
+                ? `${humanNodeTag(simResult.selected.nodeId)} → ${simResult.selected.model} (${simResult.selected.endpoint})`
+                : simResult.reason}
+            </span>
+          </div>
+          {simResult.leaseCommand && (
+            <span className="u5-mono truncate text-[11px] text-[var(--u5-ink-3)]">
+              {simResult.leaseCommand}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ModelNodeCard({ node }: { node: ModelNodeSnapshot }) {
   const memPct =
     node.memoryTotalGb > 0
       ? Math.max(0, Math.min(100, Math.round((node.memoryUsedGb / node.memoryTotalGb) * 100)))
       : 0;
+  const gb = node.gpuBudget;
+  const reservedPct =
+    node.memoryTotalGb > 0 && gb && gb.reservedTotalGb > 0
+      ? Math.min(100, Math.round((gb.reservedTotalGb / node.memoryTotalGb) * 100))
+      : 0;
+  const dynamicPct =
+    node.memoryTotalGb > 0 && gb && gb.activeVramGb > 0
+      ? Math.min(Math.max(0, 100 - reservedPct), Math.round((gb.activeVramGb / node.memoryTotalGb) * 100))
+      : 0;
+  const sysPct = Math.max(0, memPct - reservedPct - dynamicPct);
+
   const pressure = humanPressureBadge(node.memoryPressure);
   const thermal = humanThermalBadge(node.thermalState);
   const totalVram = node.loadedModels.reduce((acc, m) => acc + (m.vramGb || 0), 0);
@@ -74,6 +223,9 @@ function ModelNodeCard({ node }: { node: ModelNodeSnapshot }) {
             <span>
               {tr("统一内存")} {node.memoryUsedGb.toFixed(1)}/{node.memoryTotalGb.toFixed(0)} GB ({memPct}%)
             </span>
+            {gb && gb.reservedTotalGb > 0 && (
+              <span>· {tr("L0 底座")} {gb.reservedTotalGb.toFixed(0)} GB</span>
+            )}
             {node.swapUsedGb > 0 && <span>· Swap {node.swapUsedGb.toFixed(1)} GB</span>}
             {typeof node.cpuLoad1 === "number" && node.cpuLoad1 > 0 && (
               <span>· {tr("负载")} {node.cpuLoad1.toFixed(2)}</span>
@@ -92,17 +244,65 @@ function ModelNodeCard({ node }: { node: ModelNodeSnapshot }) {
       </div>
 
       {node.memoryTotalGb > 0 && (
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
-          <div
-            className={`h-full rounded-full ${
-              memPct >= 88
-                ? "bg-[var(--u5-bad)]"
-                : memPct >= 75
-                  ? "bg-[var(--u5-warn)]"
-                  : "bg-[var(--u5-blue)]"
-            }`}
-            style={{ width: `${memPct}%` }}
-          />
+        <div className="flex flex-col gap-1">
+          <div className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
+            {reservedPct > 0 && (
+              <div
+                className="h-full bg-[var(--u5-ok)]"
+                style={{ width: `${reservedPct}%` }}
+                title={`${tr("L0 常驻底座")}: ${gb?.reservedTotalGb ?? 0} GB`}
+              />
+            )}
+            {dynamicPct > 0 && (
+              <div
+                className="h-full bg-[var(--u5-warn)]"
+                style={{ width: `${dynamicPct}%` }}
+                title={`${tr("动态推理租约")}: ${gb?.activeVramGb ?? 0} GB`}
+              />
+            )}
+            {sysPct > 0 && (
+              <div
+                className={`h-full ${memPct >= 88 ? "bg-[var(--u5-bad)]" : "bg-[var(--u5-blue)]"}`}
+                style={{ width: `${sysPct}%` }}
+                title={`${tr("系统与工作区占用")}: ${sysPct}%`}
+              />
+            )}
+          </div>
+          {gb && (
+            <div className="u5-mono flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--u5-ink-3)]">
+              <span>
+                {tr("动态算力池")}: {gb.activeVramGb.toFixed(1)}/{gb.maxTotalVramGb.toFixed(0)} GB ·{" "}
+                {tr("重槽")} {gb.activeHeavy}/{gb.maxConcurrentHeavyJobs}
+              </span>
+              <span>
+                {gb.leases.length > 0
+                  ? tr("{0} 租约运行 · {1} 排队", gb.leases.length, gb.waiters.length)
+                  : tr("租约空闲（可即时调度）")}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {gb && (gb.leases.length > 0 || gb.waiters.length > 0) && (
+        <div className="flex flex-col gap-1 rounded-[var(--u5-r-xs)] border border-[var(--u5-warn)]/30 bg-[var(--u5-warn-soft)]/50 px-2.5 py-2 text-[length:var(--u5-fs-xs)]">
+          <div className="font-semibold text-[var(--u5-ink)]">{tr("活跃 GPU 租约与排队队列")}</div>
+          {gb.leases.map((l) => (
+            <div key={l.id} className="u5-mono flex items-center justify-between gap-2 text-[11px]">
+              <span className="truncate text-[var(--u5-ink)]">
+                [P{l.priority}] {l.owner} → {l.model || l.workload}
+              </span>
+              <span className="shrink-0 text-[var(--u5-ink-2)]">{l.estimatedVramGb.toFixed(0)} GB</span>
+            </div>
+          ))}
+          {gb.waiters.map((w) => (
+            <div key={w.id} className="u5-mono flex items-center justify-between gap-2 text-[11px] text-[var(--u5-ink-3)]">
+              <span className="truncate">
+                {tr("排队中")} [P{w.priority}] {w.owner} ({w.workload})
+              </span>
+              <span>PID {w.pid || "—"}</span>
+            </div>
+          ))}
         </div>
       )}
 
@@ -155,9 +355,11 @@ function ModelNodeCard({ node }: { node: ModelNodeSnapshot }) {
                       <span className="u5-mono shrink-0 text-[var(--u5-ink-2)]">
                         {eng.status !== "online"
                           ? tr("异常")
-                          : eng.latencyMs
-                            ? `${eng.latencyMs}ms · ${eng.installedCount} 模型`
-                            : `${Math.round(eng.rssMb || 0)}MB`}
+                          : eng.rssMb && eng.rssMb >= 1024
+                            ? `${(eng.rssMb / 1024).toFixed(1)}GB · ${eng.installedCount} 模型`
+                            : eng.latencyMs
+                              ? `${eng.latencyMs}ms · ${eng.installedCount} 模型`
+                              : `${Math.round(eng.rssMb || 0)}MB`}
                       </span>
                     </div>
                   </ModernTooltip>
@@ -184,7 +386,7 @@ function ModelNodeCard({ node }: { node: ModelNodeSnapshot }) {
                 <div key={`${m.engineId}-${m.name}-${idx}`} className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)]">
                   <span className="u5-mono truncate font-medium text-[var(--u5-ink)]">{m.name}</span>
                   <span className="u5-mono shrink-0 text-[var(--u5-ink-2)]">
-                    {m.vramGb > 0 ? `${m.vramGb.toFixed(2)} GB` : "—"}
+                    {m.vramGb > 0 ? `${m.vramGb.toFixed(1)} GB` : "—"}
                     {m.processor ? ` · ${m.processor}` : ""}
                   </span>
                 </div>
@@ -224,7 +426,11 @@ function ModelNodeCard({ node }: { node: ModelNodeSnapshot }) {
                     </span>
                   </div>
                   <span className="u5-mono shrink-0 text-[var(--u5-ink-3)]">
-                    {c.rssMb ? `${Math.round(c.rssMb)}MB` : c.remoteHost || c.engineId}
+                    {c.rssMb && c.rssMb >= 1024
+                      ? `${(c.rssMb / 1024).toFixed(1)} GB`
+                      : c.rssMb
+                        ? `${Math.round(c.rssMb)}MB`
+                        : c.remoteHost || c.engineId}
                   </span>
                 </div>
               );
@@ -267,13 +473,14 @@ export function LocalModelsMonitorPanel() {
   }, [load]);
 
   const nodes = data?.nodes ?? [];
+  const routing = data?.routing ?? [];
   const sum = data?.summary;
 
   return (
     <section className="u5-precision-card flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="u5-sec-title">{tr("本地模型与推理实时监控")}</span>
+          <span className="u5-sec-title">{tr("本地模型与跨机算力调度")}</span>
           {sum && (
             <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
               {tr(
@@ -294,7 +501,7 @@ export function LocalModelsMonitorPanel() {
             </span>
           ) : sum && sum.onlineNodes > 0 ? (
             <span className="u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">
-              {tr("推理健康")}
+              {tr("算力调度健康")}
             </span>
           ) : null}
           <button
@@ -309,6 +516,8 @@ export function LocalModelsMonitorPanel() {
           </button>
         </div>
       </div>
+
+      {routing.length > 0 && <RoutingWorkflowBoard lanes={routing} />}
 
       {loadErr && nodes.length === 0 ? (
         <div className="py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{loadErr}</div>

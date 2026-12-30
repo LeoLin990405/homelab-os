@@ -11,7 +11,12 @@ import (
 )
 
 func buildModelsStatusSnapshot(a *Agent) ModelFleetSnapshot {
-	return globalModelMonitor.Snapshot(a.life.cfg.DataDir, time.Now())
+	now := time.Now()
+	snap := globalModelMonitor.Snapshot(a.life.cfg.DataDir, now)
+	pol := globalModelPolicy.Load(a.life.cfg.DataDir)
+	snap.Policy = &pol
+	snap.Routing = buildLiveRoutingSummary(snap, pol, now)
+	return snap
 }
 
 func (h servicesRoutes) handleV2Models(w http.ResponseWriter, r *http.Request) {
@@ -22,6 +27,67 @@ func (h servicesRoutes) handleV2Models(w http.ResponseWriter, r *http.Request) {
 	snap := buildModelsStatusSnapshot(h.a)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, snap)
+}
+
+func (h servicesRoutes) handleV2ModelsPolicy(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		pol := globalModelPolicy.Load(h.a.life.cfg.DataDir)
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]any{"ok": true, "policy": pol})
+	case http.MethodPost, http.MethodPut:
+		actor := actorFromRequest(r)
+		if !actor.IsAdmin && !requestHasScope(r, auth.ScopeOps) {
+			writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "ops scope required")
+			return
+		}
+		var next ModelRoutingPolicy
+		if err := decodeJSONBody(w, r, &next, 128<<10); err != nil {
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid model policy JSON")
+			return
+		}
+		saved, err := globalModelPolicy.Save(h.a.life.cfg.DataDir, next)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, err.Error())
+			return
+		}
+		h.a.recordAudit("local-model", "info", "updated model routing policy", map[string]string{
+			"lanes": strconv.Itoa(len(saved.Lanes)),
+			"actor": actor.Label,
+		})
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]any{"ok": true, "policy": saved})
+	default:
+		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (h servicesRoutes) handleV2ModelsRoute(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req ModelRouteRequest
+	if err := decodeJSONBody(w, r, &req, 32<<10); err != nil {
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid model route request JSON")
+		return
+	}
+	now := time.Now()
+	fleet := globalModelMonitor.Snapshot(h.a.life.cfg.DataDir, now)
+	pol := globalModelPolicy.Load(h.a.life.cfg.DataDir)
+	dec := EvaluateModelRoute(req, fleet, pol, now)
+	selectedNode := ""
+	if dec.Selected != nil {
+		selectedNode = dec.Selected.NodeID
+	}
+	h.a.recordAudit("local-model", "info", "model route evaluated", map[string]string{
+		"lane":     dec.Lane,
+		"decision": dec.Decision,
+		"nodeId":   selectedNode,
+		"caller":   req.CallerApp,
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, dec)
 }
 
 func (h servicesRoutes) handleV2ModelsIngest(w http.ResponseWriter, r *http.Request) {

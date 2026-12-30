@@ -1161,6 +1161,76 @@ export interface ModelAnomaly {
   summary: string;
 }
 
+export interface ModelGPULease {
+  id: string;
+  owner: string;
+  workload: string;
+  model?: string;
+  priority: number;
+  estimatedVramGb: number;
+  heavy: boolean;
+  pid?: number;
+  acquiredAt?: number;
+  expiresAt?: number;
+}
+
+export interface ModelGPUWaiter {
+  id: string;
+  owner: string;
+  workload: string;
+  priority: number;
+  pid?: number;
+  requestedAt?: number;
+}
+
+export interface ModelGPUBudget {
+  maxTotalVramGb: number;
+  maxConcurrentHeavyJobs: number;
+  reservedVramGb?: Record<string, number>;
+  reservedTotalGb: number;
+  activeVramGb: number;
+  availableVramGb: number;
+  activeHeavy: number;
+  leases: ModelGPULease[];
+  waiters: ModelGPUWaiter[];
+}
+
+export interface ModelRouteTarget {
+  nodeId: string;
+  engineId: string;
+  model: string;
+  endpoint: string;
+  tier: string;
+  requireLease: boolean;
+  workload?: string;
+  estimatedVramGb?: number;
+  note?: string;
+}
+
+export interface ModelLaneLiveStatus {
+  laneId: string;
+  name: string;
+  priority: number;
+  apps: string[];
+  description?: string;
+  decision: "local_direct" | "local_queued" | "cloud_fallback" | "blocked" | string;
+  activeTarget?: ModelRouteTarget;
+  fallbackHint?: string;
+  reason: string;
+}
+
+export interface ModelRouteDecision {
+  ok: boolean;
+  lane: string;
+  laneName: string;
+  priority: number;
+  decision: string;
+  selected?: ModelRouteTarget;
+  leaseCommand?: string;
+  reason: string;
+  evaluatedAt: number;
+}
+
 export interface ModelNodeSnapshot {
   nodeId: string;
   hostName: string;
@@ -1182,6 +1252,7 @@ export interface ModelNodeSnapshot {
   activeCallers: ModelCallerInfo[];
   recentCalls: ModelCallEvent[];
   anomalies: ModelAnomaly[];
+  gpuBudget?: ModelGPUBudget;
 }
 
 export interface ModelFleetSummary {
@@ -1202,6 +1273,7 @@ export interface ModelFleetResponse {
   generatedAt: number;
   summary: ModelFleetSummary;
   nodes: ModelNodeSnapshot[];
+  routing?: ModelLaneLiveStatus[];
 }
 
 export function fetchManagedModels(signal?: AbortSignal): Promise<ModelFleetResponse> {
@@ -1210,6 +1282,13 @@ export function fetchManagedModels(signal?: AbortSignal): Promise<ModelFleetResp
     cache: "no-store",
     credentials: "same-origin",
     timeoutMs: 10000,
+  });
+}
+
+export function evaluateModelRoute(lane: string, callerApp = "web-console"): Promise<ModelRouteDecision> {
+  return httpPost<ModelRouteDecision>("/api/v2/models/route", { lane, callerApp }, {
+    credentials: "same-origin",
+    timeoutMs: 8000,
   });
 }
 

@@ -1,0 +1,442 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ModelComputeGuardrails defines automatic safety thresholds for routing local inference.
+type ModelComputeGuardrails struct {
+	MaxMemoryUsedPct        float64 `json:"maxMemoryUsedPct"`
+	MaxVramPct              float64 `json:"maxVramPct"`
+	MaxSwapGB               float64 `json:"maxSwapGb"`
+	BlockOnCriticalPressure bool    `json:"blockOnCriticalPressure"`
+	BlockOnSeriousThermal   bool    `json:"blockOnSeriousThermal"`
+}
+
+// ModelRouteTarget describes one candidate node/engine/model in a lane's fallback chain.
+type ModelRouteTarget struct {
+	NodeID          string  `json:"nodeId"` // m5 | m4a | cloud
+	EngineID        string  `json:"engineId"`
+	Model           string  `json:"model"`
+	Endpoint        string  `json:"endpoint"`
+	Tier            string  `json:"tier"` // L0_resident | L1_heavy | L2_embed | L3_light | cloud
+	RequireLease    bool    `json:"requireLease"`
+	Workload        string  `json:"workload,omitempty"` // decision | interactive | embed | batch_distill
+	EstimatedVRAMGB float64 `json:"estimatedVramGb,omitempty"`
+	Note            string  `json:"note,omitempty"`
+}
+
+// ModelRouteLane maps one semantic AI workload lane to an ordered candidate chain.
+type ModelRouteLane struct {
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	Priority    int                `json:"priority"`
+	Apps        []string           `json:"apps"`
+	Description string             `json:"description,omitempty"`
+	Targets     []ModelRouteTarget `json:"targets"`
+}
+
+// ModelRoutingPolicy is the fleet-wide declarative model scheduling policy.
+type ModelRoutingPolicy struct {
+	Version    int                    `json:"version"`
+	UpdatedAt  int64                  `json:"updatedAt"`
+	Guardrails ModelComputeGuardrails `json:"guardrails"`
+	Lanes      []ModelRouteLane       `json:"lanes"`
+}
+
+// ModelRouteRequest asks Homelab OS which node/engine/model should execute a workload now.
+type ModelRouteRequest struct {
+	Lane               string  `json:"lane"`
+	CallerApp          string  `json:"callerApp,omitempty"`
+	EstimatedVRAMGB    float64 `json:"estimatedVramGb,omitempty"`
+	PreferNode         string  `json:"preferNode,omitempty"`
+	AllowCloudFallback *bool   `json:"allowCloudFallback,omitempty"`
+}
+
+// ModelRouteCandidateEval records why a candidate target was selected, queued, or skipped.
+type ModelRouteCandidateEval struct {
+	Target   ModelRouteTarget `json:"target"`
+	Status   string           `json:"status"` // selected | queued | skipped | fallback_ready
+	Reason   string           `json:"reason,omitempty"`
+	NodeFree float64          `json:"nodeFreePct,omitempty"`
+}
+
+// ModelRouteDecision is returned by POST /api/v2/models/route.
+type ModelRouteDecision struct {
+	OK           bool                      `json:"ok"`
+	Lane         string                    `json:"lane"`
+	LaneName     string                    `json:"laneName"`
+	Priority     int                       `json:"priority"`
+	Decision     string                    `json:"decision"` // local_direct | local_queued | cloud_fallback | blocked
+	Selected     *ModelRouteTarget         `json:"selected,omitempty"`
+	LeaseCommand string                    `json:"leaseCommand,omitempty"`
+	Reason       string                    `json:"reason"`
+	Candidates   []ModelRouteCandidateEval `json:"candidates"`
+	EvaluatedAt  int64                     `json:"evaluatedAt"`
+}
+
+// ModelLaneLiveStatus is embedded in GET /api/v2/models for instant dashboard rendering.
+type ModelLaneLiveStatus struct {
+	LaneID       string            `json:"laneId"`
+	Name         string            `json:"name"`
+	Priority     int               `json:"priority"`
+	Apps         []string          `json:"apps"`
+	Description  string            `json:"description,omitempty"`
+	Decision     string            `json:"decision"`
+	ActiveTarget *ModelRouteTarget `json:"activeTarget,omitempty"`
+	FallbackHint string            `json:"fallbackHint,omitempty"`
+	Reason       string            `json:"reason"`
+}
+
+func defaultM5ResidentLanes() []ModelRouteLane {
+	return []ModelRouteLane{
+		{
+			ID: "decision", Name: "极速决策门禁 (<200ms)", Priority: 100,
+			Apps: []string{"Conductor", "Orca"}, Description: "高频意图判别与路由门禁，L0 常驻免排队",
+			Targets: []ModelRouteTarget{
+				{NodeID: "m5", EngineID: "sensenova-8095", Model: "SenseNova-Decision-4B", Endpoint: "http://127.0.0.1:8095/v1/systemone", Tier: "L0_resident", Workload: "decision", EstimatedVRAMGB: 8, Note: "M5 L0 常驻 MPS 门禁"},
+				{NodeID: "m4a", EngineID: "ollama-11444", Model: "qwen3:4b", Endpoint: "http://100.94.112.1:11444", Tier: "L3_light", Workload: "decision", EstimatedVRAMGB: 2.5, Note: "M4a 24x7 兜底"},
+			},
+		},
+		{
+			ID: "omni_realtime", Name: "多模态音视频常驻", Priority: 95,
+			Apps: []string{"Blurt"}, Description: "MiniCPM-o-5_5 随时秒开，固定划入 M5 L0 22GB 底座",
+			Targets: []ModelRouteTarget{
+				{NodeID: "m5", EngineID: "llama-omni-19095", Model: "MiniCPM-o-5_5-Q4_K_M", Endpoint: "http://127.0.0.1:19095", Tier: "L0_resident", Workload: "interactive", EstimatedVRAMGB: 22, Note: "M5 L0 常驻 22GB 随时开"},
+				{NodeID: "cloud", EngineID: "dashscope", Model: "qwen3.6-flash", Endpoint: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Tier: "cloud", Note: "云端多模态回退"},
+			},
+		},
+		{
+			ID: "voice_dictation", Name: "语音听写与润色", Priority: 90,
+			Apps: []string{"Blurt"}, Description: "实时语音转写与文本润色，固定划入 M5 L0 4GB 底座",
+			Targets: []ModelRouteTarget{
+				{NodeID: "m5", EngineID: "blurt-mlx-asr", Model: "qwen3-asr-1.7b-mlx + gemma4-e4b", Endpoint: "local://blurt-mlx", Tier: "L0_resident", Workload: "interactive", EstimatedVRAMGB: 4, Note: "M5 MLX 低延迟常驻"},
+				{NodeID: "cloud", EngineID: "dashscope", Model: "qwen-audio-3.0-asr-flash", Endpoint: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Tier: "cloud", Note: "云端 ASR 回退"},
+			},
+		},
+	}
+}
+
+func defaultFleetScheduledLanes() []ModelRouteLane {
+	return []ModelRouteLane{
+		{
+			ID: "heavy_reasoning", Name: "重推理与结构化蒸馏", Priority: 80,
+			Apps: []string{"Conductor", "Orca", "本地 Agent"}, Description: "M5 唯一重槽（并发=1），经 sa-gpu-lease 排队防显存撞车",
+			Targets: []ModelRouteTarget{
+				{NodeID: "m5", EngineID: "omlx-11450", Model: "Qwen4-35B-A3B-oQ4e-mtp", Endpoint: "http://127.0.0.1:11450/v1", Tier: "L1_heavy", RequireLease: true, Workload: "interactive", EstimatedVRAMGB: 26, Note: "oMLX 主力 (65.4 tok/s, SSD KV 缓存)"},
+				{NodeID: "m5", EngineID: "omlx-11450", Model: "Muse-Glimmer-1.5-30B-QAD-INT4-MLX-4bit", Endpoint: "http://127.0.0.1:11450/v1", Tier: "L1_heavy", RequireLease: true, Workload: "interactive", EstimatedVRAMGB: 20, Note: "oMLX 备选大模型"},
+				{NodeID: "cloud", EngineID: "deepseek", Model: "deepseek-chat", Endpoint: "https://api.deepseek.com", Tier: "cloud", Note: "M5 过载或租约超时时自动降级云端"},
+			},
+		},
+		{
+			ID: "embedding", Name: "向量化与知识库检索", Priority: 50,
+			Apps: []string{"全闪 NAS", "qmd", "memfw", "lance-corpus"}, Description: "优先由 24x7 常开的 M4a 承接，不打扰 M5 主算力",
+			Targets: []ModelRouteTarget{
+				{NodeID: "m4a", EngineID: "ollama-11444", Model: "bge-m3:latest", Endpoint: "http://100.94.112.1:11444", Tier: "L2_embed", Workload: "embed", EstimatedVRAMGB: 1.5, Note: "M4a 24x7 共享嵌入中心"},
+				{NodeID: "m5", EngineID: "ollama-11444", Model: "bge-m3:latest", Endpoint: "http://100.97.22.64:11444", Tier: "L2_embed", RequireLease: true, Workload: "embed", EstimatedVRAMGB: 1.5, Note: "M4a 离线时由 M5 接管（走 embed 租约）"},
+			},
+		},
+		{
+			ID: "light_background", Name: "24x7 轻量巡检与定时摘要", Priority: 20,
+			Apps: []string{"Homelab OS", "自动化脚本", "后台批处理"}, Description: "低功耗常驻任务优先走 M4a，不唤醒/不抢占 M5 重槽",
+			Targets: []ModelRouteTarget{
+				{NodeID: "m4a", EngineID: "ollama-11444", Model: "qwen3:4b", Endpoint: "http://100.94.112.1:11444", Tier: "L3_light", Workload: "batch_distill", EstimatedVRAMGB: 2.5, Note: "M4a 24x7 轻量主力"},
+				{NodeID: "m5", EngineID: "ollama-11434", Model: "qwen3:4b", Endpoint: "http://127.0.0.1:11434", Tier: "L3_light", RequireLease: true, Workload: "batch_distill", EstimatedVRAMGB: 2.5, Note: "M5 低优排队兜底（高优任务随时插队）"},
+			},
+		},
+	}
+}
+
+func defaultModelRoutingPolicy() ModelRoutingPolicy {
+	lanes := append(defaultM5ResidentLanes(), defaultFleetScheduledLanes()...)
+	return ModelRoutingPolicy{
+		Version:   1,
+		UpdatedAt: time.Now().UnixMilli(),
+		Guardrails: ModelComputeGuardrails{
+			MaxMemoryUsedPct:        88,
+			MaxVramPct:              78,
+			MaxSwapGB:               6.0,
+			BlockOnCriticalPressure: true,
+			BlockOnSeriousThermal:   true,
+		},
+		Lanes: lanes,
+	}
+}
+
+type modelPolicyStore struct {
+	mu        sync.RWMutex
+	loadedDir string
+	policy    ModelRoutingPolicy
+	loaded    bool
+}
+
+var globalModelPolicy = &modelPolicyStore{}
+
+func (p *modelPolicyStore) Load(dataDir string) ModelRoutingPolicy {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	dir := strings.TrimSpace(dataDir)
+	if p.loaded && p.loadedDir == dir {
+		return p.policy
+	}
+	p.loadedDir = dir
+	p.policy = defaultModelRoutingPolicy()
+	p.loaded = true
+	if dir == "" {
+		return p.policy
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "models-routing-policy.json"))
+	if err != nil || len(raw) == 0 {
+		return p.policy
+	}
+	var saved ModelRoutingPolicy
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		log.Printf("models-policy: parse failed, using default: %v", err)
+		return p.policy
+	}
+	if len(saved.Lanes) > 0 {
+		p.policy = saved
+	}
+	return p.policy
+}
+
+func (p *modelPolicyStore) Save(dataDir string, next ModelRoutingPolicy) (ModelRoutingPolicy, error) {
+	if len(next.Lanes) == 0 {
+		return ModelRoutingPolicy{}, errors.New("at least one routing lane is required")
+	}
+	if next.Guardrails.MaxMemoryUsedPct <= 0 {
+		next.Guardrails.MaxMemoryUsedPct = 88
+	}
+	if next.Guardrails.MaxVramPct <= 0 {
+		next.Guardrails.MaxVramPct = 78
+	}
+	if next.Guardrails.MaxSwapGB <= 0 {
+		next.Guardrails.MaxSwapGB = 6.0
+	}
+	if next.Version <= 0 {
+		next.Version = 1
+	}
+	next.UpdatedAt = time.Now().UnixMilli()
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.policy = next
+	p.loaded = true
+	dir := strings.TrimSpace(dataDir)
+	p.loadedDir = dir
+	if dir != "" {
+		raw, err := json.MarshalIndent(next, "", "  ")
+		if err != nil {
+			return ModelRoutingPolicy{}, err
+		}
+		if err := atomicWriteFile(filepath.Join(dir, "models-routing-policy.json"), raw, 0o600); err != nil {
+			return ModelRoutingPolicy{}, err
+		}
+	}
+	return next, nil
+}
+
+func buildLeaseCommand(t ModelRouteTarget, callerApp string, estVram float64) string {
+	if !t.RequireLease {
+		return ""
+	}
+	owner := strings.TrimSpace(callerApp)
+	if owner == "" {
+		owner = "homelab-route"
+	}
+	wl := strings.TrimSpace(t.Workload)
+	if wl == "" {
+		wl = "interactive"
+	}
+	vram := estVram
+	if vram <= 0 {
+		vram = t.EstimatedVRAMGB
+	}
+	if vram <= 0 {
+		vram = 18
+	}
+	return fmt.Sprintf("sa-gpu-lease run --owner %q --workload %s --model %q --vram %.0f -- <cmd>", owner, wl, t.Model, vram)
+}
+
+func findNodeSnapshot(fleet ModelFleetSnapshot, nodeID string) *ModelNodeSnapshot {
+	want := strings.ToLower(strings.TrimSpace(nodeID))
+	for i := range fleet.Nodes {
+		if strings.ToLower(strings.TrimSpace(fleet.Nodes[i].NodeID)) == want {
+			return &fleet.Nodes[i]
+		}
+	}
+	return nil
+}
+
+func findEngineOnNode(node *ModelNodeSnapshot, engineID string) *ModelEngineInfo {
+	if node == nil {
+		return nil
+	}
+	want := strings.ToLower(strings.TrimSpace(engineID))
+	for i := range node.Engines {
+		if strings.ToLower(strings.TrimSpace(node.Engines[i].ID)) == want {
+			return &node.Engines[i]
+		}
+	}
+	return nil
+}
+
+func orderRouteTargets(targets []ModelRouteTarget, preferNode string) []ModelRouteTarget {
+	prefer := strings.ToLower(strings.TrimSpace(preferNode))
+	if prefer == "" {
+		return append([]ModelRouteTarget(nil), targets...)
+	}
+	ordered := make([]ModelRouteTarget, 0, len(targets))
+	for _, t := range targets {
+		if strings.ToLower(strings.TrimSpace(t.NodeID)) == prefer {
+			ordered = append(ordered, t)
+		}
+	}
+	for _, t := range targets {
+		if strings.ToLower(strings.TrimSpace(t.NodeID)) != prefer {
+			ordered = append(ordered, t)
+		}
+	}
+	return ordered
+}
+
+// checkLocalTargetHealth returns (decision, reason, freePct). decision is "" if skipped.
+func checkLocalTargetHealth(t ModelRouteTarget, fleet ModelFleetSnapshot, g ModelComputeGuardrails, reqVRAM float64) (string, string, float64) {
+	nodeKey := strings.ToLower(strings.TrimSpace(t.NodeID))
+	node := findNodeSnapshot(fleet, nodeKey)
+	if node == nil {
+		return "", fmt.Sprintf("节点 %s 尚未上报遥测", nodeKey), 0
+	}
+	if node.Stale {
+		return "", fmt.Sprintf("节点 %s 探针离线/超时", node.HostName), node.MemoryFreePct
+	}
+	eng := findEngineOnNode(node, t.EngineID)
+	if eng == nil {
+		return "", fmt.Sprintf("节点 %s 未发现引擎 %s", node.HostName, t.EngineID), node.MemoryFreePct
+	}
+	if strings.ToLower(eng.Status) != "online" {
+		return "", fmt.Sprintf("引擎 %s 状态异常 (%s)", eng.Label, eng.Status), node.MemoryFreePct
+	}
+	if t.Tier != "L0_resident" {
+		mp := strings.ToLower(strings.TrimSpace(node.MemoryPressure))
+		th := strings.ToLower(strings.TrimSpace(node.ThermalState))
+		if g.BlockOnCriticalPressure && mp == "critical" {
+			return "", fmt.Sprintf("%s 统一内存处于严重高压 (free %.0f%%)", node.HostName, node.MemoryFreePct), node.MemoryFreePct
+		}
+		if g.BlockOnSeriousThermal && (th == "critical" || th == "serious") {
+			return "", fmt.Sprintf("%s 触发热节流 (%s)", node.HostName, th), node.MemoryFreePct
+		}
+		if node.MemoryTotalGB > 0 {
+			usedPct := (node.MemoryUsedGB / node.MemoryTotalGB) * 100
+			if g.MaxMemoryUsedPct > 0 && usedPct >= g.MaxMemoryUsedPct && node.SwapUsedGB >= g.MaxSwapGB {
+				return "", fmt.Sprintf("%s 内存 %.0f%% 且 Swap %.1fGB 达保护红线", node.HostName, usedPct, node.SwapUsedGB), node.MemoryFreePct
+			}
+		}
+	}
+	estVram := reqVRAM
+	if estVram <= 0 {
+		estVram = t.EstimatedVRAMGB
+	}
+	if t.RequireLease && node.GPUBudget != nil {
+		gb := node.GPUBudget
+		if t.Tier == "L1_heavy" && gb.MaxConcurrentHeavyJobs > 0 && gb.ActiveHeavy >= gb.MaxConcurrentHeavyJobs {
+			return "local_queued", fmt.Sprintf("%s 重算力槽占用中 (%d/%d)，需经 sa-gpu-lease 排队", node.HostName, gb.ActiveHeavy, gb.MaxConcurrentHeavyJobs), node.MemoryFreePct
+		}
+		if gb.MaxTotalVRAMGB > 0 && gb.ActiveVRAMGB+estVram > gb.MaxTotalVRAMGB {
+			return "local_queued", fmt.Sprintf("%s 动态显存预算已用 %.1f/%.0f GB，需等待租约释放", node.HostName, gb.ActiveVRAMGB, gb.MaxTotalVRAMGB), node.MemoryFreePct
+		}
+	}
+	return "local_direct", fmt.Sprintf("命中 %s · %s（内存空闲 %.0f%%）", node.HostName, eng.Label, node.MemoryFreePct), node.MemoryFreePct
+}
+
+// EvaluateModelRoute picks the optimal live node/engine/model for a workload lane.
+func EvaluateModelRoute(req ModelRouteRequest, fleet ModelFleetSnapshot, policy ModelRoutingPolicy, now time.Time) ModelRouteDecision {
+	laneKey := strings.ToLower(strings.TrimSpace(req.Lane))
+	if laneKey == "" {
+		laneKey = "heavy_reasoning"
+	}
+	var lane *ModelRouteLane
+	for i := range policy.Lanes {
+		if strings.ToLower(strings.TrimSpace(policy.Lanes[i].ID)) == laneKey {
+			lane = &policy.Lanes[i]
+			break
+		}
+	}
+	if lane == nil {
+		return ModelRouteDecision{OK: false, Lane: laneKey, Decision: "blocked", Reason: fmt.Sprintf("unknown routing lane: %s", laneKey), EvaluatedAt: now.UnixMilli()}
+	}
+	allowCloud := req.AllowCloudFallback == nil || *req.AllowCloudFallback
+	targets := orderRouteTargets(lane.Targets, req.PreferNode)
+	evals := make([]ModelRouteCandidateEval, 0, len(targets))
+	var chosen *ModelRouteTarget
+	chosenDecision, chosenReason := "blocked", "no healthy target available"
+
+	for _, t := range targets {
+		if strings.EqualFold(strings.TrimSpace(t.NodeID), "cloud") {
+			if !allowCloud {
+				evals = append(evals, ModelRouteCandidateEval{Target: t, Status: "skipped", Reason: "调用方禁用云端降级"})
+				continue
+			}
+			if chosen == nil {
+				tc := t
+				chosen, chosenDecision, chosenReason = &tc, "cloud_fallback", "本地候选节点均繁忙或受限，已降级云端模型"
+				evals = append(evals, ModelRouteCandidateEval{Target: t, Status: "selected", Reason: chosenReason})
+			} else {
+				evals = append(evals, ModelRouteCandidateEval{Target: t, Status: "fallback_ready", Reason: "云端兜底就绪"})
+			}
+			continue
+		}
+		dec, reason, freePct := checkLocalTargetHealth(t, fleet, policy.Guardrails, req.EstimatedVRAMGB)
+		if dec == "" {
+			evals = append(evals, ModelRouteCandidateEval{Target: t, Status: "skipped", Reason: reason, NodeFree: freePct})
+			continue
+		}
+		if chosen == nil {
+			tc := t
+			chosen, chosenDecision, chosenReason = &tc, dec, reason
+			st := "selected"
+			if dec == "local_queued" {
+				st = "queued"
+			}
+			evals = append(evals, ModelRouteCandidateEval{Target: t, Status: st, Reason: reason, NodeFree: freePct})
+		} else {
+			evals = append(evals, ModelRouteCandidateEval{Target: t, Status: "fallback_ready", Reason: fmt.Sprintf("备选就绪（空闲 %.0f%%）", freePct), NodeFree: freePct})
+		}
+	}
+
+	leaseCmd := ""
+	if chosen != nil {
+		leaseCmd = buildLeaseCommand(*chosen, req.CallerApp, req.EstimatedVRAMGB)
+	}
+	return ModelRouteDecision{
+		OK: chosen != nil, Lane: lane.ID, LaneName: lane.Name, Priority: lane.Priority,
+		Decision: chosenDecision, Selected: chosen, LeaseCommand: leaseCmd, Reason: chosenReason,
+		Candidates: evals, EvaluatedAt: now.UnixMilli(),
+	}
+}
+
+func buildLiveRoutingSummary(fleet ModelFleetSnapshot, policy ModelRoutingPolicy, now time.Time) []ModelLaneLiveStatus {
+	out := make([]ModelLaneLiveStatus, 0, len(policy.Lanes))
+	for _, lane := range policy.Lanes {
+		dec := EvaluateModelRoute(ModelRouteRequest{Lane: lane.ID}, fleet, policy, now)
+		fb := ""
+		if len(lane.Targets) > 1 {
+			t2 := lane.Targets[1]
+			fb = fmt.Sprintf("%s · %s", strings.ToUpper(t2.NodeID), t2.Model)
+		}
+		out = append(out, ModelLaneLiveStatus{
+			LaneID: lane.ID, Name: lane.Name, Priority: lane.Priority, Apps: lane.Apps,
+			Description: lane.Description, Decision: dec.Decision, ActiveTarget: dec.Selected,
+			FallbackHint: fb, Reason: dec.Reason,
+		})
+	}
+	return out
+}
