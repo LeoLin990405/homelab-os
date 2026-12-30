@@ -457,9 +457,19 @@ type Backend interface {
 	SwitchesStatus(ctx context.Context) (any, error)
 	SwitchAction(ctx context.Context, req SwitchActionRequest, actor registry.Actor) (any, error)
 	ModelsStatus(ctx context.Context) (any, error)
+	ModelsRoute(ctx context.Context, req ModelRouteToolRequest) (any, error)
+	ModelsPolicy(ctx context.Context) (any, error)
 	AIAssetsStatus(ctx context.Context) (any, error)
 	AIAssetsAction(ctx context.Context, req AIAssetsActionRequest, actor registry.Actor) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
+}
+
+type ModelRouteToolRequest struct {
+	Lane               string  `json:"lane"`
+	CallerApp          string  `json:"callerApp,omitempty"`
+	EstimatedVRAMGB    float64 `json:"estimatedVramGb,omitempty"`
+	PreferNode         string  `json:"preferNode,omitempty"`
+	AllowCloudFallback *bool   `json:"allowCloudFallback,omitempty"`
 }
 
 type AIAssetsActionRequest struct {

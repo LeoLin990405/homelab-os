@@ -653,7 +653,40 @@ var allTools = []struct {
 		scope: auth.ScopeRead,
 		def: toolDef{
 			Name:        "homelab_models_status",
-			Description: "Return real-time local AI model telemetry across Homelab machines (M5, M4a, etc.): running engines (Ollama/MLX/LM Studio), resident loaded models with VRAM usage, live App-to-Model caller attribution, unified memory/thermal pressure, recent call errors/latency, and active anomalies.",
+			Description: "Return real-time local AI model telemetry & GPU lease status across Homelab machines (M5 Max 128GB, M4a 16GB): running engines (oMLX, MiniCPM-o, SenseNova, Blurt MLX, Ollama), resident models & VRAM, App-to-Model callers, L0/dynamic GPU lease pools, unified memory/thermal pressure, and live 6-lane routing summary.",
+			InputSchema: map[string]any{
+				"type":                 "object",
+				"properties":           map[string]any{},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_models_route",
+			Description: "Ask Homelab OS which node, engine, and model should handle an AI workload lane right now based on live M5/M4a memory pressure, thermal state, engine health, and GPU lease saturation. Returns decision (local_direct | local_queued | cloud_fallback | blocked), selected endpoint/model, optional sa-gpu-lease command, and per-candidate diagnostics. Call this before dispatching inference from Orca, OpenClaw, or any local agent.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"lane":               map[string]any{"type": "string", "enum": []string{"decision", "omni_realtime", "voice_dictation", "heavy_reasoning", "embedding", "light_background"}},
+					"callerApp":          map[string]any{"type": "string", "maxLength": 64},
+					"preferNode":         map[string]any{"type": "string", "enum": []string{"m5", "m4a"}},
+					"estimatedVramGb":    map[string]any{"type": "number", "minimum": 0, "maximum": 128},
+					"allowCloudFallback": map[string]any{"type": "boolean"},
+				},
+				"required":             []string{"lane"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead,
+		def: toolDef{
+			Name:        "homelab_models_policy",
+			Description: "Return the fleet-wide declarative model routing policy: 6 workload lanes (priority, apps, primary/fallback targets across M5, M4a, and cloud) plus compute safety guardrails (memory/VRAM/swap/thermal thresholds).",
 			InputSchema: map[string]any{
 				"type":                 "object",
 				"properties":           map[string]any{},
@@ -975,7 +1008,7 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 			"service":   svc,
 		}, false, modern)
 
-	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status", "homelab_incidents_list", "homelab_aps_status", "homelab_switches_status", "homelab_models_status", "homelab_ai_assets_status":
+	case "homelab_fleet_status", "homelab_fleet_node", "homelab_fleet_alerts", "homelab_proxy_status", "homelab_gateway_services", "homelab_egress_audit", "homelab_compute_capacity", "homelab_task_queue", "homelab_jobs_list", "homelab_jobs_get", "homelab_topology_home", "homelab_updates_status", "homelab_energy_status", "homelab_power_mode_status", "homelab_incidents_list", "homelab_aps_status", "homelab_switches_status", "homelab_models_status", "homelab_models_route", "homelab_models_policy", "homelab_ai_assets_status":
 		return s.handleFleetReadToolCall(ctx, req.ID, params.Name, args, tok, actor, modern)
 
 	case "homelab_proxy_select", "homelab_wake_device", "homelab_jobs_run", "homelab_jobs_cancel", "homelab_task_submit", "homelab_task_claim", "homelab_task_heartbeat", "homelab_task_complete", "homelab_machine_upgrade", "homelab_power_mode_switch", "homelab_incident_report", "homelab_incident_claim", "homelab_incident_update", "homelab_incident_resolve", "homelab_ap_action", "homelab_switch_action", "homelab_ai_assets_action":

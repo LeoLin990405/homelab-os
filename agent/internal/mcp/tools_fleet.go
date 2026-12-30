@@ -163,6 +163,24 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		return toolTextResult(reqID, res, false, modern)
+	case "homelab_models_route":
+		var in ModelRouteToolRequest
+		if len(args) > 0 && string(args) != "null" {
+			if err := json.Unmarshal(args, &in); err != nil {
+				return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+			}
+		}
+		res, err := s.Backend.ModelsRoute(ctx, in)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
+	case "homelab_models_policy":
+		res, err := s.Backend.ModelsPolicy(ctx)
+		if err != nil {
+			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
+		}
+		return toolTextResult(reqID, res, false, modern)
 	case "homelab_ai_assets_status":
 		res, err := s.Backend.AIAssetsStatus(ctx)
 		if err != nil {

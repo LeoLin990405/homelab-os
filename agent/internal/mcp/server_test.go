@@ -175,6 +175,12 @@ func (f *fakeBackend) SwitchAction(_ context.Context, req SwitchActionRequest, _
 func (f *fakeBackend) ModelsStatus(_ context.Context) (any, error) {
 	return map[string]any{"ok": true, "nodes": []any{}}, nil
 }
+func (f *fakeBackend) ModelsRoute(_ context.Context, req ModelRouteToolRequest) (any, error) {
+	return map[string]any{"ok": true, "lane": req.Lane, "decision": "local_direct"}, nil
+}
+func (f *fakeBackend) ModelsPolicy(_ context.Context) (any, error) {
+	return map[string]any{"ok": true, "policy": map[string]any{"version": 1}}, nil
+}
 func (f *fakeBackend) AIAssetsStatus(_ context.Context) (any, error) {
 	return map[string]any{"ok": true, "nodes": []any{}, "mcpCatalog": []any{}, "skillCatalog": []any{}}, nil
 }
@@ -742,12 +748,20 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
 		t.Fatalf("read token calling homelab_models_status failed: %d %s", rec.Code, rec.Body.String())
 	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":241,"method":"tools/call","params":{"name":"homelab_models_route","arguments":{"lane":"heavy_reasoning","callerApp":"orca"}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token calling homelab_models_route failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":242,"method":"tools/call","params":{"name":"homelab_models_policy","arguments":{}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token calling homelab_models_policy failed: %d %s", rec.Code, rec.Body.String())
+	}
 	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"homelab_ai_assets_status","arguments":{}}}`)
 	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
 		t.Fatalf("read token calling homelab_ai_assets_status failed: %d %s", rec.Code, rec.Body.String())
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 80 {
-		t.Fatalf("expected 80 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 82 {
+		t.Fatalf("expected 82 total MCP tools for full token, got %d", got)
 	}
 }

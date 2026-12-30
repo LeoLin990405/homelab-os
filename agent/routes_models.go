@@ -8,6 +8,7 @@ import (
 
 	"homelab-agent/internal/auth"
 	"homelab-agent/internal/httpx"
+	"homelab-agent/internal/mcp"
 )
 
 func buildModelsStatusSnapshot(a *Agent) ModelFleetSnapshot {
@@ -124,4 +125,24 @@ func (h servicesRoutes) handleV2ModelsIngest(w http.ResponseWriter, r *http.Requ
 
 func (b aiBackend) ModelsStatus(_ context.Context) (any, error) {
 	return buildModelsStatusSnapshot(b.a), nil
+}
+
+func (b aiBackend) ModelsRoute(_ context.Context, req mcp.ModelRouteToolRequest) (any, error) {
+	now := time.Now()
+	fleet := globalModelMonitor.Snapshot(b.a.life.cfg.DataDir, now)
+	pol := globalModelPolicy.Load(b.a.life.cfg.DataDir)
+	return EvaluateModelRoute(ModelRouteRequest{
+		Lane:               req.Lane,
+		CallerApp:          req.CallerApp,
+		EstimatedVRAMGB:    req.EstimatedVRAMGB,
+		PreferNode:         req.PreferNode,
+		AllowCloudFallback: req.AllowCloudFallback,
+	}, fleet, pol, now), nil
+}
+
+func (b aiBackend) ModelsPolicy(_ context.Context) (any, error) {
+	return map[string]any{
+		"ok":     true,
+		"policy": globalModelPolicy.Load(b.a.life.cfg.DataDir),
+	}, nil
 }
