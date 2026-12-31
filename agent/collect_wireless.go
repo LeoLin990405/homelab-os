@@ -248,17 +248,67 @@ done`
 	// 2. Merge live clients from OpenWrt SSH APs (e.g. Redmi AX6000 OpenWrt).
 	owClients, _, _ := collectAllOpenWrtAPTelemetry(parent, site)
 	for mac, info := range owClients {
-		res[mac] = info
+		mergeAPClient(res, mac, info)
 		gotAny = true
 	}
 
 	// 3. Merge live clients from MiWiFi official HTTP API APs (e.g. RA72 wired APs, no SSH needed).
 	miClients, _, _ := collectAllMiWiFiTelemetry(parent, site, activeDataDir())
 	for mac, info := range miClients {
-		res[mac] = info
+		mergeAPClient(res, mac, info)
 		gotAny = true
 	}
 	return res, gotAny
+}
+
+func mergeAPClient(dst map[string]apClientInfo, rawMAC string, cand apClientInfo) {
+	mac := strings.ToUpper(strings.TrimSpace(rawMAC))
+	if mac == "" {
+		return
+	}
+	prev, exists := dst[mac]
+	if !exists || shouldPreferAPClient(prev, cand) {
+		dst[mac] = cand
+	}
+}
+
+func shouldPreferAPClient(prev, next apClientInfo) bool {
+	if !next.Online && prev.Online {
+		return false
+	}
+	if next.Online && !prev.Online {
+		return true
+	}
+	prevWired := prev.Band == "" || prev.Band == "wired"
+	nextWired := next.Band == "" || next.Band == "wired"
+	if prevWired != nextWired {
+		return !nextWired
+	}
+	// OpenWrt iwinfo assoclist reports real-time negative RSSI (e.g. -46 dBm) + SNR;
+	// MiWiFi wired-AP cache may report positive quality or stale entries after a roam.
+	prevLiveRSSI := prev.SignalDbm < 0
+	nextLiveRSSI := next.SignalDbm < 0
+	if prevLiveRSSI && !nextLiveRSSI {
+		return false
+	}
+	if nextLiveRSSI && !prevLiveRSSI {
+		return true
+	}
+	if prevLiveRSSI && nextLiveRSSI {
+		if next.SignalDbm != prev.SignalDbm {
+			return next.SignalDbm > prev.SignalDbm
+		}
+		if next.SNR != prev.SNR {
+			return next.SNR > prev.SNR
+		}
+	}
+	if prev.SignalDbm > 0 && next.SignalDbm > 0 && next.SignalDbm != prev.SignalDbm {
+		return next.SignalDbm > prev.SignalDbm
+	}
+	if next.UptimeSec > 0 && prev.UptimeSec > 0 && next.UptimeSec != prev.UptimeSec {
+		return next.UptimeSec < prev.UptimeSec
+	}
+	return false
 }
 
 func isOwnMeshBSSID(mac string) bool {

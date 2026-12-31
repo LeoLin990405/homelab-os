@@ -66,3 +66,35 @@ phy1-ap0 ESSID: "LabNet-Demo"
 		t.Fatalf("unexpected parsed apClientInfo: %+v", c)
 	}
 }
+
+func TestParseOpenWrtAPProbe_NormalizesHexMACUppercaseAndMergePreference(t *testing.T) {
+	sample := `===IF:phy1-ap0===
+phy1-ap0 ESSID: "LabNet-Demo"
+         Mode: Master  Channel: 36 (5.180 GHz)  HT Mode: HE80
+===ASSOC:phy1-ap0===
+d2:5a:c9:14:9e:60  -46 dBm / -92 dBm (SNR 46)  20 ms ago
+	RX: 960.7 MBit/s
+	TX: 1200.9 MBit/s
+`
+	ap := config.APNode{ID: "ap-main", Name: "Main AP", Model: "OpenWrt", IP: "192.0.2.203"}
+	clients, _, _, ok := parseOpenWrtAPProbe(ap, sample)
+	if !ok {
+		t.Fatal("expected parseOpenWrtAPProbe to succeed")
+	}
+	ow, exists := clients["D2:5A:C9:14:9E:60"]
+	if !exists {
+		t.Fatalf("expected UPPERCASE MAC key in clients map, got keys: %+v", clients)
+	}
+	// Stale MiWiFi positive-quality entry must NOT overwrite live OpenWrt negative RSSI entry.
+	merged := map[string]apClientInfo{}
+	mergeAPClient(merged, "D2:5A:C9:14:9E:60", ow)
+	mergeAPClient(merged, "d2:5a:c9:14:9e:60", apClientInfo{UplinkNode: "ap-downstairs", Band: "5g", Online: true, SignalDbm: 66})
+	if merged["D2:5A:C9:14:9E:60"].UplinkNode != "ap-main" {
+		t.Fatalf("expected live ap-main RSSI to beat stale positive MiWiFi entry, got %+v", merged["D2:5A:C9:14:9E:60"])
+	}
+	// Stronger live negative RSSI on another AP DOES win (roaming).
+	mergeAPClient(merged, "D2:5A:C9:14:9E:60", apClientInfo{UplinkNode: "ap-downstairs", Band: "5g", Online: true, SignalDbm: -38})
+	if merged["D2:5A:C9:14:9E:60"].UplinkNode != "ap-downstairs" {
+		t.Fatalf("expected stronger live RSSI on ap-downstairs to win roam, got %+v", merged["D2:5A:C9:14:9E:60"])
+	}
+}

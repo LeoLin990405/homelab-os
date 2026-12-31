@@ -34,7 +34,7 @@ type openWrtAPResult struct {
 var (
 	openWrtAPMu    sync.Mutex
 	openWrtAPCache = map[string]openWrtAPResult{}
-	openWrtAPTTL   = 20 * time.Second
+	openWrtAPTTL   = 8 * time.Second
 	openWrtAPExec  = runOpenWrtAPSSH
 )
 
@@ -207,7 +207,7 @@ func parseOpenWrtAPProbe(ap config.APNode, raw string) (map[string]apClientInfo,
 		if linkMbps <= 0 {
 			linkMbps = int(math.Round(curSta.UpSpeedMbps))
 		}
-		clients[strings.ToLower(curSta.MAC)] = apClientInfo{
+		clients[strings.ToUpper(strings.TrimSpace(curSta.MAC))] = apClientInfo{
 			Ifname: cur.ifname, UplinkNode: ap.ID, Band: bandKey, SSID: cur.ssid,
 			Online: true, SignalDbm: curSta.SignalDbm, SNR: curStaSNR, LinkSpeedMbps: linkMbps,
 		}

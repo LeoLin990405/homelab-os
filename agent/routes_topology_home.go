@@ -300,13 +300,51 @@ type homeTopoBuckets struct {
 	unmatchedWired          []ClientTelemetry
 }
 
+func buildFleetLookupMaps(site *config.SiteConfig) (map[string]string, map[string]string) {
+	byMAC := make(map[string]string)
+	byIP := make(map[string]string)
+	if site == nil {
+		return byMAC, byIP
+	}
+	for _, fn := range site.FleetNodes {
+		id := strings.ToLower(strings.TrimSpace(fn.ID))
+		if id == "" {
+			continue
+		}
+		for _, rawMAC := range append([]string{fn.MAC, fn.WolMAC}, fn.ExtraMACs...) {
+			if nm := normTopoMAC(rawMAC); nm != "" {
+				byMAC[nm] = id
+			}
+		}
+		for _, rawIP := range append([]string{fn.Host}, fn.ExtraIPs...) {
+			if ip := strings.TrimSpace(rawIP); ip != "" {
+				byIP[ip] = id
+			}
+		}
+	}
+	return byMAC, byIP
+}
+
 func groupTopologyClients(site *config.SiteConfig, clients []ClientTelemetry) (map[string][]HomeTopoInterface, map[string]string, map[string][]ClientTelemetry, []ClientTelemetry) {
 	ifacesByMachine := make(map[string][]HomeTopoInterface)
 	wifiUplinkByMachine := make(map[string]string)
+	wifiSignalByMachine := make(map[string]int)
 	unmatchedWifiByAP := make(map[string][]ClientTelemetry)
 	var unmatchedWired []ClientTelemetry
+	macToMachine, ipToMachine := buildFleetLookupMaps(site)
+
 	for _, c := range clients {
 		mid := strings.ToLower(strings.TrimSpace(c.MachineID))
+		if mid == "" {
+			if nm := normTopoMAC(c.MAC); nm != "" {
+				mid = macToMachine[nm]
+			}
+			if mid == "" {
+				if ip := strings.TrimSpace(c.IP); ip != "" {
+					mid = ipToMachine[ip]
+				}
+			}
+		}
 		band := strings.ToLower(strings.TrimSpace(c.Band))
 		uplink := strings.ToLower(strings.TrimSpace(c.UplinkNode))
 		if mid != "" {
@@ -314,17 +352,21 @@ func groupTopologyClients(site *config.SiteConfig, clients []ClientTelemetry) (m
 				continue
 			}
 			ifacesByMachine[mid] = append(ifacesByMachine[mid], HomeTopoInterface{IP: c.IP, MAC: c.MAC, Band: c.Band, Online: c.Online})
-			if c.Online && band != "" && band != "wired" && uplink != "" {
-				wifiUplinkByMachine[mid] = uplink
+			if c.Online && band != "" && band != "wired" && uplink != "" && uplink != "router" {
+				prevSig, hasPrev := wifiSignalByMachine[mid]
+				if !hasPrev || (c.SignalDbm < 0 && (prevSig >= 0 || c.SignalDbm > prevSig)) {
+					wifiUplinkByMachine[mid] = uplink
+					wifiSignalByMachine[mid] = c.SignalDbm
+				}
 			}
 			continue
 		}
 		if !c.Online {
 			continue
 		}
-		if band != "" && band != "wired" && uplink != "" {
+		if band != "" && band != "wired" && uplink != "" && uplink != "router" {
 			unmatchedWifiByAP[uplink] = append(unmatchedWifiByAP[uplink], c)
-		} else if band == "wired" || (band == "" && uplink == "") {
+		} else if band == "wired" || (band == "" && uplink == "") || uplink == "router" {
 			unmatchedWired = append(unmatchedWired, c)
 		}
 	}

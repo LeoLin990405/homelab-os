@@ -460,6 +460,33 @@ func collectMiWiFiClients(ctx context.Context, baseURL, mac, pwd string, st *APD
 	}
 }
 
+func normalizeMiWiFiWirelessBand(rawBand, ifname string, typ int) string {
+	b := strings.ToLower(strings.TrimSpace(rawBand))
+	switch {
+	case strings.Contains(b, "5g") || b == "5":
+		return "5g"
+	case strings.Contains(b, "2.4") || b == "2g" || b == "2":
+		return "2.4g"
+	case strings.Contains(b, "iot"):
+		return "iot"
+	}
+	if ifn := strings.ToLower(strings.TrimSpace(ifname)); ifn != "" {
+		switch {
+		case ifn == "wl0" || strings.Contains(ifn, "5g"):
+			return "5g"
+		case ifn == "wl1" || strings.Contains(ifn, "2g") || strings.Contains(ifn, "24"):
+			return "2.4g"
+		case ifn == "wl16" || ifn == "wl17" || ifn == "wl13":
+			return "iot"
+		}
+	}
+	if parsed := parseMiWiFiBand(typ); parsed != "wired" {
+		return parsed
+	}
+	// xqnetwork/wifi_connect_devices only lists Wi-Fi stations; never misclassify as wired.
+	return "5g"
+}
+
 func collectMiWiFiWiredAPClients(ctx context.Context, baseURL, mac, pwd string, st *APDetailedStatus) {
 	wdevRaw, wdevErr := miwifiAuthedRequest(ctx, baseURL, mac, pwd, http.MethodGet, "xqnetwork/wifi_connect_devices", nil)
 	if wdevErr != nil {
@@ -474,6 +501,7 @@ func collectMiWiFiWiredAPClients(ctx context.Context, baseURL, mac, pwd string, 
 			Oname     string          `json:"oname"`
 			Type      json.RawMessage `json:"type"`
 			Band      string          `json:"band"`
+			Ifname    string          `json:"ifname"`
 			Signal    json.RawMessage `json:"signal"`
 			Online    json.RawMessage `json:"online"`
 			DownSpeed json.RawMessage `json:"downspeed"`
@@ -488,10 +516,7 @@ func collectMiWiFiWiredAPClients(ctx context.Context, baseURL, mac, pwd string, 
 		if m == "" {
 			continue
 		}
-		band := strings.ToLower(strings.TrimSpace(item.Band))
-		if band == "" {
-			band = parseMiWiFiBand(parseMiWiFiFlexInt(item.Type))
-		}
+		band := normalizeMiWiFiWirelessBand(item.Band, item.Ifname, parseMiWiFiFlexInt(item.Type))
 		st.Clients = append(st.Clients, MiWiFiClientEntry{
 			MAC: m, IP: strings.TrimSpace(item.IP), Name: firstNonEmptyStr(item.Name, item.Oname),
 			Band: band, Online: true, SignalDbm: parseMiWiFiFlexInt(item.Signal),
@@ -560,6 +585,25 @@ func collectMiWiFiRadios(ctx context.Context, baseURL, mac, pwd string, st *APDe
 	}
 }
 
+func shouldPreferMiWiFiClient(prev, next APClientInfo) bool {
+	if prev.SignalDbm < 0 && next.SignalDbm < 0 && next.SignalDbm != prev.SignalDbm {
+		return next.SignalDbm > prev.SignalDbm
+	}
+	if next.SignalDbm < 0 && prev.SignalDbm >= 0 {
+		return true
+	}
+	if prev.SignalDbm < 0 && next.SignalDbm >= 0 {
+		return false
+	}
+	if next.SignalDbm != prev.SignalDbm {
+		return next.SignalDbm > prev.SignalDbm
+	}
+	if next.UptimeSec > 0 && prev.UptimeSec > 0 && next.UptimeSec != prev.UptimeSec {
+		return next.UptimeSec < prev.UptimeSec
+	}
+	return false
+}
+
 // collectAllMiWiFiTelemetry gathers client & radio maps from all MiWiFi APs in site.json.
 func CollectAllMiWiFiTelemetry(parent context.Context, site *config.SiteConfig, dataDir string) (map[string]APClientInfo, []RadioInfo, []APDetailedStatus) {
 	clients := make(map[string]APClientInfo)
@@ -589,7 +633,8 @@ func CollectAllMiWiFiTelemetry(parent context.Context, site *config.SiteConfig, 
 			defer mu.Unlock()
 			statuses = append(statuses, st)
 			for _, c := range st.Clients {
-				if c.MAC == "" || !c.Online {
+				mac := strings.ToUpper(strings.TrimSpace(c.MAC))
+				if mac == "" || !c.Online || c.Band == "wired" {
 					continue
 				}
 				ssid := ap.UplinkSSID
@@ -600,7 +645,7 @@ func CollectAllMiWiFiTelemetry(parent context.Context, site *config.SiteConfig, 
 						}
 					}
 				}
-				clients[c.MAC] = APClientInfo{
+				cand := APClientInfo{
 					Ifname:     fmt.Sprintf("%s:%s", ap.ID, c.Band),
 					UplinkNode: ap.ID,
 					Band:       c.Band,
@@ -611,6 +656,9 @@ func CollectAllMiWiFiTelemetry(parent context.Context, site *config.SiteConfig, 
 					UptimeSec:  c.UptimeSec,
 					RxMbps:     c.DownSpeedMbps,
 					TxMbps:     c.UpSpeedMbps,
+				}
+				if prev, exists := clients[mac]; !exists || shouldPreferMiWiFiClient(prev, cand) {
+					clients[mac] = cand
 				}
 			}
 			for _, r := range st.Radios {

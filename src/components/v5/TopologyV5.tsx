@@ -80,8 +80,10 @@ export function TopologyV5({
     err: "",
   });
 
-  const loadHomeTopo = useCallback(() => {
-    setHomeState((prev) => ({ ...prev, loading: true, err: "" }));
+  const loadHomeTopo = useCallback((silent = false) => {
+    if (!silent) {
+      setHomeState((prev) => ({ ...prev, loading: true, err: "" }));
+    }
     fetchHomeTopology()
       .then((data) => setHomeState({ data, loading: false, err: "" }))
       .catch((err) => {
@@ -89,15 +91,33 @@ export function TopologyV5({
         setHomeState((prev) => ({
           ...prev,
           loading: false,
-          err: err instanceof Error ? err.message : tr("加载全家全景拓扑失败"),
+          err: silent && prev.data ? prev.err : err instanceof Error ? err.message : tr("加载全家全景拓扑失败"),
         }));
       });
   }, []);
 
+  // Dynamically refresh full-home topology whenever any client roams between APs, switches wired/Wi-Fi, or changes online state.
+  const clientPlacementSig = useMemo(
+    () =>
+      snap.clients
+        .map((c) => `${c.mac}:${c.online ? 1 : 0}:${c.uplinkNodeId || ""}:${c.band || ""}`)
+        .sort()
+        .join("|"),
+    [snap.clients],
+  );
+
   useEffect(() => {
     if (snapProp) return;
-    loadHomeTopo();
+    loadHomeTopo(false);
+    const timer = window.setInterval(() => loadHomeTopo(true), 15000);
+    return () => window.clearInterval(timer);
   }, [snapProp, loadHomeTopo]);
+
+  useEffect(() => {
+    if (snapProp || !clientPlacementSig) return;
+    const t = window.setTimeout(() => loadHomeTopo(true), 400);
+    return () => window.clearTimeout(t);
+  }, [snapProp, clientPlacementSig, loadHomeTopo]);
 
   const homeTree = homeState.data?.root ?? homeState.data?.tree ?? null;
 
