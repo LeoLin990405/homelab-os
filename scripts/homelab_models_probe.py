@@ -614,11 +614,17 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
             ] if isinstance(hjson, dict) else []
             if not model_names:
                 model_names = ["Qwen3-ASR-1.7B-4bit", "Fun-ASR-Nano-2512-int8"]
+            ocr_info = hjson.get("ocr_decision") if isinstance(hjson, dict) else None
+            ocr_avail = bool(isinstance(ocr_info, dict) and ocr_info.get("available"))
+            ocr_loaded = bool(isinstance(ocr_info, dict) and ocr_info.get("loaded"))
+            if ocr_avail:
+                model_names.append("davanstrien/ocr-decision-0.8b (按需)")
             loaded_ok = bool(isinstance(hjson, dict) and hjson.get("loaded"))
+            loaded_cnt = (len(model_names) - (1 if (ocr_avail and not ocr_loaded) else 0)) if loaded_ok else 0
             engines.append({
                 "id": eng_id,
                 "kind": "asr",
-                "label": "双中文 ASR 中枢 (Stage 1)",
+                "label": "小模型中枢 (双ASR + OCR决策)" if ocr_avail else "双中文 ASR 中枢 (Stage 1)",
                 "endpoint": f"http://100.94.112.1:{eng_port}/v1/asr/dual",
                 "port": eng_port,
                 "pid": pid,
@@ -626,7 +632,7 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                 "latencyMs": ms,
                 "rssMb": pinfo["rssMb"],
                 "cpuPct": pinfo["cpu"],
-                "loadedCount": len(model_names) if loaded_ok else 0,
+                "loadedCount": loaded_cnt,
                 "installedCount": len(model_names),
                 "installedModels": model_names,
                 "error": herr,
@@ -640,6 +646,15 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                     "processor": "MLX Metal + ONNX CPU 并行",
                     "callerHint": "Blurt Stage 1 双中文 ASR",
                 })
+                if ocr_loaded:
+                    loaded_models.append({
+                        "engineId": eng_id,
+                        "engineKind": "ocr",
+                        "name": "ocr-decision-0.8b (按需热态)",
+                        "vramGb": 1.8,
+                        "processor": "M4 MPS (180s 闲置自动卸载)",
+                        "callerHint": "OCR MCP 页级分流/质检",
+                    })
                 active_callers.append({
                     "appName": "Blurt Stage 1 双路听写",
                     "pid": pid,
