@@ -165,6 +165,9 @@ func detectCapabilities(profiles []string) []string {
 	if findHomeTool("bin/homelab-cooler") != "" {
 		caps = append(caps, "cooler")
 	}
+	if findHomeTool("bin/m5-screen") != "" {
+		caps = append(caps, "display")
+	}
 	if _, err := os.Stat("/usr/local/libexec/homelab-fanctl"); err == nil {
 		caps = append(caps, "fanctl")
 	} else if _, err := os.Stat("/usr/local/libexec/macos-smc-fanctl"); err == nil {

@@ -1480,6 +1480,7 @@ export function runModelAction(payload: {
     | "set_cooler_policy"
     | "set_cooling_synergy"
     | "set_fan_mode"
+    | "set_display_sleep"
     | "swap_lane_primary"
     | "reset_policy"
     | "clear_route_history";
@@ -1501,7 +1502,8 @@ export function runModelAction(payload: {
     payload.action === "set_cooler_mode" ||
     payload.action === "set_cooler_policy" ||
     payload.action === "set_cooling_synergy" ||
-    payload.action === "set_fan_mode";
+    payload.action === "set_fan_mode" ||
+    payload.action === "set_display_sleep";
   return httpPost<ModelActionResult>("/api/v2/models/action", payload as unknown as Record<string, unknown>, {
     credentials: "same-origin",
     timeoutMs: slow ? 22000 : 10000,

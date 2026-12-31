@@ -122,6 +122,8 @@ func (h servicesRoutes) handleV2ModelsAction(w http.ResponseWriter, r *http.Requ
 		res, err = ExecuteCoolingSynergyAction(r.Context(), h.a.actionBus(), req, actor.Label)
 	case "set_fan_mode":
 		res, err = ExecuteInternalFanAction(r.Context(), h.a.actionBus(), req, actor.Label)
+	case "set_display_sleep":
+		res, err = ExecuteDisplaySleepAction(r.Context(), h.a.actionBus(), req, actor.Label)
 	default:
 		res, err = ExecuteModelAction(r.Context(), h.a.life.cfg.DataDir, req, "")
 	}
@@ -219,6 +221,8 @@ func (b aiBackend) ModelsAction(ctx context.Context, req mcp.ModelActionToolRequ
 		res, err = ExecuteCoolingSynergyAction(ctx, b.a.actionBus(), mreq, actor.Label)
 	case "set_fan_mode":
 		res, err = ExecuteInternalFanAction(ctx, b.a.actionBus(), mreq, actor.Label)
+	case "set_display_sleep":
+		res, err = ExecuteDisplaySleepAction(ctx, b.a.actionBus(), mreq, actor.Label)
 	default:
 		res, err = ExecuteModelAction(ctx, b.a.life.cfg.DataDir, mreq, "")
 	}

@@ -253,6 +253,25 @@ func thermalSpecs() []ActionSpec {
 			},
 		},
 		{
+			Name: "display.control", Tier: "L1", Scope: auth.ScopeOps, Capability: "display",
+			Description: "Put all macOS displays to black-screen sleep or wake them while keeping the host & AI services awake", TimeoutSec: 12,
+			validate: func(args map[string]any) error {
+				if h := strArg(args, "host"); h != "" {
+					if err := checkHostAllowed(h); err != nil {
+						return err
+					}
+				}
+				op := strings.ToLower(strArg(args, "op"))
+				if op == "" {
+					op = "status"
+				}
+				if !slices.Contains([]string{"status", "sleep", "wake", "toggle"}, op) {
+					return errors.New("op must be status, sleep, wake, or toggle")
+				}
+				return nil
+			},
+		},
+		{
 			Name: "cooler.control", Tier: "L1", Scope: auth.ScopeOps, Capability: "cooler",
 			Description: "Query, switch, or configure external liquid cooler mode & auto-governor policy via TempMonitor CLI", TimeoutSec: 25,
 			validate: func(args map[string]any) error {

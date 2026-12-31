@@ -73,3 +73,7 @@ func ExecuteCoolingSynergyAction(ctx context.Context, bus *cp.ActionBus, req Mod
 func ExecuteInternalFanAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
 	return models.ExecuteInternalFanAction(ctx, bus, req, actorLabel)
 }
+
+func ExecuteDisplaySleepAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
+	return models.ExecuteDisplaySleepAction(ctx, bus, req, actorLabel)
+}

@@ -124,3 +124,29 @@ func (c spokeConfig) execCoolerControl(ctx context.Context, args map[string]any)
 	}
 	return map[string]any{"ok": true, "raw": trimBound(string(out), 512)}, nil
 }
+
+func (c spokeConfig) execDisplayControl(ctx context.Context, args map[string]any) (any, error) {
+	bin := findHomeTool("bin/m5-screen")
+	if bin == "" {
+		return nil, errors.New("m5-screen CLI not installed on this spoke")
+	}
+	op := strings.ToLower(strings.TrimSpace(strField(args, "op")))
+	if op == "" {
+		op = "status"
+	}
+	if !slices.Contains([]string{"status", "sleep", "wake", "toggle"}, op) {
+		return nil, fmt.Errorf("unsupported display op: %q", op)
+	}
+	out, err := nativeCmdRunner(ctx, bin, op, "--json")
+	var parsed map[string]any
+	if len(out) > 0 && json.Unmarshal(out, &parsed) == nil {
+		if err != nil {
+			return parsed, err
+		}
+		return parsed, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "raw": trimBound(string(out), 512)}, nil
+}

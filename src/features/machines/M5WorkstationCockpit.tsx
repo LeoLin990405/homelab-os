@@ -76,6 +76,66 @@ export function M5WorkstationCockpit({
   return (
     <div className="flex flex-col gap-4">
       {mode === "overview" && (
+        <div className="rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--bg-card)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--ink)]">
+              <span>{tr("显示器一键黑屏休眠")}</span>
+              <span className="rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--bg-elev)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--ink-2)]">
+                {tr("仅关屏 · 算力与模型不休眠")}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[12px] text-[var(--ink-3)]">
+              {tr("一键将 M5 内置屏与全部外接显示器黑屏休眠，CPU、本地模型、Tailscale 与后台任务继续 24×7 运行。")}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy !== ""}
+              onClick={() =>
+                void execAction(
+                  "display:sleep",
+                  { action: "set_display_sleep", nodeId: "m5", model: "sleep" },
+                  tr("显示器熄屏指令失败"),
+                )
+              }
+              className="rounded-[var(--radius-md)] bg-[var(--ink)] px-3 py-1.5 text-[12px] font-medium text-[var(--bg-canvas)] transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              {busy === "display:sleep" ? tr("熄屏中...") : tr("一键熄屏黑屏")}
+            </button>
+            <button
+              type="button"
+              disabled={busy !== ""}
+              onClick={() =>
+                void execAction(
+                  "display:wake",
+                  { action: "set_display_sleep", nodeId: "m5", model: "wake" },
+                  tr("唤醒屏幕指令失败"),
+                )
+              }
+              className="rounded-[var(--radius-md)] border border-[var(--line-strong)] bg-[var(--bg-elev)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            >
+              {busy === "display:wake" ? tr("唤醒中...") : tr("唤醒屏幕")}
+            </button>
+            <button
+              type="button"
+              disabled={busy !== ""}
+              onClick={() =>
+                void execAction(
+                  "display:status",
+                  { action: "set_display_sleep", nodeId: "m5", model: "status" },
+                  tr("查询屏幕状态失败"),
+                )
+              }
+              className="rounded-[var(--radius-md)] border border-[var(--line)] bg-transparent px-2.5 py-1.5 text-[12px] text-[var(--ink-2)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            >
+              {busy === "display:status" ? tr("查询中...") : tr("查状态")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mode === "overview" && (
         <M5DualCoolingCard
           m5={m5}
           busy={busy}

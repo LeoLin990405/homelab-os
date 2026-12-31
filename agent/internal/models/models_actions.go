@@ -368,3 +368,44 @@ func ExecuteInternalFanAction(ctx context.Context, bus *cp.ActionBus, req ModelA
 		Message: fmt.Sprintf("已切换 %s 本机双风扇为 %s (%s)", strings.ToUpper(nodeKey), label, strings.ToUpper(mode)),
 	}, nil
 }
+
+// ExecuteDisplaySleepAction sleeps or wakes all displays on a macOS workstation (e.g. M5) while keeping the host awake.
+func ExecuteDisplaySleepAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
+	if bus == nil {
+		return ModelActionResult{}, errors.New("action bus unavailable")
+	}
+	nodeKey := strings.ToLower(strings.TrimSpace(req.NodeID))
+	if nodeKey == "" {
+		nodeKey = "m5"
+	}
+	op := strings.ToLower(strings.TrimSpace(req.Model))
+	if op == "" {
+		op = "sleep"
+	}
+	if !slices.Contains([]string{"sleep", "wake", "toggle", "status"}, op) {
+		return ModelActionResult{}, fmt.Errorf("unsupported display op %q (allowed: sleep, wake, toggle, status)", req.Model)
+	}
+	rec, err := bus.Dispatch(ctx, "display.control", map[string]any{"host": nodeKey, "op": op}, actorLabel)
+	if err != nil {
+		return ModelActionResult{}, fmt.Errorf("屏幕控制下发失败: %w", err)
+	}
+	msg := map[string]string{
+		"sleep":  "已熄屏休眠全部显示器（本机算力与服务保持在线）",
+		"wake":   "已唤醒全部显示器",
+		"toggle": "已切换显示器休眠/唤醒状态",
+		"status": "已刷新显示器状态",
+	}[op]
+	var payload struct {
+		Message string `json:"message"`
+	}
+	if len(rec.Result) > 0 && json.Unmarshal(rec.Result, &payload) == nil && strings.TrimSpace(payload.Message) != "" {
+		msg = payload.Message
+	}
+	return ModelActionResult{
+		OK:      true,
+		Action:  "set_display_sleep",
+		NodeID:  nodeKey,
+		Model:   op,
+		Message: msg,
+	}, nil
+}
