@@ -354,10 +354,14 @@ func (e *Engine) runLivenessPass(ctx context.Context, carrying map[string]bool, 
 
 	e.mu.Lock()
 	if e.frozen {
-		if passedHosts >= 2 {
+		needPass := 2
+		if len(outcomes) > 0 && len(outcomes) < needPass {
+			needPass = len(outcomes)
+		}
+		if len(outcomes) > 0 && passedHosts >= needPass {
 			e.frozen = false
 			e.freezeReason = ""
-			e.appendEventLocked(DecisionEvent{Kind: "freeze", Target: "Global", Reason: "多台独立主机恢复连通，已解除自动切换冻结"})
+			e.appendEventLocked(DecisionEvent{Kind: "freeze", Target: "Global", Reason: "独立主机恢复连通，已解除自动切换冻结"})
 			e.savePersistedBestEffortLocked()
 		} else {
 			e.mu.Unlock()

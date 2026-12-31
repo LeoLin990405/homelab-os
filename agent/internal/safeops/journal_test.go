@@ -172,3 +172,37 @@ func TestPersistentRecoveryLimit(t *testing.T) {
 		t.Fatal("lost original")
 	}
 }
+
+func TestApplyFailureLeavesNoOrphanedPending(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dhcp")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Make config directory read-only after initial read? Simpler: make target directory read-only so sysx.Replace fails!
+	cfgDir := filepath.Join(dir, "ro")
+	if err := os.MkdirAll(cfgDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	roFile := filepath.Join(cfgDir, "dhcp")
+	if err := os.WriteFile(roFile, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(cfgDir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(cfgDir, 0700) }()
+
+	s := &Store{
+		Dir:     filepath.Join(dir, "journal"),
+		Boot:    "boot-1",
+		Elapsed: func() time.Duration { return 10 * time.Second },
+		Config:  map[string]string{"dhcp": roFile},
+	}
+	if id, err := s.Apply(Service{Name: "dhcp"}, []byte("original"), []byte("candidate")); err == nil || id != "" {
+		t.Fatalf("expected Apply replace failure on read-only dir, got id=%q err=%v", id, err)
+	}
+	if s.HasPending() {
+		t.Fatal("CE-B1 regression: failed Apply must NOT leave orphaned pending.json")
+	}
+}

@@ -733,3 +733,34 @@ func TestStateControlAPIsAndPersistence(t *testing.T) {
 		t.Fatal("expected month rollover to reset MonthlyBytes")
 	}
 }
+
+func TestSingleHostTopologyCanUnfreezeAfterWANRecovery(t *testing.T) {
+	ms := newMockMihomoServer()
+	defer ms.srv.Close()
+	mp := newMockProber()
+	mp.liveness[19101] = LivenessResult{OK: true, LatencyMs: 110, Status: 204}
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, cstZone)
+	e, _, _, _ := ms.newTestEngine(t, mp)
+	e.nowFn = func() time.Time { return now }
+	e.hosts = e.hosts[:1]
+
+	wanDown := true
+	e.SetDeps(Deps{
+		MihomoReq: ms.mihomoReq,
+		IsWANDown: func() bool { return wanDown },
+		Prober:    mp,
+	})
+
+	// WAN down freezes engine
+	e.RunCycle(context.Background(), true, false, false)
+	if !e.Snapshot().Frozen {
+		t.Fatal("expected frozen on WAN outage")
+	}
+	// WAN recovers: single surviving host passes -> MUST unfreeze (CE-C1)
+	wanDown = false
+	now = now.Add(30 * time.Second)
+	e.RunCycle(context.Background(), true, false, false)
+	if e.Snapshot().Frozen {
+		t.Fatalf("CE-C1 regression: 1-host engine stayed permanently frozen after WAN recovery: %s", e.Snapshot().FreezeReason)
+	}
+}

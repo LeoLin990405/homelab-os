@@ -93,6 +93,19 @@ type loopState struct {
 	wasStale  bool
 }
 
+func (ls *loopState) applyRecoverError(err error, now time.Time, contextLabel string) {
+	switch {
+	case errors.Is(err, safeops.ErrBusy):
+		ls.nextRetry = now.Add(3 * time.Second)
+	case errors.Is(err, safeops.ErrManual), errors.Is(err, safeops.ErrDrift):
+		log.Printf("%s requires local review: %v", contextLabel, err)
+		ls.nextRetry = now.Add(5 * time.Minute)
+	default:
+		log.Printf("%s: %v", contextLabel, err)
+		ls.nextRetry = now.Add(10 * time.Second)
+	}
+}
+
 func (ls *loopState) step(store *safeops.Store, now time.Time) error {
 	stale := !fresh("publisher", "ok", 50*time.Second)
 	if stale != ls.wasStale {
@@ -104,16 +117,7 @@ func (ls *loopState) step(store *safeops.Store, now time.Time) error {
 	}
 	if now.After(ls.nextRetry) {
 		if err := store.Recover(""); err != nil {
-			switch {
-			case errors.Is(err, safeops.ErrBusy):
-				ls.nextRetry = now.Add(3 * time.Second)
-			case errors.Is(err, safeops.ErrManual), errors.Is(err, safeops.ErrDrift):
-				log.Printf("network recovery requires local review: %v", err)
-				ls.nextRetry = now.Add(5 * time.Minute)
-			default:
-				log.Printf("network recovery: %v", err)
-				ls.nextRetry = now.Add(10 * time.Second)
-			}
+			ls.applyRecoverError(err, now, "network recovery")
 		}
 	}
 	if err := mark("alive", "ok"); err != nil {
@@ -128,7 +132,7 @@ func (ls *loopState) step(store *safeops.Store, now time.Time) error {
 			} else {
 				_ = os.Remove(filepath.Join(runtimeDir, "checked"))
 				if err = store.Recover(p.ID); err != nil {
-					log.Printf("recovery after health failure: %v", err)
+					ls.applyRecoverError(err, now, "recovery after health failure")
 				}
 			}
 			ls.nextProbe = now.Add(4 * time.Second)

@@ -572,3 +572,55 @@ func TestRealTCPProbeAndCheck(t *testing.T) {
 		t.Fatal("CheckWithTargets should fail against closed port")
 	}
 }
+
+func TestStepAppliesBackoffWhenProbeFailureRecoverReturnsDrift(t *testing.T) {
+	dir := t.TempDir()
+	origRuntime := runtimeDir
+	origUptime := uptimeFn
+	origProbe := probeCheckFn
+	runtimeDir = filepath.Join(dir, "run")
+	if err := os.MkdirAll(runtimeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	uptime := 100 * time.Second
+	uptimeFn = func() time.Duration { return uptime }
+	probeCheckFn = func() bool { return false }
+	defer func() {
+		runtimeDir = origRuntime
+		uptimeFn = origUptime
+		probeCheckFn = origProbe
+	}()
+
+	cfgPath := filepath.Join(dir, "firewall")
+	before := []byte("orig-fw")
+	after := []byte("new-fw")
+	if err := os.WriteFile(cfgPath, before, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := &safeops.Store{
+		Dir:     filepath.Join(dir, "journal"),
+		Boot:    "boot-1",
+		Elapsed: func() time.Duration { return uptime },
+		Restore: func(safeops.Service) error { return nil },
+		Config:  map[string]string{"firewall": cfgPath},
+	}
+	id, err := store.Apply(safeops.Service{Name: "firewall"}, before, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Ready(id); err != nil {
+		t.Fatal(err)
+	}
+	// External drift happens right before probe fails!
+	if err := os.WriteFile(cfgPath, []byte("drifted-external"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	var ls loopState
+	if err := ls.step(store, now); err != nil {
+		t.Fatal(err)
+	}
+	if ls.nextRetry.Sub(now) != 5*time.Minute {
+		t.Fatalf("CE-B2 regression: expected 5m backoff when probe-failure Recover returns ErrDrift, got %v", ls.nextRetry.Sub(now))
+	}
+}
