@@ -130,6 +130,26 @@ type ModelGPUBudget struct {
 	Waiters                []ModelGPUWaiter   `json:"waiters"`
 }
 
+// ModelNodeCoolingTelemetry captures live chip temperatures and external water-cooler status (e.g. TempMonitor).
+type ModelNodeCoolingTelemetry struct {
+	Source      string  `json:"source,omitempty"`
+	DeviceName  string  `json:"deviceName,omitempty"`
+	Connected   bool    `json:"connected"`
+	CPUTempC    float64 `json:"cpuTempC,omitempty"`
+	CPUHottestC float64 `json:"cpuHottestC,omitempty"`
+	GPUTempC    float64 `json:"gpuTempC,omitempty"`
+	GPUHottestC float64 `json:"gpuHottestC,omitempty"`
+	EnvTempC    float64 `json:"envTempC,omitempty"`
+	WaterTempC  float64 `json:"waterTempC,omitempty"`
+	LeftPlateC  float64 `json:"leftPlateC,omitempty"`
+	RightPlateC float64 `json:"rightPlateC,omitempty"`
+	FanPct      int     `json:"fanPct,omitempty"`
+	PumpPct     int     `json:"pumpPct,omitempty"`
+	PowerPct    int     `json:"powerPct,omitempty"`
+	DewDeltaC   float64 `json:"dewDeltaC,omitempty"`
+	SampledAt   int64   `json:"sampledAt,omitempty"`
+}
+
 // ModelNodeSnapshot is pushed periodically by each model-capable machine (M5, M4a, etc.).
 type ModelNodeSnapshot struct {
 	NodeID         string            `json:"nodeId"`
@@ -151,8 +171,9 @@ type ModelNodeSnapshot struct {
 	LoadedModels   []LoadedModelInfo `json:"loadedModels"`
 	ActiveCallers  []ModelCallerInfo `json:"activeCallers"`
 	RecentCalls    []ModelCallEvent  `json:"recentCalls"`
-	Anomalies      []ModelAnomaly    `json:"anomalies"`
-	GPUBudget      *ModelGPUBudget   `json:"gpuBudget,omitempty"`
+	Anomalies      []ModelAnomaly             `json:"anomalies"`
+	GPUBudget      *ModelGPUBudget            `json:"gpuBudget,omitempty"`
+	Cooling        *ModelNodeCoolingTelemetry `json:"cooling,omitempty"`
 }
 
 // ModelFleetSummary aggregates fleet-wide local model health metrics.

@@ -870,8 +870,38 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
             })
 
     gpu_budget = collect_gpu_budget(node_id, loaded_models)
+    cooling = collect_tempmonitor_cooling()
+    if cooling:
+        if cooling.get("connected") and cooling.get("dewDeltaC", 0.0) >= 7.0:
+            anomalies.append({
+                "code": "cooling_condensation_risk",
+                "severity": "warn",
+                "engineId": "tempmonitor",
+                "title": "水冷冷板温差偏大（防结露提醒）",
+                "summary": f"室温 {cooling['envTempC']}°C，冷板低至 {min(cooling['leftPlateC'], cooling['rightPlateC'])}°C（温差 {cooling['dewDeltaC']}°C ≥ 7°C），建议调回保守变温避免结露",
+            })
+        elif not cooling.get("connected") and (
+            cooling.get("cpuTempC", 0.0) >= 70.0
+            or cooling.get("gpuTempC", 0.0) >= 70.0
+            or gpu_budget.get("activeHeavy", 0) > 0
+        ):
+            anomalies.append({
+                "code": "cooling_disconnected",
+                "severity": "warn",
+                "engineId": "tempmonitor",
+                "title": "玄冰水冷底座已断开（负载/高温态）",
+                "summary": f"BLE 未连接，当前 CPU {cooling['cpuTempC']}°C / GPU {cooling['gpuTempC']}°C，请检查 TempMonitor 连接",
+            })
+        if cooling.get("cpuHottestC", 0.0) >= 92.0 or cooling.get("gpuHottestC", 0.0) >= 90.0:
+            anomalies.append({
+                "code": "cooling_high_temp",
+                "severity": "critical",
+                "engineId": "tempmonitor",
+                "title": "芯片核心温度偏高",
+                "summary": f"CPU 最高 {cooling['cpuHottestC']}°C / GPU 最高 {cooling['gpuHottestC']}°C，水温 {cooling.get('waterTempC', 0)}°C",
+            })
 
-    return {
+    snap_out = {
         "nodeId": node_id,
         "hostName": host_name,
         "os": "macos" if platform.system() == "Darwin" else platform.system().lower(),
@@ -885,6 +915,77 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
         "recentCalls": recent_calls[:20],
         "anomalies": anomalies,
         "gpuBudget": gpu_budget,
+    }
+    if cooling:
+        snap_out["cooling"] = cooling
+    return snap_out
+
+
+def collect_tempmonitor_cooling() -> dict[str, Any] | None:
+    """Read latest TempMonitor telemetry JSONL on macOS (M5 Max chip + HID-LongWang water cooler)."""
+    if platform.system() != "Darwin":
+        return None
+    tdir = Path.home() / "Library/Application Support/TempMonitor/telemetry"
+    if not tdir.is_dir():
+        return None
+    files = sorted(tdir.glob("telemetry-*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not files:
+        return None
+    latest = files[0]
+    try:
+        size = latest.stat().st_size
+        with latest.open("rb") as f:
+            f.seek(max(0, size - 32 * 1024))
+            chunk = f.read().decode("utf-8", errors="replace")
+    except Exception:
+        return None
+
+    best: dict[str, Any] | None = None
+    best_gpu: dict[str, Any] | None = None
+    for line in reversed(chunk.splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except Exception:
+            continue
+        if best is None and "cpu_temp_c" in obj and "radiator_connected" in obj:
+            best = obj
+        if best_gpu is None and "gpu_avg_temp_c" in obj:
+            best_gpu = obj
+        if best is not None and best_gpu is not None:
+            break
+
+    if not best:
+        return None
+    sampled_s = float(best.get("sampled_at_unix") or 0.0)
+    if sampled_s <= 0 or (time.time() - sampled_s) > 180:
+        return None
+
+    env_c = round(float(best.get("env_temp_c") or 0.0), 1)
+    left_c = round(float(best.get("left_temp_c") or 0.0), 1)
+    right_c = round(float(best.get("right_temp_c") or 0.0), 1)
+    min_plate = min(c for c in (left_c, right_c) if c > 0) if (left_c > 0 or right_c > 0) else 0.0
+    dew_delta = round(env_c - min_plate, 1) if (env_c > 0 and min_plate > 0) else 0.0
+    gpu_src = best if "gpu_avg_temp_c" in best else (best_gpu or {})
+    return {
+        "source": "TempMonitor",
+        "deviceName": "玄冰水冷底座 (HID-LongWang)",
+        "connected": bool(best.get("radiator_connected")),
+        "cpuTempC": round(float(best.get("cpu_temp_c") or 0.0), 1),
+        "cpuHottestC": round(float(best.get("cpu_hottest_temp_c") or gpu_src.get("cpu_hottest_temp_c") or best.get("cpu_temp_c") or 0.0), 1),
+        "gpuTempC": round(float(gpu_src.get("gpu_avg_temp_c") or 0.0), 1),
+        "gpuHottestC": round(float(gpu_src.get("gpu_hottest_temp_c") or gpu_src.get("gpu_avg_temp_c") or 0.0), 1),
+        "envTempC": env_c,
+        "waterTempC": round(float(best.get("water_temp_c") or 0.0), 1),
+        "leftPlateC": left_c,
+        "rightPlateC": right_c,
+        "fanPct": int(round(float(best.get("fan_percent") or 0))),
+        "pumpPct": int(round(float(best.get("pump_percent") or 0))),
+        "powerPct": int(round(float(best.get("power_percent") or 0))),
+        "dewDeltaC": dew_delta,
+        "sampledAt": int(sampled_s * 1000),
     }
 
 
@@ -1063,9 +1164,22 @@ def maybe_notify_macos(anomalies: list[dict[str, Any]], streaks: dict[str, int],
                     ["osascript", "-e", f'display notification "{msg}" with title "Homelab OS 模型告警" subtitle "{title}"'],
                     timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
-                last_notified[key] = now
             except Exception:
                 pass
+            ntfy_url = os.environ.get("HOMELAB_NTFY_URL", "http://100.115.123.29:8085/homelab-alerts").strip()
+            if ntfy_url:
+                try:
+                    prio = "high" if a.get("severity") == "critical" else "default"
+                    nreq = urllib.request.Request(
+                        ntfy_url,
+                        data=f"{title}: {msg}".encode("utf-8"),
+                        method="POST",
+                        headers={"Title": "Homelab M5 Alert", "Priority": prio, "Tags": "warning"},
+                    )
+                    urllib.request.urlopen(nreq, timeout=3).close()
+                except Exception:
+                    pass
+            last_notified[key] = now
     for k in list(streaks.keys()):
         if k not in live_keys:
             streaks.pop(k, None)

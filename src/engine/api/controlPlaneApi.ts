@@ -1231,6 +1231,25 @@ export interface ModelRouteDecision {
   evaluatedAt: number;
 }
 
+export interface ModelNodeCoolingTelemetry {
+  source?: string;
+  deviceName?: string;
+  connected: boolean;
+  cpuTempC?: number;
+  cpuHottestC?: number;
+  gpuTempC?: number;
+  gpuHottestC?: number;
+  envTempC?: number;
+  waterTempC?: number;
+  leftPlateC?: number;
+  rightPlateC?: number;
+  fanPct?: number;
+  pumpPct?: number;
+  powerPct?: number;
+  dewDeltaC?: number;
+  sampledAt?: number;
+}
+
 export interface ModelNodeSnapshot {
   nodeId: string;
   hostName: string;
@@ -1253,6 +1272,7 @@ export interface ModelNodeSnapshot {
   recentCalls: ModelCallEvent[];
   anomalies: ModelAnomaly[];
   gpuBudget?: ModelGPUBudget;
+  cooling?: ModelNodeCoolingTelemetry;
 }
 
 export interface ModelFleetSummary {

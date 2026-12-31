@@ -165,6 +165,49 @@ function ModelNodeCard({ node, onRefresh }: { node: ModelNodeSnapshot; onRefresh
         </div>
       )}
 
+      {node.cooling && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/70 px-3 py-2 text-[length:var(--u5-fs-xs)]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--u5-ink)]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  node.cooling.connected ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"
+                }`}
+              />
+              {node.cooling.deviceName || tr("外部水冷底座")}
+            </span>
+            <span className="u5-mono text-[11px] text-[var(--u5-ink-2)]">
+              CPU {node.cooling.cpuTempC?.toFixed(1) ?? "—"}°C
+              {node.cooling.gpuTempC ? ` · GPU ${node.cooling.gpuTempC.toFixed(1)}°C` : ""}
+            </span>
+            <span className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
+              {tr("冷板")} {node.cooling.leftPlateC?.toFixed(0) ?? "—"}/{node.cooling.rightPlateC?.toFixed(0) ?? "—"}°C · {tr("水温")}{" "}
+              {node.cooling.waterTempC?.toFixed(0) ?? "—"}°C · {tr("室温")} {node.cooling.envTempC?.toFixed(0) ?? "—"}°C
+            </span>
+          </div>
+          <div className="u5-mono flex items-center gap-1.5 text-[11px]">
+            <span className="text-[var(--u5-ink-3)]">
+              {tr("泵/扇")} {node.cooling.pumpPct ?? 0}% · {tr("制冷")} {node.cooling.powerPct ?? 0}%
+            </span>
+            {(node.cooling.dewDeltaC ?? 0) >= 7 ? (
+              <span className="u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]">
+                {tr("防结露 Δ{0}°C", node.cooling.dewDeltaC?.toFixed(1) ?? "")}
+              </span>
+            ) : (
+              <span
+                className={`u5-badge ${
+                  node.cooling.connected
+                    ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                    : "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                }`}
+              >
+                {node.cooling.connected ? tr("水冷联控正常") : tr("水冷未连接")}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {gb && (gb.leases.length > 0 || gb.waiters.length > 0) && (
         <div className="flex flex-col gap-1 rounded-[var(--u5-r-xs)] border border-[var(--u5-warn)]/30 bg-[var(--u5-warn-soft)]/50 px-2.5 py-2 text-[length:var(--u5-fs-xs)]">
           <div className="font-semibold text-[var(--u5-ink)]">{tr("活跃 GPU 租约与排队队列")}</div>
