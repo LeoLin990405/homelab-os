@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "HomeLab",
-  "short_name": "HomeLab",
-  "description": "家庭主路由与网络控制台",
+  "name": "HomeLab Pro",
+  "short_name": "HomeLab Pro",
+  "description": "个人超级中台 · 算力、存储、记忆与网络统一控制面",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -24,7 +24,17 @@ interface CandidateListState {
   previewData: Record<string, unknown> | null;
 }
 
-export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
+export function MemfwCandidatesTab({
+  onMutated,
+  overviewCounts,
+  forcedCategory,
+  onCategorySync,
+}: {
+  onMutated: () => void;
+  overviewCounts?: { remember: number; nightly: number; approved: number; rejected: number };
+  forcedCategory?: CandidateCategory | null;
+  onCategorySync?: (cat: CandidateCategory) => void;
+}) {
   const isCompact = useCompactLayout();
   const isBelowLg = useBelowLg();
   const useDrawer = isCompact || isBelowLg;
@@ -76,12 +86,20 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
   }, []);
 
   useEffect(() => {
+    if (forcedCategory && forcedCategory !== category) {
+      setCategory(forcedCategory);
+    }
+  }, [forcedCategory, category]);
+
+  useEffect(() => {
     setListState((prev) => ({ ...prev, checkedPaths: [] }));
     setDrawerOpen(false);
     loadList(category, queryRef.current);
   }, [category, loadList]);
 
-  const { items, counts, selectedPath, checkedPaths, previewData } = listState;
+  const { items, counts: loadedCounts, selectedPath, checkedPaths, previewData } = listState;
+  const loadedTotal = loadedCounts.remember + loadedCounts.nightly + loadedCounts.approved + loadedCounts.rejected;
+  const counts = loadedTotal > 0 || !overviewCounts ? loadedCounts : overviewCounts;
   const selected = items.find((it) => it.relativePath === selectedPath) ?? null;
 
   const handleQueryChange = (nextVal: string) => {
@@ -212,7 +230,10 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
         query={query}
         busy={uiState.busy}
         nightlyCount={counts.nightly}
-        onCategoryChange={setCategory}
+        onCategoryChange={(next) => {
+          setCategory(next);
+          onCategorySync?.(next);
+        }}
         onQueryChange={handleQueryChange}
         onSearchSubmit={() => loadList(category, queryRef.current)}
         onBulkEmptyNightly={() =>
@@ -269,9 +290,9 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <InstrumentPanel
+          variant="cell"
           title={activeCategoryLabel}
           badge={useDrawer ? tr("共 {0} 条 · 点按审阅", items.length) : tr("共 {0} 条", items.length)}
-          badgeTone={category === "remember" && items.length > 0 ? "blue" : "default"}
           className="lg:col-span-5"
         >
           <CandidateListColumn
@@ -300,8 +321,8 @@ export function MemfwCandidatesTab({ onMutated }: { onMutated: () => void }) {
         </InstrumentPanel>
 
         <InstrumentPanel
+          variant="cell"
           title={tr("候选全文核对与审阅")}
-          tone={selected ? "blue" : "offline"}
           className="hidden min-h-[420px] lg:col-span-7 lg:flex"
         >
           {detailProps ? (

@@ -51,12 +51,12 @@ export function TopbarPowerPill({ onClick }: { onClick?: () => void }) {
     >
       <span
         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-          isLow ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]"
+          isLow ? "bg-[var(--u5-ink-3)]" : "bg-[var(--u5-ok)]"
         }`}
       />
-      {state.watts != null && <span>{state.watts}W</span>}
+      {state.watts != null && <span className="text-[var(--u5-ink)]">{state.watts}W</span>}
       {modeLabel && (
-        <span className="hidden opacity-80 xl:inline">
+        <span className="hidden text-[var(--u5-ink-3)] xl:inline">
           {state.watts != null ? `· ${modeLabel}` : modeLabel}
         </span>
       )}

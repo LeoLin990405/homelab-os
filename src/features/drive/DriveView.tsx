@@ -131,7 +131,7 @@ function DriveSambaMountBar({ snap }: { snap?: NetworkSnapshot }) {
     <div className="u5-precision-card mt-auto flex flex-wrap items-center justify-between gap-2 text-[length:var(--u5-fs-sm)]">
       <div className="flex items-center gap-2.5">
         <ModernTooltip content={tr("在 macOS 终端执行此命令即可通过 SMBv3 协议直接挂载主路由共享磁盘到访达")}>
-          <span className="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full bg-[var(--u5-blue)] text-[length:var(--u5-fs-xs)] font-bold text-white">
+          <span className="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full border border-[var(--u5-border-strong)] text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
             i
           </span>
         </ModernTooltip>
@@ -143,7 +143,7 @@ function DriveSambaMountBar({ snap }: { snap?: NetworkSnapshot }) {
       <button
         type="button"
         onClick={handleCopyFinderCmd}
-        className="u5-tactile text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)] hover:underline"
+        className="u5-btn u5-btn-secondary h-[28px] px-3 text-[length:var(--u5-fs-xs)]"
       >
         {copiedCmd ? tr("已复制命令") : tr("复制命令")}
       </button>
@@ -168,6 +168,9 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
   const fleetNodes = snap ? snap.fleetNodes : storeFleet;
   const [usageRoot, setUsageRoot] = useState<"nvme" | "sata">("nvme");
   const [fileRoot, setFileRoot] = useState<"nvme" | "sata">("nvme");
+  const [selectedNasProfile, setSelectedNasProfile] = useState<string | null>(null);
+  const [showBayWall, setShowBayWall] = useState(false);
+  const [showDirAnalysis, setShowDirAnalysis] = useState(false);
 
   const syncFileRoot = useCallback((root: string) => {
     if (root === "nvme" || root === "sata") setFileRoot(root);
@@ -179,44 +182,7 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
   }, [onSelectSection]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[var(--u5-m-bg)] md:flex-row md:overflow-hidden md:bg-[var(--u5-canvas)]">
-      <aside className="u5-sticky-rail u5-pane-scroll hidden w-[232px] shrink-0 flex-col gap-4 border-r border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-4 md:flex">
-        <div className="flex flex-col gap-1">
-          <div className="pb-1 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("视图与运维")}</div>
-          {(
-            [
-              { id: "usage", label: tr("NAS 与分级") },
-              { id: "files", label: tr("在线文件管理") },
-              { id: "wake", label: tr("休眠与唤醒") },
-              { id: "smart", label: tr("SMART 健康") },
-              { id: "samba", label: tr("SMBv3 共享") },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectSection(item.id)}
-              className={`u5-side-item !-mx-2.5 !w-[calc(100%+20px)] !px-2.5 ${section === item.id ? "active" : ""}`}
-            >
-              <span>{item.label}</span>
-            </button>
-          ))}
-          {onOpenMemory && (
-            <div className="mt-3 border-t border-[var(--u5-hairline)] pt-3">
-              <div className="pb-1 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("记忆与向量")}</div>
-              <button
-                type="button"
-                onClick={() => onOpenMemory("candidates")}
-                className="u5-side-item !-mx-2.5 !w-[calc(100%+20px)] !px-2.5 text-[var(--u5-blue)]"
-              >
-                <span>{tr("前往长期记忆工作台 →")}</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-      </aside>
-
+    <div className="flex min-h-0 flex-1 flex-col bg-[var(--u5-m-bg)] md:overflow-hidden md:bg-[var(--u5-canvas)]">
       <main className="flex min-w-0 flex-1 flex-col bg-[var(--u5-m-bg)] md:min-h-0 md:overflow-y-auto md:overscroll-y-contain md:bg-[var(--u5-canvas)]">
         <div className="flex flex-col gap-3 px-4 pt-2 md:hidden">
           <MobileGlassHeader
@@ -246,35 +212,85 @@ export function DriveV5({ snap, section, onSelectSection, onOpenMemory }: DriveV
           />
         </div>
 
-        <div role="tabpanel" className="mx-auto flex w-full max-w-[1320px] flex-1 flex-col gap-4 px-4 py-4 md:gap-6 md:px-8 md:py-6">
+        <div role="tabpanel" className="mx-auto flex w-full max-w-[1320px] flex-1 flex-col gap-5 px-4 py-4 md:gap-6 md:px-8 md:py-6">
           {section === "usage" && (
             <>
-              <DualNasPanel spoke={spoke} fleetNodes={fleetNodes} hideKnowledge />
-
-              <FleetDiskTelemetrySection
-                snap={snap}
-                usageRoot={usageRoot}
-                onSelectUsageRoot={setUsageRoot}
-                onOpenDriveFiles={openDriveFiles}
+              <DualNasPanel
+                spoke={spoke}
+                fleetNodes={fleetNodes}
+                hideKnowledge
+                selectedNasProfile={selectedNasProfile}
+                onSelectNasProfile={setSelectedNasProfile}
               />
 
-              <section className="u5-precision-card flex flex-col gap-3">
-                <StorageDeepPanel
-                  activeSection="usage"
-                  selectedRoot={usageRoot}
-                  onSelectRoot={setUsageRoot}
-                  hideRootSwitcher
-                  mountPoint={dataDrives.find((d) => getDriveRootKey(d) === usageRoot)?.mountPoint}
-                  header={
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">{tr("目录空间分析")}</span>
-                      <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+              {/* Progressive Disclosure Drawers for Deep Hardware / Directory Matrices */}
+              <div className="flex flex-col divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
+                <section className="py-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowBayWall((v) => !v)}
+                    className="group flex w-full items-center justify-between gap-3 text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="u5-mono w-3 text-[11px] text-[var(--u5-ink-3)] group-hover:text-[var(--u5-ink)]">
+                        {showBayWall ? "▾" : "▸"}
+                      </span>
+                      <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-[-0.015em] text-[var(--u5-ink)]">
+                        {tr("全网物理硬盘盘位矩阵")}
+                      </span>
+                      <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                        {tr("含主路由 NVMe/SATA 与全部 NAS 实时 I/O 盘位视图")}
+                      </span>
+                    </div>
+                    <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] group-hover:text-[var(--u5-ink)]">
+                      {showBayWall ? tr("收起") : tr("展开明细")}
+                    </span>
+                  </button>
+                  {showBayWall && (
+                    <div className="mt-4">
+                      <FleetDiskTelemetrySection
+                        snap={snap}
+                        usageRoot={usageRoot}
+                        onSelectUsageRoot={setUsageRoot}
+                        onOpenDriveFiles={openDriveFiles}
+                      />
+                    </div>
+                  )}
+                </section>
+
+                <section className="py-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowDirAnalysis((v) => !v)}
+                    className="group flex w-full items-center justify-between gap-3 text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="u5-mono w-3 text-[11px] text-[var(--u5-ink-3)] group-hover:text-[var(--u5-ink)]">
+                        {showDirAnalysis ? "▾" : "▸"}
+                      </span>
+                      <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-[-0.015em] text-[var(--u5-ink)]">
+                        {tr("主路由目录空间分析")}
+                      </span>
+                      <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                         {usageRoot === "nvme" ? "NVMe M.2" : 'SATA 2.5"'}
                       </span>
                     </div>
-                  }
-                />
-              </section>
+                    <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] group-hover:text-[var(--u5-ink)]">
+                      {showDirAnalysis ? tr("收起") : tr("展开分析")}
+                    </span>
+                  </button>
+                  {showDirAnalysis && (
+                    <div className="mt-4">
+                      <StorageDeepPanel
+                        activeSection="usage"
+                        selectedRoot={usageRoot}
+                        onSelectRoot={setUsageRoot}
+                        mountPoint={dataDrives.find((d) => getDriveRootKey(d) === usageRoot)?.mountPoint}
+                      />
+                    </div>
+                  )}
+                </section>
+              </div>
             </>
           )}
 

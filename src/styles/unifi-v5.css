@@ -61,24 +61,23 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  border: 1px solid var(--u5-ctrl-line);
-  transition: background-color 140ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms cubic-bezier(0.23, 1, 0.32, 1), transform 100ms cubic-bezier(0.23, 1, 0.32, 1);
+  background: transparent;
+  border: 1px solid var(--u5-border);
+  color: var(--u5-ink-2);
+  transition: background-color 140ms cubic-bezier(0.23, 1, 0.32, 1), color 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 140ms ease, transform 100ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.u5-power-pill.low {
-  background: var(--u5-warn-soft);
-  border-color: transparent;
-  color: var(--u5-warn);
-}
-
+.u5-power-pill.low,
 .u5-power-pill.full {
-  background: var(--u5-ok-soft);
-  border-color: transparent;
-  color: var(--u5-ok);
+  background: transparent;
+  border-color: var(--u5-border);
+  color: var(--u5-ink-2);
 }
 
 .u5-power-pill:hover {
-  filter: brightness(0.97);
+  background: var(--u5-hover);
+  border-color: var(--u5-border-strong);
+  color: var(--u5-ink);
 }
 
 .u5-power-pill:active {
@@ -102,6 +101,7 @@
     width: 196px;
     justify-content: flex-start;
     padding-left: 14px;
+    background: var(--u5-subtle);
     border-right: 1px solid var(--u5-hairline);
   }
 }
@@ -144,7 +144,7 @@
   align-items: center;
   padding: 0 2px;
   font-size: 13px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--u5-ink-2);
   white-space: nowrap;
   transition: color 140ms var(--u5-ease);
@@ -155,7 +155,7 @@
 }
 
 .u5-top-tab.on {
-  color: var(--u5-blue);
+  color: var(--u5-ink);
 }
 
 .u5-top-tab.on::after {
@@ -166,7 +166,7 @@
   bottom: 0;
   height: 2px;
   border-radius: 2px 2px 0 0;
-  background: var(--u5-blue);
+  background: var(--u5-ink);
 }
 
 /* Desktop Left Precision Sidebar (50px compact rail on tablet, 196px labeled sidebar on desktop) */
@@ -176,7 +176,7 @@
   flex-shrink: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  background: var(--u5-surface);
+  background: var(--u5-subtle);
   border-right: 1px solid var(--u5-hairline);
   display: flex;
   flex-direction: column;
@@ -245,7 +245,7 @@
 
 .u5-rail-btn.on {
   background: var(--u5-selected);
-  color: var(--u5-blue);
+  color: var(--u5-ink);
 }
 
 @media (min-width: 1024px) {
@@ -255,9 +255,9 @@
     left: 0;
     top: 7px;
     bottom: 7px;
-    width: 2.5px;
+    width: 2px;
     border-radius: 0 2px 2px 0;
-    background: var(--u5-blue);
+    background: var(--u5-ink);
   }
 }
 
@@ -292,8 +292,8 @@
   }
 
   .u5-rail-btn.on .u5-rail-badge {
-    color: var(--u5-blue);
-    background: var(--u5-blue-soft);
+    color: var(--u5-ink);
+    background: var(--u5-surface);
   }
 }
 
@@ -381,12 +381,12 @@
   }
 }
 
-/* Linear × Apple Precision Control Plane Card & Radix / cmdk / Sonner Primitives */
+/* Architectural Precision Surface (Flat Hairline, Zero Drop-Shadow Soup) */
 .u5-precision-card {
   border-radius: var(--u5-r-panel);
-  border: 1px solid var(--u5-border);
+  border: 1px solid var(--u5-hairline);
   background: var(--u5-surface);
-  box-shadow: var(--u5-shadow-card);
+  box-shadow: none;
   padding: 16px 18px;
 }
 
@@ -760,7 +760,7 @@
 
 .u5-side-item.active {
   background: var(--u5-selected);
-  color: var(--u5-blue);
+  color: var(--u5-ink);
 }
 
 /* Soft Modal-Internal Tile */
@@ -957,13 +957,13 @@
 }
 
 .u5-btn-primary {
-  background: var(--u5-blue);
-  color: #ffffff;
+  background: var(--u5-ink);
+  color: var(--u5-surface);
   box-shadow: var(--u5-shadow-btn-primary);
 }
 
 .u5-btn-primary:hover:not(:disabled) {
-  background: var(--u5-blue-hover);
+  background: color-mix(in srgb, var(--u5-ink) 86%, var(--u5-surface));
 }
 
 .u5-btn-secondary {
@@ -1493,7 +1493,7 @@ body select {
 }
 
 body select:hover {
-  border-color: rgba(0, 111, 255, 0.55);
+  border-color: var(--u5-border-strong);
 }
 
 body select:focus {
@@ -1516,7 +1516,7 @@ body input[type="checkbox"] {
 }
 
 body input[type="checkbox"]:hover {
-  border-color: rgba(0, 111, 255, 0.65);
+  border-color: var(--u5-border-strong);
 }
 
 body input[type="checkbox"]:checked {
@@ -1653,7 +1653,7 @@ body input[type="range"]::-webkit-slider-thumb {
     box-shadow: 0 0 0 8px var(--u5-blue-soft);
   }
   50% {
-    box-shadow: 0 0 0 15px rgba(0, 111, 255, 0.035);
+    box-shadow: 0 0 0 15px color-mix(in srgb, var(--u5-blue) 4%, transparent);
   }
 }
 

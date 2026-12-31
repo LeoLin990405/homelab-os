@@ -21,6 +21,8 @@ import { useShellTelemetry } from "../../store/telemetryStore";
 import { mergeNasNodes } from "../../features/nas/mergeNasNodes";
 import { GlobalSearch, type SearchTarget } from "../GlobalSearch";
 import { HomeLabBrandH } from "./UniFiPrimitives";
+import { BrandCustomizeModal } from "./BrandCustomizeModal";
+import { useBrandProfile } from "../../lib/brandProfile";
 import { TopbarPowerPill } from "./TopbarPowerPill";
 import { AppTooltipProvider, ModernTooltip } from "../ui/RadixPrimitives";
 
@@ -220,6 +222,7 @@ function DesktopTopBar({
   onSelectModule,
   onOpenEnergy,
   onBrandReload,
+  onOpenBrandConfig,
   tempStr,
   powerStr,
   live,
@@ -237,6 +240,7 @@ function DesktopTopBar({
   onSelectModule: (mod: V5Module) => void;
   onOpenEnergy?: () => void;
   onBrandReload: () => void;
+  onOpenBrandConfig: () => void;
   tempStr: string;
   powerStr: string;
   live: boolean;
@@ -247,26 +251,34 @@ function DesktopTopBar({
   onToggleTheme?: () => void;
   onSearchGo: (target: SearchTarget) => void;
 }) {
+  const brand = useBrandProfile();
   return (
     <header className="u5-topbar hidden md:flex">
       <div className="flex min-w-0 flex-1 items-center">
-        <button
-          type="button"
-          onClick={onBrandReload}
-          className="u5-brand-cell focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)]"
-          title={tr("点击刷新页面")}
-          aria-label={tr("刷新页面")}
-        >
-          <HomeLabBrandH size={21} />
-          <span className="hidden items-baseline gap-1.5 lg:inline-flex">
-            <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-[-0.02em] text-[var(--u5-ink)]">
-              HomeLab
+        <div className="u5-brand-cell">
+          <button
+            type="button"
+            onClick={onBrandReload}
+            className="flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)]"
+            title={brand.tagline ? `${brand.name} ${brand.edition} · ${brand.tagline}（点击刷新）` : tr("点击刷新页面")}
+            aria-label={tr("刷新页面")}
+          >
+            <HomeLabBrandH size={20} />
+            <span className="hidden truncate text-[length:var(--u5-fs-md)] font-semibold tracking-[-0.025em] text-[var(--u5-ink)] lg:inline">
+              {brand.name}
             </span>
-            <span className="u5-mono rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-1 py-px text-[length:var(--u5-fs-xs)] font-medium leading-tight text-[var(--u5-ink-3)]">
-              OS
-            </span>
-          </span>
-        </button>
+          </button>
+          {brand.edition && (
+            <button
+              type="button"
+              onClick={onOpenBrandConfig}
+              title={tr("定制中台徽标、名称与显示密度")}
+              className="u5-mono hidden shrink-0 rounded-[3px] bg-[var(--u5-ink)] px-1.5 py-[1px] text-[11px] font-semibold tracking-[0.04em] text-[var(--u5-canvas)] uppercase transition-opacity hover:opacity-80 lg:inline-flex"
+            >
+              {brand.edition}
+            </button>
+          )}
+        </div>
 
         <nav className="u5-top-nav" aria-label={tr("模块页面")}>
           {tabs.map((tab) => (
@@ -378,6 +390,7 @@ export function UniFiShell({
   const compact = useCompactLayout();
   const shellTelemetry = useShellTelemetry();
   const [scrollCollapsed, setDockCollapsed] = useState(false);
+  const [brandModalOpen, setBrandModalOpen] = useState(false);
   const activeDockId: V5Module = MOBILE_DOCK_TABS.some((tab) => tab.id === activeModule)
     ? activeModule
     : "console";
@@ -485,6 +498,7 @@ export function UniFiShell({
           onSelectModule={onSelectModule}
           onOpenEnergy={onOpenEnergy}
           onBrandReload={handleBrandReload}
+          onOpenBrandConfig={() => setBrandModalOpen(true)}
           tempStr={tempStr}
           powerStr={powerStr}
           live={live}
@@ -612,6 +626,7 @@ export function UniFiShell({
           </div>
         </nav>
       )}
+      {brandModalOpen && <BrandCustomizeModal onClose={() => setBrandModalOpen(false)} />}
     </div>
   );
 }

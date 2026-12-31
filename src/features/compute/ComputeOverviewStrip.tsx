@@ -8,7 +8,6 @@ import type {
 import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
 import {
   InstrumentPanel,
-  KpiMetricTile,
   SegmentedCapacityBar,
   type CapacitySegment,
 } from "../../components/v5/UniFiPrimitives";
@@ -83,7 +82,6 @@ export function ComputeOverviewStrip({
       });
   };
 
-  const slotTone = (scheduler ? scheduler.freeSlots : idleCount) > 0 ? "ok" : "warn";
   const slotSegments = useMemo<CapacitySegment[]>(() => {
     if (!scheduler || scheduler.totalSlots <= 0) return [];
     return [
@@ -91,14 +89,14 @@ export function ComputeOverviewStrip({
         id: "used",
         label: tr("运行中"),
         value: scheduler.usedSlots,
-        tone: scheduler.freeSlots === 0 ? "warn" : "blue",
+        tone: scheduler.freeSlots === 0 ? "warn" : "default",
         displayValue: tr("{0} 槽", scheduler.usedSlots),
       },
       {
         id: "free",
         label: tr("空闲"),
         value: scheduler.freeSlots,
-        tone: "ok",
+        tone: "offline",
         displayValue: tr("{0} 槽", scheduler.freeSlots),
       },
     ];
@@ -109,16 +107,16 @@ export function ComputeOverviewStrip({
     return [
       {
         id: "used",
-        label: tr("内存占用"),
+        label: tr("已用内存"),
         value: memStats.usedGb,
-        tone: memStats.availPct < 20 ? "warn" : "blue",
+        tone: memStats.availPct < 20 ? "warn" : "default",
         displayValue: `${memStats.usedGb.toFixed(0)} GB`,
       },
       {
         id: "avail",
-        label: tr("可用内存"),
+        label: tr("可用余量"),
         value: memStats.availGb,
-        tone: "ok",
+        tone: "offline",
         displayValue: `${memStats.availGb.toFixed(0)} GB`,
       },
     ];
@@ -127,13 +125,25 @@ export function ComputeOverviewStrip({
   const hasCapacityBars = slotSegments.length > 0 || memSegments.length > 0;
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <InstrumentPanel
+      title={tr("全网算力与并发槽位总览")}
+      badge={topNames ? tr("首选：{0}", topNames) : undefined}
+      actions={
+        <button
+          type="button"
+          onClick={() => setShowCli((v) => !v)}
+          className="u5-btn u5-btn-secondary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]"
+        >
+          {showCli ? tr("收起 CLI ▾") : tr("CLI 调度参考 ▸")}
+        </button>
+      }
+    >
+      <div className="grid grid-cols-1 gap-y-4 divide-[var(--u5-hairline)] sm:grid-cols-3 sm:divide-x">
         <ModernTooltip
           content={
             scheduler
               ? tr(
-                  "当前空闲并发槽位 {0}/{1}（已占用 {2} 槽，{3} 个在跑租约）。槽位受租约保护，避免多个 AI 并行压垮同一节点",
+                  "当前空闲并发槽位 {0}/{1}（已占用 {2} 槽，{3} 个在跑租约）",
                   scheduler.freeSlots,
                   scheduler.totalSlots,
                   scheduler.usedSlots,
@@ -142,133 +152,100 @@ export function ComputeOverviewStrip({
               : tr("当前处于空闲可调度状态的在线算力节点数")
           }
         >
-          <div className="h-full cursor-help">
-            <KpiMetricTile
-              label={tr("空闲可用节点")}
-              value={scheduler ? `${scheduler.freeSlots}/${scheduler.totalSlots}` : `${idleCount}/${onlineCount}`}
-              unit={
-                scheduler
-                  ? tr("并发槽位空闲 · {0} 台就绪", idleCount)
-                  : idleCount > 0
-                    ? tr("算力充裕")
-                    : tr("节点较忙")
-              }
-              tone={slotTone}
-              detail={topNames ? tr("首选：{0}", topNames) : tr("暂无高余量空闲节点")}
-              className="h-full"
-            />
-          </div>
-        </ModernTooltip>
-
-        <ModernTooltip
-          content={tr("统计所有已接入采集的在线节点实时剩余可用内存，用于评估重型编译与测试的承接能力")}
-        >
-          <div className="h-full cursor-help">
-            <KpiMetricTile
-              label={tr("全网可用内存")}
-              value={memStats.totalGb > 0 ? memStats.availGb.toFixed(0) : "—"}
-              unit={memStats.totalGb > 0 ? `GB · ${tr("余量 {0}%", memStats.availPct)}` : undefined}
-              tone={memStats.totalGb > 0 ? (memStats.availPct < 20 ? "warn" : "ok") : "offline"}
-              detail={
-                memStats.totalGb > 0
-                  ? tr("总计 {0} GB，覆盖 {1} 台已采集节点", memStats.totalGb.toFixed(0), memStats.monitored)
-                  : tr("等待节点上报内存读数")
-              }
-              className="h-full"
-            />
-          </div>
-        </ModernTooltip>
-
-        <ModernTooltip
-          content={tr("实时识别全网正在运行的高负载编译、测试套件或本地模型推理进程")}
-        >
-          <div className="h-full cursor-help">
-            <KpiMetricTile
-              label={tr("活跃重型任务")}
-              value={activeJobs.length}
-              unit={activeJobs.length > 0 ? tr("个高负载进程") : tr("当前算力充裕")}
-              tone={activeJobs.length > 0 ? "blue" : "ok"}
-              detail={activeHostSummary ? tr("主要位于：{0}", activeHostSummary) : tr("未检测到重型编译或模型推理")}
-              className="h-full"
-            />
-          </div>
-        </ModernTooltip>
-
-        <div className="flex min-h-[84px] flex-col justify-between gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 px-3.5 py-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-              {tr("作业调度方式")}
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowCli((v) => !v)}
-              className="u5-tactile shrink-0 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline"
-            >
-              {showCli ? tr("收起命令") : tr("CLI 参考")}
-            </button>
-          </div>
-          <ModernTooltip content={tr("由调度器按余量分、温度与槽位租约自动分流任务，避免多路并发冲撞")}>
-            <div className="cursor-help text-[18px] font-semibold leading-none tracking-[-0.02em] text-[var(--u5-ink)]">
-              {tr("AI 托管调度")}
+          <div className="flex min-w-0 cursor-help flex-col gap-1 sm:pr-5">
+            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("空闲并发槽位")}</span>
+            <div className="u5-mono flex items-baseline gap-1.5">
+              <span
+                className={`text-[24px] font-semibold leading-none tracking-[-0.03em] ${
+                  (scheduler ? scheduler.freeSlots : idleCount) > 0 ? "text-[var(--u5-ink)]" : "text-[var(--u5-warn)]"
+                }`}
+              >
+                {scheduler ? `${scheduler.freeSlots}/${scheduler.totalSlots}` : `${idleCount}/${onlineCount}`}
+              </span>
+              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                {scheduler ? tr("{0} 台就绪", idleCount) : tr("台可用")}
+              </span>
             </div>
-          </ModernTooltip>
-          <div className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("作业派发交由 AI 通过 CLI 与 MCP 执行")}
+            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              {topNames ? tr("首选承接：{0}", topNames) : tr("暂无高余量空闲节点")}
+            </span>
           </div>
-        </div>
+        </ModernTooltip>
+
+        <ModernTooltip content={tr("统计所有已接入采集的在线节点实时剩余可用内存")}>
+          <div className="flex min-w-0 cursor-help flex-col gap-1 sm:px-5">
+            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("全网可用内存")}</span>
+            <div className="u5-mono flex items-baseline gap-1.5">
+              <span
+                className={`text-[24px] font-semibold leading-none tracking-[-0.03em] ${
+                  memStats.totalGb > 0 && memStats.availPct < 20 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink)]"
+                }`}
+              >
+                {memStats.totalGb > 0 ? memStats.availGb.toFixed(0) : "—"}
+              </span>
+              {memStats.totalGb > 0 && (
+                <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                  / {memStats.totalGb.toFixed(0)} GB ({memStats.availPct}%)
+                </span>
+              )}
+            </div>
+            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              {memStats.totalGb > 0 ? tr("覆盖 {0} 台已采集在线节点", memStats.monitored) : tr("等待节点上报")}
+            </span>
+          </div>
+        </ModernTooltip>
+
+        <ModernTooltip content={tr("实时识别全网正在运行的高负载编译、测试套件或本地模型推理进程")}>
+          <div className="flex min-w-0 cursor-help flex-col gap-1 sm:pl-5">
+            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("活跃重型任务")}</span>
+            <div className="u5-mono flex items-baseline gap-1.5">
+              <span className="text-[24px] font-semibold leading-none tracking-[-0.03em] text-[var(--u5-ink)]">
+                {activeJobs.length}
+              </span>
+              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                {activeJobs.length > 0 ? tr("个高负载进程") : tr("算力空闲")}
+              </span>
+            </div>
+            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              {activeHostSummary ? tr("分布节点：{0}", activeHostSummary) : tr("未检测到重型编译或推理")}
+            </span>
+          </div>
+        </ModernTooltip>
       </div>
 
       {hasCapacityBars && (
-        <div className="grid grid-cols-1 gap-3 rounded-[var(--u5-r-panel)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-3 shadow-[var(--u5-shadow-card)] lg:grid-cols-2 lg:gap-6">
+        <div className="grid grid-cols-1 gap-4 pt-1 lg:grid-cols-2 lg:gap-8">
           {slotSegments.length > 0 && scheduler && (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)]">
-                <span className="font-medium text-[var(--u5-ink-2)]">{tr("并发槽位余量")}</span>
-                <span className="u5-mono text-[var(--u5-ink-3)]">
-                  {tr("剩余 {0}/{1} 并发槽位", scheduler.freeSlots, scheduler.totalSlots)}
-                </span>
-              </div>
-              <SegmentedCapacityBar total={scheduler.totalSlots} segments={slotSegments} unit="" />
-            </div>
+            <SegmentedCapacityBar total={scheduler.totalSlots} segments={slotSegments} unit="" heightClass="h-1.5" />
           )}
           {memSegments.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)]">
-                <span className="font-medium text-[var(--u5-ink-2)]">{tr("全网可用内存")}</span>
-                <span className="u5-mono text-[var(--u5-ink-3)]">
-                  {memStats.availGb.toFixed(0)} / {memStats.totalGb.toFixed(0)} GB ({memStats.availPct}%)
-                </span>
-              </div>
-              <SegmentedCapacityBar total={memStats.totalGb} segments={memSegments} unit="GB" />
-            </div>
+            <SegmentedCapacityBar total={memStats.totalGb} segments={memSegments} unit="GB" heightClass="h-1.5" />
           )}
         </div>
       )}
 
       {showCli && (
-        <InstrumentPanel title={tr("CLI 参考")} tone="blue">
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-            {cliHints.map((item) => (
-              <div
-                key={item.cmd}
-                className="flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/65 px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{item.label}</div>
-                  <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">{item.cmd}</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleCopy(item.cmd)}
-                  className="u5-tactile shrink-0 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline"
-                >
-                  {copiedCmd === item.cmd ? tr("已复制") : tr("复制给 AI")}
-                </button>
+        <div className="grid grid-cols-1 gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] p-3 md:grid-cols-3">
+          {cliHints.map((item) => (
+            <div
+              key={item.cmd}
+              className="flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-3 py-2"
+            >
+              <div className="min-w-0">
+                <div className="text-[11px] text-[var(--u5-ink-3)]">{item.label}</div>
+                <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">{item.cmd}</div>
               </div>
-            ))}
-          </div>
-        </InstrumentPanel>
+              <button
+                type="button"
+                onClick={() => handleCopy(item.cmd)}
+                className="shrink-0 text-[11px] font-medium text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
+              >
+                {copiedCmd === item.cmd ? tr("已复制") : tr("复制")}
+              </button>
+            </div>
+          ))}
+        </div>
       )}
-    </section>
+    </InstrumentPanel>
   );
 }

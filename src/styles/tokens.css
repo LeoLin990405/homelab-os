@@ -1,7 +1,7 @@
 /* ==========================================================================
    HomeLab Console — Single Source of Truth Design Tokens
-   Default: Porcelain Light | Optional: Graphite Dark
-   Directional rates: Upload Blue (--rate-up), Download Green (--rate-down)
+   System: Vercel Geist × Linear Monochrome Precision (see /DESIGN.md)
+   95% Pure Achromatic Neutral Ladder + ≤5% Strictly Semantic Status Punctuation
    ========================================================================== */
 
 /* .light re-declares the defaults for a light subtree inside a dark page. */
@@ -9,85 +9,91 @@
 .light {
   color-scheme: light;
 
-  /* Surfaces — Linear × Apple Precision Control Plane (Light: Porcelain Slate) */
-  --u5-canvas: #f8f9fb;
-  --u5-m-bg: #f4f5f8;
+  /* Surfaces — Pure Paper-White Unified Canvas + Quiet #fafafa Chrome */
+  --u5-canvas: #ffffff;
+  --u5-m-bg: #ffffff;
   --u5-surface: #ffffff;
-  --u5-subtle: #f1f3f7;
-  --u5-pill-track: #eceff5;
-  --u5-hover: #f3f5f9;
-  --u5-selected: #ebf3ff;
+  --u5-subtle: #fafafa;
+  --u5-pill-track: #efefef;
+  --u5-hover: #f5f5f5;
+  --u5-selected: #f0f0f0;
 
-  /* Borders & Hairlines */
-  --u5-hairline: rgba(15, 23, 42, 0.075);
-  --u5-ctrl-line: var(--u5-hairline);
-  --u5-border: #e3e7f0;
-  --u5-border-strong: #cfd6e3;
+  /* Borders & Hairlines (Crisp 1px Architectural Rules) */
+  --u5-hairline: #eaeaea;
+  --u5-ctrl-line: #e5e5e5;
+  --u5-border: #e5e5e5;
+  --u5-border-strong: #d4d4d4;
 
-  /* Typography Ink (WCAG AA compliant contrast on both #ffffff and #f8f9fb) */
-  --u5-ink: #111318;
-  --u5-ink-2: #4b5362;
-  --u5-ink-3: #6a7384;
-  --u5-offline: #8c95a6;
+  /* Typography Ink (Vercel Geist Neutral Ladder) */
+  --u5-ink: #171717;
+  --u5-ink-2: #525252;
+  --u5-ink-3: #8a8a8a;
+  --u5-offline: #c7c7c7;
 
-  /* Brand & Semantic Status */
-  --u5-blue: #006fff;
-  --u5-blue-hover: #005de0;
-  --u5-blue-soft: rgba(0, 111, 255, 0.09);
-  --u5-ok: #16a34a;
-  --u5-ok-soft: rgba(22, 163, 74, 0.11);
-  --u5-warn: #d97706;
-  --u5-warn-soft: rgba(217, 119, 6, 0.11);
-  --u5-bad: #dc2626;
-  --u5-bad-hover: #c81e1e;
-  --u5-bad-soft: rgba(220, 38, 38, 0.1);
+  /* Monochrome Data-Viz Stepped Ladder (Zero Rainbow Bars) */
+  --u5-bar-1: #171717;
+  --u5-bar-2: #666666;
+  --u5-bar-3: #a3a3a3;
+  --u5-bar-4: #d4d4d4;
+  --u5-bar-track: #efefef;
 
-  /* Network Rate & Port Semantics (AGENTS.md: Upload Blue / Download Green) */
-  --rate-up: #006fff;
-  --rate-down: #16a34a;
-  --u5-port-25g: #006fff;
-  --u5-port-1g: #16a34a;
+  /* Strictly Semantic Status Punctuation (Low-Chroma, Reserved for Status/Alert Only) */
+  --u5-blue: #3b6ea5;
+  --u5-blue-soft: rgba(23, 23, 23, 0.055);
+  --u5-ok: #2e7d52;
+  --u5-ok-soft: rgba(46, 125, 82, 0.07);
+  --u5-warn: #9a6700;
+  --u5-warn-soft: rgba(154, 103, 0, 0.075);
+  --u5-bad: #c93b3b;
+  --u5-bad-hover: #a92d2d;
+  --u5-bad-soft: rgba(201, 59, 59, 0.075);
+
+  /* Network Rate & Port Semantics */
+  --rate-up: #171717;
+  --rate-down: #666666;
+  --u5-port-25g: #171717;
+  --u5-port-1g: #666666;
 
   /* Segmented Control Surfaces */
   --u5-seg-card-bg: #ffffff;
-  --u5-seg-card-active: #f2f4f7;
-  --u5-seg-inset-track: #eef0f5;
+  --u5-seg-card-active: #f0f0f0;
+  --u5-seg-inset-track: #f5f5f5;
   --u5-seg-inset-active: #ffffff;
 
-  /* Overlays & Elevation */
-  --u5-surface-glass: color-mix(in srgb, var(--u5-surface) 88%, transparent);
-  --u5-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  --u5-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.045);
-  --u5-focus-ring: 0 0 0 3px var(--u5-blue-soft);
-  --u5-shadow-btn-primary: 0 1px 2px rgba(0, 111, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  --u5-backdrop: rgba(15, 23, 42, 0.34);
+  /* Overlays & Elevation (Flat Canvas, Shadows Reserved for Modals/Overlays Only) */
+  --u5-surface-glass: rgba(255, 255, 255, 0.92);
+  --u5-inner-highlight: none;
+  --u5-shadow-card: none;
+  --u5-focus-ring: 0 0 0 2px rgba(23, 23, 23, 0.14);
+  --u5-shadow-btn-primary: none;
+  --u5-backdrop: rgba(0, 0, 0, 0.32);
   --u5-backdrop-blur: 6px;
-  --u5-shadow-seg: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 0.5px rgba(15, 23, 42, 0.04);
-  --u5-shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.18), 0 2px 10px rgba(15, 23, 42, 0.06);
+  --u5-shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --u5-shadow-modal: 0 20px 56px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.06);
 
-  /* 5-Step Radius Scale */
-  --u5-r-xs: 6px;
-  --u5-r-sm: 8px;
-  --u5-r-md: 12px;
-  --u5-r-lg: 16px;
+  /* Tight Precision Radius Scale */
+  --u5-r-xs: 4px;
+  --u5-r-sm: 6px;
+  --u5-r-md: 8px;
+  --u5-r-lg: 10px;
   --u5-r-pill: 9999px;
 
   /* Responsive Geometry Tokens (Mobile First) */
-  --u5-r-panel: var(--u5-r-lg);
+  --u5-r-panel: var(--u5-r-md);
   --u5-r-modal: var(--u5-r-lg);
-  --u5-r-ctrl: 10px;
-  --u5-r-seg-thumb: 7px;
-  --u5-ctrl-h: 36px;
+  --u5-r-ctrl: 6px;
+  --u5-r-seg-thumb: 5px;
+  --u5-ctrl-h: 34px;
   --u5-gutter: 16px;
 
-  /* Typography Scale (11 / 12 / 13 / 14 / 16px + Hero 38 / 42px) */
+  /* Typography Scale */
   --u5-fs-xs: 11px;
   --u5-fs-sm: 12px;
   --u5-fs-base: 13px;
   --u5-fs-md: 14px;
   --u5-fs-lg: 16px;
-  --u5-fs-hero: 38px;
-  --u5-fs-hero-lg: 42px;
+  --u5-fs-hero: 36px;
+  --u5-fs-hero-lg: 40px;
 
   /* Layering & Motion */
   --u5-z-dock: 45;
@@ -99,54 +105,59 @@
 .dark {
   color-scheme: dark;
 
-  /* Surfaces — Linear × Apple Obsidian Precision */
-  --u5-canvas: #0b0d11;
-  --u5-m-bg: #0b0d11;
-  --u5-surface: #13161c;
-  --u5-subtle: #1b1f28;
-  --u5-pill-track: #151820;
-  --u5-hover: #1e232e;
-  --u5-selected: rgba(79, 143, 255, 0.16);
+  /* Surfaces — Pure Obsidian Canvas + #0f0f0f Rail (Linear / Vercel Dark) */
+  --u5-canvas: #0a0a0a;
+  --u5-m-bg: #0a0a0a;
+  --u5-surface: #0a0a0a;
+  --u5-subtle: #0f0f0f;
+  --u5-pill-track: #1f1f1f;
+  --u5-hover: #181818;
+  --u5-selected: #1f1f1f;
 
-  --u5-hairline: rgba(255, 255, 255, 0.075);
-  --u5-ctrl-line: var(--u5-hairline);
-  --u5-border: rgba(255, 255, 255, 0.095);
-  --u5-border-strong: rgba(255, 255, 255, 0.16);
+  --u5-hairline: #1f1f1f;
+  --u5-ctrl-line: #262626;
+  --u5-border: #262626;
+  --u5-border-strong: #3a3a3a;
 
-  --u5-ink: #f3f5f8;
-  --u5-ink-2: #9ba3b2;
-  --u5-ink-3: #767f90;
-  --u5-offline: #5a6272;
+  --u5-ink: #ededed;
+  --u5-ink-2: #a1a1a1;
+  --u5-ink-3: #6e6e6e;
+  --u5-offline: #3d3d3d;
 
-  --u5-blue: #4f8fff;
-  --u5-blue-hover: #679fff;
-  --u5-blue-soft: rgba(79, 143, 255, 0.16);
-  --u5-ok: #22c55e;
-  --u5-ok-soft: rgba(34, 197, 94, 0.14);
-  --u5-warn: #f59e0b;
-  --u5-warn-soft: rgba(245, 158, 11, 0.15);
-  --u5-bad: #f43f5e;
-  --u5-bad-hover: #fb5673;
-  --u5-bad-soft: rgba(244, 63, 94, 0.15);
+  --u5-bar-1: #ededed;
+  --u5-bar-2: #999999;
+  --u5-bar-3: #525252;
+  --u5-bar-4: #333333;
+  --u5-bar-track: #1f1f1f;
 
-  --rate-up: #3b8bff;
-  --rate-down: #22c55e;
-  --u5-port-25g: #3b8bff;
-  --u5-port-1g: #22c55e;
+  --u5-blue: #7aa7d9;
+  --u5-blue-soft: rgba(237, 237, 237, 0.08);
+  --u5-ok: #4ea874;
+  --u5-ok-soft: rgba(78, 168, 116, 0.1);
+  --u5-warn: #d29922;
+  --u5-warn-soft: rgba(210, 153, 34, 0.11);
+  --u5-bad: #e05858;
+  --u5-bad-hover: #eb7373;
+  --u5-bad-soft: rgba(224, 88, 88, 0.11);
 
-  --u5-seg-card-bg: #1b1c20;
-  --u5-seg-card-active: #0f1013;
-  --u5-seg-inset-track: #101114;
-  --u5-seg-inset-active: #25272e;
+  --rate-up: #ededed;
+  --rate-down: #8a8a8a;
+  --u5-port-25g: #ededed;
+  --u5-port-1g: #8a8a8a;
 
-  --u5-surface-glass: color-mix(in srgb, var(--u5-surface) 84%, transparent);
-  --u5-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.065);
-  --u5-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  --u5-focus-ring: 0 0 0 3px var(--u5-blue-soft);
-  --u5-shadow-btn-primary: 0 1px 3px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --u5-backdrop: rgba(0, 0, 0, 0.56);
-  --u5-shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --u5-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.48), 0 2px 10px rgba(0, 0, 0, 0.26);
+  --u5-seg-card-bg: #111111;
+  --u5-seg-card-active: #1c1c1c;
+  --u5-seg-inset-track: #141414;
+  --u5-seg-inset-active: #242424;
+
+  --u5-surface-glass: rgba(10, 10, 10, 0.9);
+  --u5-inner-highlight: none;
+  --u5-shadow-card: none;
+  --u5-focus-ring: 0 0 0 2px rgba(237, 237, 237, 0.18);
+  --u5-shadow-btn-primary: none;
+  --u5-backdrop: rgba(0, 0, 0, 0.62);
+  --u5-shadow-seg: none;
+  --u5-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 @media (width >= 48rem) {
@@ -159,17 +170,20 @@
   }
 }
 
-/* On the white desktop canvas a soft fill is enough: filters, searches and
-   buttons drop the outline together. Dark and phone keep it for contrast. */
-@media (width >= 48rem) {
-  :root:not(.dark) {
-    --u5-pill-track: var(--u5-subtle);
-    --u5-ctrl-line: transparent;
-  }
-}
-
 @media (width >= 48rem) and (pointer: coarse) {
   :root {
     --u5-ctrl-h: 36px;
   }
+}
+
+/* Personalized Compact Density Mode (BrandCustomizeModal) */
+:root[data-density="compact"] {
+  --u5-gutter: 12px;
+  --u5-ctrl-h: 26px;
+}
+
+:root[data-density="compact"] table td,
+:root[data-density="compact"] table th {
+  padding-top: 6px;
+  padding-bottom: 6px;
 }

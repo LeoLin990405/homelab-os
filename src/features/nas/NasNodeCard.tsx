@@ -2,16 +2,14 @@ import { tr } from "../../i18n/index.ts";
 import type { FleetNode, SpokeNASSnapshot } from "../../types/network";
 import { resolveMountLabel, resolveServiceOrProcess } from "../../semantic/index.ts";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
-import {
-  InstrumentPanel,
-  PrecisionGauge,
-  SegmentedCapacityBar,
-  type CapacitySegment,
-  type TelemetryTone,
-} from "../../components/v5/UniFiPrimitives";
+import { InstrumentPanel } from "../../components/v5/UniFiPrimitives";
 
 export function fmtNasSize(gb: number): string {
   return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
+}
+
+function fmtNasCompact(gb: number): string {
+  return gb >= 1024 ? `${(gb / 1024).toFixed(1)}T` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(0)}G`;
 }
 
 function explainRaidLevel(level?: string): string {
@@ -80,46 +78,28 @@ export function NasNodeCard({
     return awake && typeof d.tempC === "number" && d.tempC > max ? d.tempC : max;
   }, 0);
 
-  const badgeLabel = allNvme
+  const diskSummary = allNvme
     ? tr("全闪常驻")
     : managedHdds.length > 0
-      ? tr("机械盘休眠 {0}/{1}", standbyHdds, managedHdds.length)
-      : undefined;
-  const badgeTone: TelemetryTone = allNvme ? "blue" : standbyHdds > 0 ? "ok" : "default";
-
-  const poolSegments: CapacitySegment[] = [];
-  if (nodeTotalGb > 0) {
-    const freeGb = Math.max(0, nodeTotalGb - nodeUsedGb);
-    poolSegments.push({
-      id: "used",
-      label: allNvme ? tr("全闪已用") : tr("存储池已用"),
-      value: nodeUsedGb,
-      tone: nodeUsedPct >= 92 ? "bad" : nodeUsedPct >= 85 ? "warn" : allNvme ? "blue" : "ok",
-      displayValue: `${fmtNasSize(nodeUsedGb)} (${nodeUsedPct.toFixed(1)}%)`,
-    });
-    poolSegments.push({
-      id: "free",
-      label: tr("可用余量"),
-      value: freeGb,
-      tone: "offline",
-      displayValue: fmtNasSize(freeGb),
-    });
-  }
+      ? tr("机械休眠 {0}/{1}", standbyHdds, managedHdds.length)
+      : disks.length > 0
+        ? tr("物理盘 {0} 块", disks.length)
+        : undefined;
 
   return (
     <InstrumentPanel
+      variant="cell"
       title={prom?.name || nas.name || nas.profile.toUpperCase()}
       subtitle={nas.cpuModel}
-      tone={nas.online ? "ok" : "bad"}
-      badge={badgeLabel}
-      badgeTone={badgeTone}
+      tone={nas.online ? undefined : "bad"}
+      badge={diskSummary}
       actions={
         webHref ? (
           <a
             href={webHref}
             target="_blank"
             rel="noreferrer"
-            className="u5-btn u5-btn-secondary inline-flex h-[26px] items-center px-2.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)]"
+            className="u5-btn u5-btn-secondary inline-flex h-[26px] items-center px-2.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
           >
             {isFnos ? tr("飞牛后台") : tr("管理后台")}
           </a>
@@ -127,114 +107,129 @@ export function NasNodeCard({
       }
       className="min-w-0"
     >
-      {(typeof nas.tempC === "number" || nodeTotalGb > 0 || maxDiskTemp > 0 || memPct !== null) && (
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {nodeTotalGb > 0 && (
-            <PrecisionGauge
-              label={tr("存储池占用")}
-              value={nodeUsedPct}
-              max={100}
-              unit="%"
-              displayValue={nodeUsedPct.toFixed(1)}
-              sublabel={`${fmtNasSize(nodeUsedGb)} / ${fmtNasSize(nodeTotalGb)}`}
-              warnAt={85}
-              badAt={92}
-            />
-          )}
-          {typeof nas.tempC === "number" && (
-            <PrecisionGauge
-              label={tr("主机核心温度")}
-              value={Math.round(nas.tempC)}
-              max={95}
-              unit="°C"
-              sublabel={nas.tempC >= 70 ? tr("风道负载偏高") : tr("散热正常")}
-              warnAt={70}
-              badAt={82}
-            />
-          )}
-          {maxDiskTemp > 0 ? (
-            <PrecisionGauge
-              label={tr("最高盘温")}
-              value={Math.round(maxDiskTemp)}
-              max={75}
-              unit="°C"
-              sublabel={tr("物理盘 {0} 块", disks.length)}
-              warnAt={50}
-              badAt={58}
-            />
-          ) : memPct !== null && typeof nas.memUsedGb === "number" && typeof nas.memTotalGb === "number" ? (
-            <PrecisionGauge
-              label={tr("内存占用")}
-              value={memPct}
-              max={100}
-              unit="%"
-              displayValue={memPct.toFixed(0)}
-              sublabel={`${nas.memUsedGb.toFixed(1)}/${nas.memTotalGb.toFixed(1)}G`}
-              warnAt={85}
-              badAt={94}
-            />
-          ) : null}
-        </div>
-      )}
-
-      <div className="u5-mono flex flex-wrap gap-x-4 gap-y-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-        {typeof nas.load1 === "number" && <span>{tr("负载")} {nas.load1.toFixed(2)}</span>}
-        {typeof nas.memUsedGb === "number" && typeof nas.memTotalGb === "number" && (
-          <span>{tr("内存")} {nas.memUsedGb.toFixed(1)}/{nas.memTotalGb.toFixed(1)}G</span>
-        )}
-        {nas.dockerAvailable && (
-          <span className="text-[var(--u5-ok)]">
-            {tr("容器")} {nas.dockerRunning ?? 0}/{nas.dockerTotal ?? 0}
+      <div className="grid grid-cols-2 gap-y-3 divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] py-3 sm:grid-cols-4 sm:divide-x">
+        <div className="flex min-w-0 flex-col gap-0.5 sm:pr-3">
+          <span className="text-[11px] text-[var(--u5-ink-3)]">{tr("存储池")}</span>
+          <span
+            className={`u5-mono text-[16px] font-semibold leading-tight tracking-[-0.02em] ${
+              nodeUsedPct >= 92
+                ? "text-[var(--u5-bad)]"
+                : nodeUsedPct >= 85
+                  ? "text-[var(--u5-warn)]"
+                  : "text-[var(--u5-ink)]"
+            }`}
+          >
+            {nodeTotalGb > 0 ? `${nodeUsedPct.toFixed(1)}%` : "—"}
           </span>
-        )}
-        {disks.length > 0 && <span>{tr("物理盘 {0} 块", disks.length)}</span>}
+          <span className="u5-mono truncate text-[11px] text-[var(--u5-ink-3)]">
+            {nodeTotalGb > 0 ? `${fmtNasCompact(nodeUsedGb)}/${fmtNasCompact(nodeTotalGb)}` : tr("无池数据")}
+          </span>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-0.5 sm:px-3">
+          <span className="text-[11px] text-[var(--u5-ink-3)]">{tr("主机温度")}</span>
+          <span
+            className={`u5-mono text-[16px] font-semibold leading-tight tracking-[-0.02em] ${
+              typeof nas.tempC !== "number"
+                ? "text-[var(--u5-ink-3)]"
+                : nas.tempC >= 82
+                  ? "text-[var(--u5-bad)]"
+                  : nas.tempC >= 70
+                    ? "text-[var(--u5-warn)]"
+                    : "text-[var(--u5-ink)]"
+            }`}
+          >
+            {typeof nas.tempC === "number" ? `${Math.round(nas.tempC)}°C` : "—"}
+          </span>
+          <span className="u5-mono truncate text-[11px] text-[var(--u5-ink-3)]">
+            {typeof nas.load1 === "number" ? `${tr("负载")} ${nas.load1.toFixed(2)}` : tr("散热正常")}
+          </span>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-0.5 sm:px-3">
+          <span className="text-[11px] text-[var(--u5-ink-3)]">
+            {maxDiskTemp > 0 ? tr("最高盘温") : tr("物理硬盘")}
+          </span>
+          <span
+            className={`u5-mono text-[16px] font-semibold leading-tight tracking-[-0.02em] ${
+              maxDiskTemp >= 58
+                ? "text-[var(--u5-bad)]"
+                : maxDiskTemp >= 50
+                  ? "text-[var(--u5-warn)]"
+                  : "text-[var(--u5-ink)]"
+            }`}
+          >
+            {maxDiskTemp > 0 ? `${Math.round(maxDiskTemp)}°C` : disks.length > 0 ? `${disks.length}` : "—"}
+          </span>
+          <span className="u5-mono truncate text-[11px] text-[var(--u5-ink-3)]">
+            {disks.length > 0 ? tr("共 {0} 块盘", disks.length) : tr("未上报盘位")}
+          </span>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-0.5 sm:pl-3">
+          <span className="text-[11px] text-[var(--u5-ink-3)]">{tr("内存与容器")}</span>
+          <span
+            className={`u5-mono text-[16px] font-semibold leading-tight tracking-[-0.02em] ${
+              memPct === null
+                ? "text-[var(--u5-ink-3)]"
+                : memPct >= 94
+                  ? "text-[var(--u5-bad)]"
+                  : memPct >= 85
+                    ? "text-[var(--u5-warn)]"
+                    : "text-[var(--u5-ink)]"
+            }`}
+          >
+            {memPct !== null ? `${Math.round(memPct)}%` : "—"}
+          </span>
+          <span className="u5-mono truncate text-[11px] text-[var(--u5-ink-3)]">
+            {typeof nas.memUsedGb === "number" && typeof nas.memTotalGb === "number"
+              ? `${nas.memUsedGb.toFixed(1)}/${nas.memTotalGb.toFixed(0)}G${nas.dockerAvailable ? ` · ${nas.dockerRunning ?? 0}/${nas.dockerTotal ?? 0}` : ""}`
+              : nas.dockerAvailable
+                ? `${tr("容器")} ${nas.dockerRunning ?? 0}/${nas.dockerTotal ?? 0}`
+                : "—"}
+          </span>
+        </div>
       </div>
 
-      {poolSegments.length > 0 && (
-        <SegmentedCapacityBar total={nodeTotalGb} segments={poolSegments} heightClass="h-2" />
-      )}
-
       {(nas.services?.length ?? 0) > 0 && (
-        <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-3">
-          <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-            {tr("核心检索与记忆服务")}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {nas.services!.map((svc) => {
-              const term = resolveServiceOrProcess(svc.name);
-              const tooltipText = svc.online
-                ? typeof svc.latencyMs === "number"
-                  ? tr("{0}（{1}）运行正常，最近健康探测耗时 {2} ms", term.label, term.technical || svc.name, Math.round(svc.latencyMs))
-                  : tr("{0}（{1}）运行正常", term.label, term.technical || svc.name)
-                : tr("{0}（{1}）当前未响应或已停止，请排查对应容器/服务日志", term.label, term.technical || svc.name);
-              return (
-                <ModernTooltip key={`${nas.profile}-${svc.name}`} content={tooltipText}>
-                  <span
-                    className={`inline-flex cursor-help items-center gap-1.5 whitespace-nowrap rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-2 py-1 text-[length:var(--u5-fs-xs)] font-medium ${
-                      svc.online ? "text-[var(--u5-ink)]" : "text-[var(--u5-bad)]"
-                    }`}
-                  >
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${svc.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-                    <span>{term.label}</span>
-                    {typeof svc.latencyMs === "number" && (
-                      <span className="u5-mono text-[var(--u5-ink-3)]">{Math.round(svc.latencyMs)}ms</span>
-                    )}
-                  </span>
-                </ModernTooltip>
-              );
-            })}
-          </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[length:var(--u5-fs-xs)]">
+          <span className="text-[var(--u5-ink-3)]">{tr("检索服务")}</span>
+          {nas.services!.map((svc) => {
+            const term = resolveServiceOrProcess(svc.name);
+            const tooltipText = svc.online
+              ? typeof svc.latencyMs === "number"
+                ? tr("{0}（{1}）运行正常，最近健康探测耗时 {2} ms", term.label, term.technical || svc.name, Math.round(svc.latencyMs))
+                : tr("{0}（{1}）运行正常", term.label, term.technical || svc.name)
+              : tr("{0}（{1}）当前未响应或已停止，请排查对应容器/服务日志", term.label, term.technical || svc.name);
+            return (
+              <ModernTooltip key={`${nas.profile}-${svc.name}`} content={tooltipText}>
+                <span
+                  className={`inline-flex cursor-help items-center gap-1.5 whitespace-nowrap ${
+                    svc.online ? "text-[var(--u5-ink)]" : "text-[var(--u5-bad)]"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${svc.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
+                  <span className="font-medium">{term.label}</span>
+                  {typeof svc.latencyMs === "number" && (
+                    <span className="u5-mono text-[var(--u5-ink-3)]">{Math.round(svc.latencyMs)}ms</span>
+                  )}
+                </span>
+              </ModernTooltip>
+            );
+          })}
         </div>
       )}
 
       {arrays.length > 0 && (
-        <div className="flex flex-col gap-2 border-t border-[var(--u5-hairline)] pt-3">
-          <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-            {tr("存储池与阵列容量")}
-          </span>
+        <div className="flex flex-col gap-2">
           {arrays.map((arr) => {
-            const barColor = arr.usedPct >= 92 ? "bg-[var(--u5-bad)]" : arr.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]";
-            const ratio = Math.min(1, Math.max(0.02, arr.usedPct / 100));
+            const barColor =
+              arr.usedPct >= 92
+                ? "bg-[var(--u5-bad)]"
+                : arr.usedPct >= 85
+                  ? "bg-[var(--u5-warn)]"
+                  : "bg-[var(--u5-bar-1)]";
+            const ratio = Math.min(1, Math.max(0.015, arr.usedPct / 100));
             const poolLabel = arr.comment || (arr.mountpoint ? resolveMountLabel(arr.mountpoint) : arr.name);
             const raidTip = arr.mountpoint
               ? `${explainRaidLevel(arr.level)} · ${tr("挂载点")} ${arr.mountpoint}`
@@ -243,10 +238,10 @@ export function NasNodeCard({
               <div key={arr.name} className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)]">
                   <ModernTooltip content={raidTip}>
-                    <span className="flex min-w-0 cursor-help items-center gap-1.5 truncate text-[var(--u5-ink)]">
+                    <span className="flex min-w-0 cursor-help items-center gap-2 truncate text-[var(--u5-ink)]">
                       <span className="truncate font-medium">{poolLabel}</span>
                       {arr.level && (
-                        <span className="u5-badge shrink-0 bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+                        <span className="u5-mono shrink-0 text-[11px] text-[var(--u5-ink-3)]">
                           {arr.level.toUpperCase()}
                         </span>
                       )}
@@ -266,13 +261,15 @@ export function NasNodeCard({
       )}
 
       {volumes.length > 0 && arrays.length === 0 && (
-        <div className="flex flex-col gap-2 border-t border-[var(--u5-hairline)] pt-3">
-          <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-            {tr("存储空间占用")}
-          </span>
+        <div className="flex flex-col gap-2">
           {volumes.map((v) => {
-            const barColor = v.usedPct >= 92 ? "bg-[var(--u5-bad)]" : v.usedPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]";
-            const ratio = Math.min(1, Math.max(0.02, v.usedPct / 100));
+            const barColor =
+              v.usedPct >= 92
+                ? "bg-[var(--u5-bad)]"
+                : v.usedPct >= 85
+                  ? "bg-[var(--u5-warn)]"
+                  : "bg-[var(--u5-bar-1)]";
+            const ratio = Math.min(1, Math.max(0.015, v.usedPct / 100));
             return (
               <div key={v.mount} className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)]">

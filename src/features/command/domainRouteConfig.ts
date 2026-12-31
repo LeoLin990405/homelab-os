@@ -137,12 +137,25 @@ export function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; act
     };
   }
   if (mod === "drive") {
+    const driveActive =
+      route.tab === "files"
+        ? "dom:drive-files"
+        : route.tab === "wake"
+          ? "dom:drive-wake"
+          : route.tab === "smart"
+            ? "dom:drive-smart"
+            : route.tab === "samba"
+              ? "dom:drive-samba"
+              : "dom:drive-nas";
     return {
       tabs: [
         { id: "dom:drive-nas", label: tr("NAS 与分级") },
-        { id: "dom:drive-files", label: tr("网关文件") },
+        { id: "dom:drive-files", label: tr("在线文件管理") },
+        { id: "dom:drive-wake", label: tr("休眠与唤醒") },
+        { id: "dom:drive-smart", label: tr("SMART 健康") },
+        { id: "dom:drive-samba", label: tr("SMBv3 共享") },
       ],
-      activeTab: route.tab === "usage" ? "dom:drive-nas" : "dom:drive-files",
+      activeTab: driveActive,
     };
   }
   if (NETWORK_MODULES.includes(mod)) {
@@ -202,6 +215,9 @@ const DOMAIN_TAB_ROUTES: Record<string, Partial<AppRoute>> = {
   "dom:energy": { module: "machines", tab: "energy", clientId: null, machineId: null },
   "dom:drive-nas": { module: "drive", tab: "usage", clientId: null },
   "dom:drive-files": { module: "drive", tab: "files", clientId: null },
+  "dom:drive-wake": { module: "drive", tab: "wake", clientId: null },
+  "dom:drive-smart": { module: "drive", tab: "smart", clientId: null },
+  "dom:drive-samba": { module: "drive", tab: "samba", clientId: null },
   "dom:memory-candidates": { module: "memory", tab: "candidates", clientId: null },
   "dom:memory-vault": { module: "memory", tab: "vault", clientId: null },
   "dom:memory-pipeline": { module: "memory", tab: "pipeline", clientId: null },

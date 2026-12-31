@@ -19,7 +19,6 @@ import { StructuredResultView } from "../../components/v5/StructuredResultView";
 import {
   InstrumentPanel,
   MiniSparkline,
-  PrecisionGauge,
   SegmentedCapacityBar,
   type CapacitySegment,
   type TelemetryTone,
@@ -187,9 +186,8 @@ export function CommandCenterView({
   const downRate = fmtCompactRate(router.wan1DownMbps ?? 0);
 
   const hasCritical = !wanOnline || alerts.some((a) => a.severity === "critical");
-  const heroTone: TelemetryTone = hasCritical ? "bad" : alerts.length > 0 ? "warn" : "ok";
+  const heroTone: TelemetryTone = hasCritical ? "bad" : alerts.length > 0 ? "warn" : "default";
   const healthVal = insights ? insights.healthScore : nodes.length > 0 ? Math.round((onlineMachines / nodes.length) * 100) : 100;
-  const healthTone: TelemetryTone = healthVal >= 92 ? "ok" : healthVal >= 70 ? "warn" : "bad";
 
   const fleetSegments: CapacitySegment[] =
     nodes.length > 0
@@ -226,10 +224,10 @@ export function CommandCenterView({
         >
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="flex flex-col justify-between gap-4 lg:col-span-7">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-4">
                   <div className="flex flex-wrap items-baseline gap-3">
-                    <span className="u5-mono text-[length:var(--u5-fs-hero-lg)] font-semibold leading-none tracking-tight text-[var(--u5-ink)]">
+                    <span className="u5-mono text-[length:var(--u5-fs-hero-lg)] font-semibold leading-none tracking-[-0.03em] text-[var(--u5-ink)]">
                       {onlineMachines}/{nodes.length}
                     </span>
                     <span className="text-[length:var(--u5-fs-md)] font-medium text-[var(--u5-ink-2)]">
@@ -242,52 +240,60 @@ export function CommandCenterView({
                     )}
                   </div>
 
-                  {nodes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={onOpenMachines}
-                      className="u5-tactile flex flex-wrap items-center gap-1.5 pt-0.5 text-left"
-                      title={tr("全部机器详情")}
+                  <div className="u5-mono flex items-baseline gap-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                    <span>{insights ? tr("健康评分") : tr("在线率")}</span>
+                    <span
+                      className={`text-[18px] font-semibold tracking-[-0.02em] ${
+                        healthVal < 70
+                          ? "text-[var(--u5-bad)]"
+                          : healthVal < 92
+                            ? "text-[var(--u5-warn)]"
+                            : "text-[var(--u5-ink)]"
+                      }`}
                     >
-                      {nodes.map((n) => (
-                        <span
-                          key={n.id}
-                          title={`${n.name} (${n.online ? tr("在线") : n.powerMode === "on-demand" ? tr("按需休眠") : tr("离线")})`}
-                          className={`h-2.5 w-2.5 rounded-[3px] ${nodeDotTone(n)}`}
-                        />
-                      ))}
-                      <span className="ml-1 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline">
-                        {tr("全部机器详情")}
-                      </span>
-                    </button>
-                  )}
+                      {healthVal}
+                    </span>
+                    <span>{insights ? "/ 100" : "%"}</span>
+                  </div>
                 </div>
 
-                <PrecisionGauge
-                  label={insights ? tr("健康评分") : tr("节点在线率")}
-                  value={healthVal}
-                  max={100}
-                  unit={insights ? tr("分") : "%"}
-                  tone={healthTone}
-                  sublabel={wanOnline ? tr("外网畅通") : tr("外网中断")}
-                />
+                {nodes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenMachines}
+                    className="group flex flex-wrap items-center gap-1.5 text-left"
+                    title={tr("全部机器详情")}
+                  >
+                    {nodes.map((n) => (
+                      <span
+                        key={n.id}
+                        title={`${n.name} (${n.online ? tr("在线") : n.powerMode === "on-demand" ? tr("按需休眠") : tr("离线")})`}
+                        className={`h-2 w-2 rounded-[2px] ${nodeDotTone(n)}`}
+                      />
+                    ))}
+                    <span className="ml-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors group-hover:text-[var(--u5-ink)]">
+                      {tr("全部机器")} ↗
+                    </span>
+                  </button>
+                )}
               </div>
 
               {fleetSegments.length > 0 && (
-                <SegmentedCapacityBar total={nodes.length} segments={fleetSegments} unit="" heightClass="h-2" />
+                <SegmentedCapacityBar total={nodes.length} segments={fleetSegments} unit="" heightClass="h-1.5" />
               )}
 
               <div className="u5-mono flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--u5-hairline)] pt-3 text-[length:var(--u5-fs-xs)]">
-                <span className="text-[var(--rate-up)]">↑ {upRate}</span>
-                <span className="text-[var(--rate-down)]">↓ {downRate}</span>
-                {wanSparkline.length >= 2 && <MiniSparkline values={wanSparkline} tone="blue" width={72} height={20} />}
-                <span className={wanOnline ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
+                <span className="text-[var(--u5-ink)]">↑ {upRate}</span>
+                <span className="text-[var(--u5-ink-2)]">↓ {downRate}</span>
+                {wanSparkline.length >= 2 && <MiniSparkline values={wanSparkline} tone="default" width={72} height={18} />}
+                <span className="inline-flex items-center gap-1.5 text-[var(--u5-ink-2)]">
+                  <span className={`h-1.5 w-1.5 rounded-full ${wanOnline ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
                   {wanOnline ? tr("外网畅通") : tr("外网中断")}
                 </span>
-                <span className="text-[var(--u5-ink-2)]">
+                <span className="text-[var(--u5-ink-3)]">
                   {tr("局域网终端")} {onlineClients}
                 </span>
-                <button type="button" onClick={onOpenNetwork} className="text-[var(--u5-ink-2)] hover:text-[var(--u5-blue)]">
+                <button type="button" onClick={onOpenNetwork} className="text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)]">
                   {mihomo.online
                     ? tr("{0}（{1} 条连接）", resolveProxyMode(mihomo.mode, true), mihomo.activeConnections ?? 0)
                     : router.model}

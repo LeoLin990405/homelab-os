@@ -352,6 +352,13 @@ export function resolveStorageRoleLabel(role: string): string {
   if (r === "warm") return tr("温数据");
   if (r === "archive") return tr("归档备份");
   if (r === "cold") return tr("冷备归档");
+  if (r === "pdf-archive") return tr("PDF 原件仓");
+  if (r === "cold-pdf") return tr("PDF 冷备溢出");
+  if (r === "notes" || r === "obsidian") return tr("Markdown 笔记");
+  if (r === "warm-file") return tr("温归档");
+  if (r === "scratch" || r === "temp" || r === "disposable") return tr("临时暂存");
+  if (r === "arm-test") return tr("ARM 飞牛测试");
+  if (r === "entry-storage") return tr("入门存储");
   if (r === "local") return tr("本机工作区");
   if (r === "media") return tr("影音媒体");
   return role;

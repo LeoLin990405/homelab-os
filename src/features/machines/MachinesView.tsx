@@ -300,10 +300,17 @@ export function MachinesView({
     [spoke?.nas],
   );
 
+  const normalizeGroupLabel = (raw?: string) => {
+    const val = (raw || "").trim();
+    if (!val) return tr("其他节点");
+    if (val.toLowerCase() === "iot") return tr("智能家居 / IoT");
+    return val;
+  };
+
   const groups = useMemo(() => {
     const out: string[] = [];
     for (const n of list) {
-      const g = n.group || tr("其他节点");
+      const g = normalizeGroupLabel(n.group);
       if (!out.includes(g)) out.push(g);
     }
     return out;
@@ -317,7 +324,7 @@ export function MachinesView({
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return list.filter((n) => {
-      if (groupFilter !== "all" && (n.group || tr("其他节点")) !== groupFilter) return false;
+      if (groupFilter !== "all" && normalizeGroupLabel(n.group) !== groupFilter) return false;
       if (!q) return true;
       return [n.id, n.name, n.role, n.host, n.group, n.provider].filter(Boolean).join(" ").toLowerCase().includes(q);
     });
@@ -327,7 +334,7 @@ export function MachinesView({
     const out: Array<{ label: string; items: typeof visible }> = [];
     const byName = new Map<string, typeof visible>();
     for (const n of visible) {
-      const g = n.group || tr("其他节点");
+      const g = normalizeGroupLabel(n.group);
       let bucket = byName.get(g);
       if (!bucket) {
         bucket = [];

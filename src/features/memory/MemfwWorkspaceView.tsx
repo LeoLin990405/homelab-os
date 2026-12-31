@@ -13,6 +13,7 @@ import { KnowledgeMemoryPanel } from "../nas/KnowledgeMemoryPanel";
 import {
   fetchMemfwOverview,
   runMemfwDream,
+  type CandidateCategory,
   type MemfwOverviewData,
 } from "./memfwApi";
 import { MemfwCandidatesTab } from "./MemfwCandidatesTab";
@@ -33,6 +34,7 @@ export function MemfwWorkspaceView({
     tab === "vault" || tab === "pipeline" ? tab : "candidates";
   const knowledge = useTelemetrySlice(selectSpokeKnowledge);
   const [overview, setOverview] = useState<MemfwOverviewData | null>(null);
+  const [linkedCategory, setLinkedCategory] = useState<CandidateCategory | null>(null);
   const [opState, setOpState] = useState({ loading: true, busy: "", err: "" });
 
   const loadOverview = useCallback((showToast = false) => {
@@ -245,17 +247,23 @@ export function MemfwWorkspaceView({
         {totalCandidates > 0 && (
           <InstrumentPanel
             title={tr("候选审阅漏斗分布")}
-            subtitle={tr("跨端记忆沉淀进度")}
+            subtitle={tr("点击任意阶段直接联动切换下方队列")}
             badge={`${totalCandidates}`}
-            badgeTone={cand.remember > 0 ? "blue" : "ok"}
           >
             <SegmentedCapacityBar
               total={totalCandidates}
               unit=""
+              activeSegmentId={linkedCategory}
+              onSelectSegment={(segId) => {
+                if (segId === "remember" || segId === "nightly" || segId === "approved" || segId === "rejected") {
+                  setLinkedCategory(segId);
+                  if (activeTab !== "candidates") onTabChange?.("candidates");
+                }
+              }}
               segments={[
-                { id: "remember", label: tr("待审候选"), value: cand.remember, tone: "blue", displayValue: `${cand.remember}` },
-                { id: "nightly", label: tr("夜间摘要"), value: cand.nightly, tone: "warn", displayValue: `${cand.nightly}` },
-                { id: "approved", label: tr("已采纳"), value: cand.approved, tone: "ok", displayValue: `${cand.approved}` },
+                { id: "remember", label: tr("待审候选"), value: cand.remember, tone: "default", displayValue: `${cand.remember}` },
+                { id: "nightly", label: tr("夜间摘要"), value: cand.nightly, tone: "default", displayValue: `${cand.nightly}` },
+                { id: "approved", label: tr("已采纳"), value: cand.approved, tone: "default", displayValue: `${cand.approved}` },
                 { id: "rejected", label: tr("已驳回"), value: cand.rejected, tone: "offline", displayValue: `${cand.rejected}` },
               ]}
             />
@@ -303,7 +311,14 @@ export function MemfwWorkspaceView({
           ))}
         </div>
 
-        {activeTab === "candidates" && <MemfwCandidatesTab onMutated={handleSilentRefresh} />}
+        {activeTab === "candidates" && (
+          <MemfwCandidatesTab
+            onMutated={handleSilentRefresh}
+            overviewCounts={cand}
+            forcedCategory={linkedCategory}
+            onCategorySync={setLinkedCategory}
+          />
+        )}
         {activeTab === "vault" && <MemfwVaultTab onMutated={handleSilentRefresh} />}
         {activeTab === "pipeline" && (
           <div className="flex flex-col gap-4">

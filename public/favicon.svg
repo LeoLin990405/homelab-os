@@ -1,13 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="hlBlue" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0D7BFF" />
-      <stop offset="100%" stop-color="#0055D4" />
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="url(#hlBlue)" />
-  <rect x="14.5" y="15" width="9.5" height="34" rx="2.2" fill="#FFFFFF" />
-  <rect x="40" y="15" width="9.5" height="22" rx="2.2" fill="#FFFFFF" />
-  <rect x="27.2" y="27.5" width="9.6" height="9.5" rx="2.2" fill="#FFFFFF" />
-  <rect x="27.2" y="40.5" width="22.3" height="8.5" rx="2.2" fill="#FFFFFF" fill-opacity="0.72" />
+  <rect width="64" height="64" rx="14" fill="#141414" />
+  <path d="M15 13V49H51" stroke="#F2F2F2" stroke-width="5.5" stroke-linecap="square" stroke-linejoin="miter" />
+  <rect x="25" y="15" width="11" height="11" rx="2" fill="#F2F2F2" />
+  <rect x="39.5" y="15" width="11" height="11" rx="2" fill="#F2F2F2" fill-opacity="0.34" />
+  <rect x="25" y="29.5" width="11" height="11" rx="2" fill="#F2F2F2" fill-opacity="0.58" />
+  <rect x="39.5" y="29.5" width="11" height="11" rx="2" fill="#F2F2F2" />
 </svg>

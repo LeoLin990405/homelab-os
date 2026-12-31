@@ -158,21 +158,13 @@ export function SmartInsightsColumn({
             {tr("智能诊断与态势")}
           </span>
           {insights && (
-            <span
-              className={`u5-mono u5-badge ${
-                insights.healthScore >= 92
-                  ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                  : insights.healthScore >= 70
-                    ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                    : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
-              }`}
-            >
+            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
               {insights.healthScore} {tr("分")}
             </span>
           )}
         </div>
-        <button type="button" onClick={onOpenEgress} className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline">
-          {tr("出口情报室")}
+        <button type="button" onClick={onOpenEgress} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)]">
+          {tr("出口情报室")} ↗
         </button>
       </div>
       {(insights?.items?.length ?? 0) > 0 ? (
@@ -228,8 +220,8 @@ export function SmartInsightsColumn({
           ))}
         </div>
       ) : alerts.length === 0 ? (
-        <div className="flex items-center gap-2 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-ok-soft)] px-3.5 py-3 text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ok)]">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--u5-ok)]" />
+        <div className="flex items-center gap-2 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-3.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--u5-ok)]" />
           <span>{insights?.summary || tr("全网正常")}</span>
         </div>
       ) : (
@@ -277,7 +269,6 @@ export function CommandQuickActions({
   onOpenUpdates,
   onOpenEnergy,
   onOpenPortal,
-  onOpenComputeScheduler,
 }: {
   energy?: FleetEnergyResponse | null;
   onOpenTerminal?: () => void;
@@ -287,41 +278,34 @@ export function CommandQuickActions({
   onOpenPortal?: () => void;
   onOpenComputeScheduler?: () => void;
 }) {
-  if (!onOpenTerminal && !onOpenDesktop && !onOpenUpdates && !onOpenEnergy && !onOpenPortal && !onOpenComputeScheduler) return null;
+  if (!onOpenTerminal && !onOpenDesktop && !onOpenUpdates && !onOpenEnergy && !onOpenPortal) return null;
   const energyLive = Boolean(energy?.configured && energy.online && energy.summary);
-  const energyLabel = energyLive
-    ? `${tr("机房功耗")} ${Math.round(energy!.summary.totalPowerW)}W · ${energy!.currency || "¥"}${energy!.summary.estDailyCost.toFixed(1)}/${tr("天")}`
-    : tr("机房功耗");
+  const dailyCost = energyLive ? `${energy!.currency || "¥"}${energy!.summary.estDailyCost.toFixed(1)}/${tr("天")}` : "";
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {onOpenEnergy && (
-        <button type="button" onClick={onOpenEnergy} className="u5-tactile u5-mono u5-badge bg-[var(--u5-warn-soft)] text-[var(--u5-warn)] hover:bg-[var(--u5-hover)]">
-          {energyLabel}
+      {onOpenEnergy && dailyCost && (
+        <button type="button" onClick={onOpenEnergy} className="u5-btn u5-btn-secondary u5-mono h-[26px] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+          {dailyCost}
         </button>
       )}
       {onOpenUpdates && (
-        <button type="button" onClick={onOpenUpdates} className="u5-tactile u5-badge bg-[var(--u5-selected)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]">
+        <button type="button" onClick={onOpenUpdates} className="u5-btn u5-btn-secondary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
           {tr("系统更新")}
         </button>
       )}
-      {onOpenComputeScheduler && (
-        <button type="button" onClick={onOpenComputeScheduler} className="u5-tactile u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)] hover:bg-[var(--u5-hover)]">
-          {tr("算力调度")}
-        </button>
-      )}
       {onOpenTerminal && (
-        <button type="button" onClick={onOpenTerminal} className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-blue)] hover:bg-[var(--u5-hover)]">
+        <button type="button" onClick={onOpenTerminal} className="u5-btn u5-btn-secondary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
           {tr("免密终端")}
         </button>
       )}
       {onOpenDesktop && (
-        <button type="button" onClick={onOpenDesktop} className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]">
+        <button type="button" onClick={onOpenDesktop} className="u5-btn u5-btn-secondary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
           {tr("远程桌面")}
         </button>
       )}
       {onOpenPortal && (
-        <button type="button" onClick={onOpenPortal} className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]">
-          {tr("系统工作台")}
+        <button type="button" onClick={onOpenPortal} className="u5-btn u5-btn-secondary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+          {tr("工作台")}
         </button>
       )}
     </div>
@@ -460,13 +444,13 @@ export function EgressProfilePanel({
   const allOnline = lanes.length > 0 && lanes.every((l) => l.online);
   return (
     <InstrumentPanel
+      variant="cell"
       title={tr("三路出口实时画像")}
-      tone={lanes.length === 0 ? "blue" : allOnline ? "ok" : "warn"}
+      tone={lanes.length > 0 && !allOnline ? "warn" : undefined}
       badge={lanes.length > 0 ? `${lanes.filter((l) => l.online).length}/${lanes.length}` : undefined}
-      badgeTone={allOnline ? "ok" : "warn"}
       actions={
-        <button type="button" onClick={onOpenEgress} className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline">
-          {tr("查看出口详情")}
+        <button type="button" onClick={onOpenEgress} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)]">
+          {tr("出口详情")} ↗
         </button>
       }
     >
@@ -491,12 +475,10 @@ export function EgressProfilePanel({
                 </span>
                 {l.grade && (
                   <span
-                    className={`u5-mono u5-badge font-semibold ${
-                      l.grade === "A"
-                        ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                        : l.grade === "B"
-                          ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                          : "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                    className={`u5-mono rounded-[var(--u5-r-xs)] border px-1.5 py-px text-[11px] font-medium ${
+                      l.grade === "A" || l.grade === "B"
+                        ? "border-[var(--u5-border)] text-[var(--u5-ink)]"
+                        : "border-[var(--u5-warn)]/40 text-[var(--u5-warn)]"
                     }`}
                   >
                     {l.grade}
@@ -533,13 +515,13 @@ export function NasFleetPanel({
 
   return (
     <InstrumentPanel
+      variant="cell"
       title={tr("NAS 存储集群")}
-      tone={nasList.length === 0 ? "offline" : onlineNas === nasList.length ? "ok" : "warn"}
+      tone={nasList.length > 0 && onlineNas < nasList.length ? "warn" : undefined}
       badge={`${onlineNas}/${nasList.length}`}
-      badgeTone={nasList.length > 0 && onlineNas === nasList.length ? "ok" : "default"}
       actions={
-        <button type="button" onClick={onOpenStorage} className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline">
-          {tr("查看 RAID 与物理盘")}
+        <button type="button" onClick={onOpenStorage} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)]">
+          {tr("存储详情")} ↗
         </button>
       }
     >
@@ -590,12 +572,13 @@ export function RecentActionsLedger({
 }) {
   return (
     <InstrumentPanel
+      variant="cell"
       className="lg:col-span-6"
       title={tr("最近控制面动作")}
       badge={recent.length > 0 ? String(recent.length) : undefined}
       actions={
-        <button type="button" onClick={onOpenAI} className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline">
-          {tr("查看全部审计")}
+        <button type="button" onClick={onOpenAI} className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)]">
+          {tr("全部审计")} ↗
         </button>
       }
     >

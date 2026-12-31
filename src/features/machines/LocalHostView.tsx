@@ -61,27 +61,24 @@ export function LocalHostView({
   const activeTab = subTab === "models" || subTab === "system" ? subTab : "overview";
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       {activeTab !== "system" && (
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--u5-r-panel)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-3 shadow-[var(--u5-shadow-card)]">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  localNode.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"
-                }`}
-              />
-              <h1 className="text-[length:var(--u5-fs-lg)] font-semibold tracking-[-0.01em] text-[var(--u5-ink)]">
-                {localNode.name}
-              </h1>
-              <span className="u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">
-                {tr("本机主控工作站")}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--u5-hairline)] pb-4">
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    localNode.online ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-warn)]"
+                  }`}
+                />
+                <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--u5-ink)]">
+                  {localNode.name}
+                </h1>
+              </div>
+              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                {activeTab === "models" ? tr("模型与内存深度视图") : tr("本机主控工作站")}
               </span>
-              {activeTab === "models" && (
-                <span className="u5-badge bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]">
-                  {tr("模型与内存深度视图")}
-                </span>
-              )}
             </div>
             <div className="u5-mono flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
               <span>{localDetail?.localIp || localNode.host}</span>
@@ -96,7 +93,7 @@ export function LocalHostView({
               <button
                 type="button"
                 onClick={() => onSelectSubTab("system")}
-                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+                className="u5-btn u5-btn-secondary h-[28px] text-[length:var(--u5-fs-xs)]"
               >
                 {tr("磁盘与系统服务")}
               </button>
@@ -105,7 +102,7 @@ export function LocalHostView({
               <button
                 type="button"
                 onClick={() => onOpenTerminal(localNode.id)}
-                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+                className="u5-btn u5-btn-secondary h-[28px] text-[length:var(--u5-fs-xs)]"
               >
                 {tr("打开本机终端")}
               </button>
@@ -113,7 +110,7 @@ export function LocalHostView({
             <button
               type="button"
               onClick={onOpenMachines}
-              className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+              className="u5-btn u5-btn-secondary h-[28px] text-[length:var(--u5-fs-xs)]"
             >
               {list.length > 0 ? tr("全网 {0} 机", list.length) : tr("全部机器")}
             </button>
@@ -138,7 +135,7 @@ export function LocalHostView({
                   key={p.id}
                   type="button"
                   onClick={() => onOpenMachine(p.id)}
-                  className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+                  className="u5-btn u5-btn-secondary h-[28px] text-[length:var(--u5-fs-xs)]"
                 >
                   {p.name}
                 </button>
@@ -146,7 +143,7 @@ export function LocalHostView({
               <button
                 type="button"
                 onClick={onOpenMachines}
-                className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
+                className="u5-btn u5-btn-secondary h-[28px] text-[length:var(--u5-fs-xs)]"
               >
                 {list.length > 0 ? tr("查看全部 {0} 机", list.length) : tr("全部机器详情")}
               </button>

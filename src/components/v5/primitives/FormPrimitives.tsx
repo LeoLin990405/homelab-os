@@ -10,17 +10,58 @@ import {
 import type { MihomoMode } from "../../../types/network";
 import { CenteredModal, ModalHeader } from "./ModalPrimitives";
 
-/** Official Ubiquiti-Inspired Narrow Grayscale "H" Brand Mark */
-export function HomeLabBrandH({ size = 24 }: { size?: number }) {
+import { useBrandProfile, type BrandEmblemId } from "../../../lib/brandProfile";
+
+/** Bespoke Monochrome Geometric Emblem for Leo's HomeLab Pro Super Control Plane */
+export function HomeLabBrandH({ size = 24, emblem }: { size?: number; emblem?: BrandEmblemId }) {
+  const profile = useBrandProfile();
+  const activeEmblem = emblem ?? profile.emblem;
+
+  if (activeEmblem === "rack") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className="shrink-0 text-[var(--u5-ink)]" aria-label="HomeLab Pro">
+        <rect x="2.5" y="3" width="19" height="4.8" rx="1.4" stroke="currentColor" strokeWidth="1.75" />
+        <rect x="2.5" y="9.6" width="19" height="4.8" rx="1.4" stroke="currentColor" strokeWidth="1.75" />
+        <rect x="2.5" y="16.2" width="19" height="4.8" rx="1.4" fill="currentColor" />
+        <circle cx="6.2" cy="5.4" r="0.95" fill="currentColor" />
+        <circle cx="6.2" cy="12" r="0.95" fill="currentColor" />
+        <rect x="14.2" y="4.7" width="4.5" height="1.4" rx="0.7" fill="currentColor" fillOpacity="0.45" />
+        <rect x="14.2" y="11.3" width="4.5" height="1.4" rx="0.7" fill="currentColor" fillOpacity="0.45" />
+      </svg>
+    );
+  }
+
+  if (activeEmblem === "monogram") {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className="shrink-0 text-[var(--u5-ink)]" aria-label="HomeLab Pro">
+        <rect x="2.25" y="2.25" width="19.5" height="19.5" rx="4.5" fill="currentColor" />
+        <path
+          d="M7.6 6.8V16.8H13.4"
+          stroke="var(--u5-canvas)"
+          strokeWidth="2.35"
+          strokeLinecap="square"
+          strokeLinejoin="miter"
+        />
+        <rect x="13.8" y="6.8" width="3.2" height="3.2" rx="0.6" fill="var(--u5-canvas)" />
+        <rect x="13.8" y="11.4" width="3.2" height="1.9" rx="0.5" fill="var(--u5-canvas)" fillOpacity="0.55" />
+      </svg>
+    );
+  }
+
+  // Default "core": Architectural L-Frame + Super Control-Plane Node Matrix
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className="text-[var(--u5-ink-2)]" aria-label="HomeLab">
-      <path d="M5.2 4.6C5.2 3.94 5.74 3.4 6.4 3.4H7.9C8.56 3.4 9.1 3.94 9.1 4.6V10.4H14.5V9.8H18.2V19.4C18.2 20.06 17.66 20.6 17.0 20.6H15.5C14.84 20.6 14.3 20.06 14.3 19.4V13.6H9.1V19.4C9.1 20.06 8.56 20.6 7.9 20.6H6.4C5.74 20.6 5.2 20.06 5.2 19.4V4.6Z" fill="currentColor" />
-      <rect x="14.4" y="7.1" width="2.1" height="2.1" rx="0.45" fill="currentColor" fillOpacity="0.82" />
-      <rect x="17.0" y="6.8" width="1.8" height="1.8" rx="0.4" fill="currentColor" fillOpacity="0.68" />
-      <rect x="15.1" y="4.5" width="1.7" height="1.7" rx="0.4" fill="currentColor" fillOpacity="0.54" />
-      <rect x="17.7" y="4.5" width="1.45" height="1.45" rx="0.35" fill="currentColor" fillOpacity="0.4" />
-      <rect x="19.6" y="6.0" width="1.25" height="1.25" rx="0.3" fill="currentColor" fillOpacity="0.28" />
-      <rect x="17.1" y="2.6" width="1.2" height="1.2" rx="0.3" fill="currentColor" fillOpacity="0.2" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className="shrink-0 text-[var(--u5-ink)]" aria-label="HomeLab Pro">
+      <path
+        d="M4.5 3.5V19.5H20.5"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+      <rect x="9" y="4.5" width="4.6" height="4.6" rx="1" fill="currentColor" />
+      <rect x="15.2" y="4.5" width="4.6" height="4.6" rx="1" fill="currentColor" fillOpacity="0.32" />
+      <rect x="9" y="10.7" width="4.6" height="4.6" rx="1" fill="currentColor" fillOpacity="0.55" />
+      <rect x="15.2" y="10.7" width="4.6" height="4.6" rx="1" fill="currentColor" />
     </svg>
   );
 }

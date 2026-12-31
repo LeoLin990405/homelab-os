@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import {
-  InstrumentPanel,
-  KpiMetricTile,
-  SegmentedCapacityBar,
-  type CapacitySegment,
-} from "../../components/v5/UniFiPrimitives";
-import {
   applyPowerMode,
   fetchPowerMode,
   type GlobalPowerMode,
@@ -16,6 +10,8 @@ import {
 export function PowerModePanel() {
   const [data, setData] = useState<PowerModeResponse | null>(null);
   const [armedMode, setArmedMode] = useState<GlobalPowerMode | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -58,27 +54,62 @@ export function PowerModePanel() {
   const isLow = data.mode === "low-power";
   const nextMode: GlobalPowerMode = isLow ? "full" : "low-power";
   const stepErrors = (data.lastRun ?? []).filter((s) => s.status === "error").length;
-
-  const onlineNodes = data.elasticNodes.filter((n) => n.online).length;
-  const standbyNodes = data.elasticNodes.filter((n) => !n.online && n.standby).length;
-  const offlineNodes = data.elasticNodes.filter((n) => !n.online && !n.standby).length;
-  const elasticSegments: CapacitySegment[] = [
-    { id: "online", label: tr("在线运行"), value: onlineNodes, tone: "ok", displayValue: `${onlineNodes}` },
-    { id: "standby", label: tr("已休眠"), value: standbyNodes, tone: "offline", displayValue: `${standbyNodes}` },
-    ...(offlineNodes > 0
-      ? [{ id: "offline", label: tr("异常离线"), value: offlineNodes, tone: "bad" as const, displayValue: `${offlineNodes}` }]
-      : []),
-  ];
+  const drawerOpen = expanded || Boolean(armedMode) || Boolean(err) || stepErrors > 0;
+  const stepsExpanded = showSteps || stepErrors > 0;
 
   return (
-    <InstrumentPanel
-      title={tr("全网电源模式")}
-      tone={isLow ? "ok" : "blue"}
-      badge={isLow ? tr("低功耗休眠模式") : tr("全力工作模式")}
-      badgeTone={isLow ? "ok" : "blue"}
-      actions={
-        <>
-          <span className="u5-mono u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">{tr("全闪常驻")}</span>
+    <section className="flex flex-col border-b border-[var(--u5-hairline)] pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="group flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-1.5 text-left"
+        >
+          <span className="inline-flex items-center gap-2 text-[length:var(--u5-fs-md)] font-semibold tracking-[-0.015em] text-[var(--u5-ink)]">
+            <span
+              className="u5-mono inline-block w-3 text-[11px] text-[var(--u5-ink-3)] transition-transform duration-150 group-hover:text-[var(--u5-ink)]"
+              aria-hidden="true"
+            >
+              {drawerOpen ? "▾" : "▸"}
+            </span>
+            {tr("全网电源模式")}
+          </span>
+
+          <span className="u5-mono inline-flex items-baseline gap-1 text-[length:var(--u5-fs-sm)]">
+            <span className="font-semibold text-[var(--u5-ink)]">
+              {typeof data.currentWatts === "number" ? `${data.currentWatts.toFixed(1)} W` : "—"}
+            </span>
+            {typeof data.deltaWatts === "number" && data.deltaWatts !== 0 && (
+              <span className="text-[11px] text-[var(--u5-ink-3)]">
+                ({data.deltaWatts > 0 ? "+" : ""}
+                {data.deltaWatts.toFixed(0)}W)
+              </span>
+            )}
+          </span>
+
+          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {isLow ? tr("低功耗休眠") : tr("全力工作")}
+          </span>
+
+          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+            {tr("弹性节点")} <strong className="font-medium text-[var(--u5-ink)]">{data.elasticOnline}/{data.elasticTotal}</strong>
+          </span>
+
+          {data.hddTotal > 0 && (
+            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+              {tr("机械休眠")} <strong className="font-medium text-[var(--u5-ink)]">{data.hddStandby}/{data.hddTotal}</strong>
+            </span>
+          )}
+        </button>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)]"
+          >
+            {drawerOpen ? tr("收起明细") : tr("展开 {0} 节点", data.elasticTotal)}
+          </button>
           <button
             type="button"
             disabled={busy}
@@ -89,131 +120,119 @@ export function PowerModePanel() {
           >
             {busy ? tr("切换执行中…") : isLow ? tr("一键唤醒全力模式") : tr("切换低功耗休眠")}
           </button>
-        </>
-      }
-    >
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        <KpiMetricTile
-          label={tr("机房实时功耗")}
-          value={typeof data.currentWatts === "number" ? data.currentWatts.toFixed(1) : "—"}
-          unit={typeof data.currentWatts === "number" ? "W" : undefined}
-          tone={isLow ? "ok" : "blue"}
-          detail={
-            typeof data.deltaWatts === "number" && data.deltaWatts !== 0
-              ? tr("较切换前 {0}{1} W", data.deltaWatts > 0 ? "+" : "", data.deltaWatts.toFixed(1))
-              : tr("主进线实时读数")
-          }
-        />
-        <KpiMetricTile
-          label={tr("弹性算力节点")}
-          value={`${data.elasticOnline}/${data.elasticTotal}`}
-          unit={tr("在线")}
-          tone={data.elasticOnline > 0 ? "blue" : "ok"}
-          detail={tr("{0} 台低功耗休眠待命", Math.max(0, data.elasticTotal - data.elasticOnline))}
-        />
-        <KpiMetricTile
-          label={data.hddTotal > 0 ? tr("机械盘休眠") : tr("核心常驻保护")}
-          value={data.hddTotal > 0 ? `${data.hddStandby}/${data.hddTotal}` : tr("全闪常驻")}
-          unit={data.hddTotal > 0 ? tr("停转") : undefined}
-          tone="ok"
-          detail={tr("主路由、全闪 NAS 与插座监控保持常驻")}
-        />
+        </div>
       </div>
 
-      {armedMode && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-3 py-2.5 text-[length:var(--u5-fs-xs)]">
-          <span className="text-[var(--u5-ink-2)]">
-            {armedMode === "low-power"
-              ? tr("将优雅停机 K3s 节点、休眠弹性主机、切 M4a 低功耗并暂停机械盘容器使其停转；主路由、全闪 NAS 与插座监控保持常驻。")
-              : tr("将通过 WoL 唤醒全部弹性休眠节点、恢复 M4a 全速并重启机械盘 NAS 容器。")}
-          </span>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setArmedMode(null)}
-              className="u5-btn u5-btn-secondary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)]"
-            >
-              {tr("取消")}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void confirmSwitch(armedMode)}
-              className="u5-btn u5-btn-primary h-[26px] px-3 text-[length:var(--u5-fs-xs)]"
-            >
-              {armedMode === "low-power" ? tr("确认进入低功耗") : tr("确认唤醒全网")}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {err && (
-        <div className="rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
-          {err}
-        </div>
-      )}
-
-      {data.elasticNodes.length > 0 && (
-        <div className="flex flex-col gap-2.5">
-          <SegmentedCapacityBar total={data.elasticNodes.length} segments={elasticSegments} unit="" heightClass="h-2" />
-          <div className="flex flex-wrap items-center gap-1.5">
-            {data.elasticNodes.map((n) => (
-              <span
-                key={n.id}
-                className="u5-mono inline-flex items-center gap-1.5 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/65 px-2 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]"
-                title={`${n.name} (${n.sleepMethod})`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    n.online ? "bg-[var(--u5-ok)]" : n.standby ? "bg-[var(--u5-offline)]" : "bg-[var(--u5-bad)]"
-                  }`}
-                />
-                <span className="text-[var(--u5-ink)]">{n.name}</span>
-                <span className="text-[var(--u5-ink-3)]">
-                  {n.online ? tr("在线") : n.standby ? tr("已休眠") : tr("离线")}
-                </span>
+      {drawerOpen && (
+        <div className="mt-3.5 flex flex-col gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-4 py-3">
+          {armedMode && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--u5-hairline)] pb-3 text-[length:var(--u5-fs-xs)]">
+              <span className="text-[var(--u5-ink-2)]">
+                {armedMode === "low-power"
+                  ? tr("将优雅停机 K3s 节点、休眠弹性主机、切 M4a 低功耗并暂停机械盘容器使其停转；主路由、全闪 NAS 与插座监控保持常驻。")
+                  : tr("将通过 WoL 唤醒全部弹性休眠节点、恢复 M4a 全速并重启机械盘 NAS 容器。")}
               </span>
-            ))}
-          </div>
-        </div>
-      )}
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setArmedMode(null)}
+                  className="u5-btn u5-btn-secondary h-[26px] px-2.5 text-[length:var(--u5-fs-xs)]"
+                >
+                  {tr("取消")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void confirmSwitch(armedMode)}
+                  className="u5-btn u5-btn-primary h-[26px] px-3 text-[length:var(--u5-fs-xs)]"
+                >
+                  {armedMode === "low-power" ? tr("确认进入低功耗") : tr("确认唤醒全网")}
+                </button>
+              </div>
+            </div>
+          )}
 
-      {(data.lastRun?.length ?? 0) > 0 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--u5-hairline)] pt-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          <span>
-            {tr("最近切换步骤")} ({data.lastRun!.length}
-            {stepErrors > 0 ? `, ${stepErrors} ${tr("异常")}` : ""})：
-          </span>
-          {data.lastRun!.slice(0, 6).map((s, i) => {
-            const matchNode = data.elasticNodes.find((en) => en.id.toLowerCase() === s.target.toLowerCase());
-            const targetName = matchNode?.name || s.target;
-            const stText =
-              s.status === "ok"
-                ? tr("已完成")
-                : s.status === "skipped"
-                  ? tr("已跳过")
-                  : s.status === "error"
-                    ? tr("异常")
-                    : s.status;
-            return (
-              <span
-                key={`${s.target}-${s.step}-${i}`}
-                className={
-                  s.status === "error"
-                    ? "text-[var(--u5-bad)]"
-                    : s.status === "ok"
-                      ? "text-[var(--u5-ok)]"
-                      : "text-[var(--u5-ink-3)]"
-                }
-                title={s.detail || s.step}
-              >
-                {targetName} {stText}
-              </span>
-            );
-          })}
+          {err && (
+            <div className="rounded-[var(--u5-r-xs)] border border-[var(--u5-bad)]/25 bg-[var(--u5-bad-soft)] px-3 py-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
+              {err}
+            </div>
+          )}
+
+          {data.elasticNodes.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[length:var(--u5-fs-xs)]">
+                {data.elasticNodes.map((n) => (
+                  <span
+                    key={n.id}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                    title={`${n.name} (${n.sleepMethod})`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        n.online
+                          ? "bg-[var(--u5-ok)]"
+                          : n.standby
+                            ? "border border-[var(--u5-border-strong)] bg-transparent"
+                            : "bg-[var(--u5-bad)]"
+                      }`}
+                    />
+                    <span className={`font-medium ${n.online ? "text-[var(--u5-ink)]" : "text-[var(--u5-ink-2)]"}`}>
+                      {n.name}
+                    </span>
+                    <span className="text-[var(--u5-ink-3)]">
+                      {n.online ? tr("在线") : n.standby ? tr("休眠") : tr("离线")}
+                    </span>
+                  </span>
+                ))}
+              </div>
+              {(data.lastRun?.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowSteps((v) => !v)}
+                  className="shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:text-[var(--u5-ink)]"
+                >
+                  {stepsExpanded
+                    ? tr("收起切换流水")
+                    : tr("切换流水 ({0}{1})", data.lastRun!.length, stepErrors > 0 ? ` · ${stepErrors} ${tr("异常")}` : "")}
+                </button>
+              )}
+            </div>
+          )}
+
+          {stepsExpanded && (data.lastRun?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--u5-hairline)] pt-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              {data.lastRun!.map((s, i) => {
+                const matchNode = data.elasticNodes.find((en) => en.id.toLowerCase() === s.target.toLowerCase());
+                const targetName = matchNode?.name || s.target;
+                const stText =
+                  s.status === "ok"
+                    ? tr("已完成")
+                    : s.status === "skipped"
+                      ? tr("已跳过")
+                      : s.status === "error"
+                        ? tr("异常")
+                        : s.status;
+                return (
+                  <span
+                    key={`${s.target}-${s.step}-${i}`}
+                    className={
+                      s.status === "error"
+                        ? "text-[var(--u5-bad)]"
+                        : s.status === "ok"
+                          ? "text-[var(--u5-ink-2)]"
+                          : "text-[var(--u5-ink-3)]"
+                    }
+                    title={s.detail || s.step}
+                  >
+                    {targetName} · {stText}
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
-    </InstrumentPanel>
+    </section>
   );
 }

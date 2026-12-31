@@ -326,11 +326,8 @@ func summarizePowerModeNAS(
 				}
 				continue
 			}
-			if hasSpindown && ps == "" {
-				continue
-			}
 			if ps == "" {
-				ps = "active/idle"
+				continue
 			}
 			sum.TotalDisks++
 			hddTotal++
