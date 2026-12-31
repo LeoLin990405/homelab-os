@@ -6,10 +6,26 @@
   "expect_fail": [
     "cooling_governor_v1.qnt",
     "gpu_arbiter_v1.qnt",
-    "safeops_guardian_v1.qnt"
+    "safeops_guardian_v1.qnt",
+    "policy_zbf_v1.qnt",
+    "compute_lease_v1.qnt",
+    "dns_incidents_v1.qnt"
   ],
+  "quint_invariants": {
+    "policy_zbf_v1.qnt": ["invAll"],
+    "policy_zbf_v2.qnt": ["invAll"],
+    "compute_lease_v1.qnt": ["invAll"],
+    "compute_lease_v2.qnt": ["invAll"],
+    "dns_incidents_v1.qnt": ["invAll"],
+    "dns_incidents_v2.qnt": ["invAll"]
+  },
   "script_args": {
     "verify_models_scheduler.py": ["--mode", "v2"],
-    "verify_safeops_guard.py": ["--mode", "v2"]
+    "verify_safeops_guard.py": ["--mode", "v2"],
+    "verify_policy_bounds.py": ["--mode", "v2"],
+    "verify_compute_slots.py": ["--mode", "v2"],
+    "verify_dns_registry.py": ["--mode", "v2"],
+    "verify_aiassets_recall.py": ["--mode", "v2"],
+    "verify_traffic_counters.py": ["--mode", "v2"]
   }
 }
