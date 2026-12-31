@@ -233,11 +233,7 @@ export function DualNasPanel({
 
       <StorageTierRegistryPanel tiers={spoke?.storageTiers} />
 
-      <div
-        className={`grid grid-cols-1 gap-4 ${
-          mergedNas.length === 3 || mergedNas.length >= 5 ? "lg:grid-cols-3" : "lg:grid-cols-2"
-        }`}
-      >
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {mergedNas.map((nas) => (
           <NasNodeCard
             key={nas.profile}

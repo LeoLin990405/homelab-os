@@ -476,6 +476,8 @@ export function M5DualCoolingCard({
           <span className="font-semibold">{tr("一次性授权提示：")}</span>
           {tr("本机双风扇已通过 root 守护进程免密接管；若需后台自动点击切换水冷窗口，请在 M5「系统设置 → 隐私与安全性 → 辅助功能」勾选 ")}
           <code className="u5-mono rounded-[var(--u5-r-xs)] bg-[var(--u5-surface)] px-1 py-0.5">~/bin/homelab-spoke</code>
+          {tr("、")}
+          <code className="u5-mono rounded-[var(--u5-r-xs)] bg-[var(--u5-surface)] px-1 py-0.5">/usr/bin/osascript</code>
           {tr(" 与 ")}
           <code className="u5-mono rounded-[var(--u5-r-xs)] bg-[var(--u5-surface)] px-1 py-0.5">/usr/bin/python3</code>
           {tr("。")}

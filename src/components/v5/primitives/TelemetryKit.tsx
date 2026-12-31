@@ -187,10 +187,10 @@ export function PrecisionGauge({
   const dashOffset = arcLen * (1 - ratio);
 
   return (
-    <div className="flex flex-col items-center justify-between gap-1 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 px-3 py-2.5 text-center">
+    <div className="flex min-w-0 flex-col items-center justify-between gap-1 overflow-hidden rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 px-2.5 py-2.5 text-center">
       <span className="w-full truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{label}</span>
-      <div className="relative h-[68px] w-[112px]">
-        <svg viewBox="0 0 112 72" className="h-full w-full overflow-visible" aria-hidden="true">
+      <div className="relative aspect-[112/74] w-full max-w-[112px]">
+        <svg viewBox="0 0 112 74" className="h-full w-full" aria-hidden="true">
           <path
             d={`M ${cx - r * Math.cos((20 * Math.PI) / 180)} ${cy + r * Math.sin((20 * Math.PI) / 180)} A ${r} ${r} 0 1 1 ${cx + r * Math.cos((20 * Math.PI) / 180)} ${cy + r * Math.sin((20 * Math.PI) / 180)}`}
             fill="none"
