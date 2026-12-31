@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,26 +254,48 @@ func (p *modelPolicyStore) Save(dataDir string, next ModelRoutingPolicy) (ModelR
 	return next, nil
 }
 
+func sanitizeLeaseToken(raw, fallback string, maxLen int, allowAt bool) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(raw) {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '.' || r == '_' || r == ':' || r == '/' || r == '-' || (allowAt && r == '@') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+		if b.Len() >= maxLen {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return fallback
+	}
+	return out
+}
+
+func normalizeEstVRAM(reqVRAM, targetVRAM float64) float64 {
+	if !math.IsNaN(reqVRAM) && !math.IsInf(reqVRAM, 0) && reqVRAM > 0 {
+		return reqVRAM
+	}
+	if !math.IsNaN(targetVRAM) && !math.IsInf(targetVRAM, 0) && targetVRAM > 0 {
+		return targetVRAM
+	}
+	return 0
+}
+
 func buildLeaseCommand(t ModelRouteTarget, callerApp string, estVram float64) string {
 	if !t.RequireLease {
 		return ""
 	}
-	owner := strings.TrimSpace(callerApp)
-	if owner == "" {
-		owner = "homelab-route"
-	}
-	wl := strings.TrimSpace(t.Workload)
-	if wl == "" {
-		wl = "interactive"
-	}
-	vram := estVram
-	if vram <= 0 {
-		vram = t.EstimatedVRAMGB
-	}
+	owner := sanitizeLeaseToken(callerApp, "homelab-route", 64, true)
+	wl := sanitizeLeaseToken(t.Workload, "interactive", 32, false)
+	model := sanitizeLeaseToken(t.Model, "unknown", 128, false)
+	vram := normalizeEstVRAM(estVram, t.EstimatedVRAMGB)
 	if vram <= 0 {
 		vram = 18
 	}
-	return fmt.Sprintf("sa-gpu-lease run --owner %q --workload %s --model %q --vram %.0f -- <cmd>", owner, wl, t.Model, vram)
+	return fmt.Sprintf("sa-gpu-lease run --owner '%s' --workload %s --model '%s' --vram %.0f -- <cmd>", owner, wl, model, vram)
 }
 
 func findNodeSnapshot(fleet ModelFleetSnapshot, nodeID string) *ModelNodeSnapshot {
@@ -334,6 +357,7 @@ func checkLocalTargetHealth(t ModelRouteTarget, fleet ModelFleetSnapshot, g Mode
 	if strings.ToLower(eng.Status) != "online" {
 		return "", fmt.Sprintf("引擎 %s 状态异常 (%s)", eng.Label, eng.Status), node.MemoryFreePct
 	}
+	estVram := normalizeEstVRAM(reqVRAM, t.EstimatedVRAMGB)
 	if t.Tier != "L0_resident" {
 		mp := strings.ToLower(strings.TrimSpace(node.MemoryPressure))
 		th := strings.ToLower(strings.TrimSpace(node.ThermalState))
@@ -345,17 +369,38 @@ func checkLocalTargetHealth(t ModelRouteTarget, fleet ModelFleetSnapshot, g Mode
 		}
 		if node.MemoryTotalGB > 0 {
 			usedPct := (node.MemoryUsedGB / node.MemoryTotalGB) * 100
-			if g.MaxMemoryUsedPct > 0 && usedPct >= g.MaxMemoryUsedPct && node.SwapUsedGB >= g.MaxSwapGB {
-				return "", fmt.Sprintf("%s 内存 %.0f%% 且 Swap %.1fGB 达保护红线", node.HostName, usedPct, node.SwapUsedGB), node.MemoryFreePct
+			freeGB := max(0.0, node.MemoryTotalGB-node.MemoryUsedGB)
+			if g.MaxMemoryUsedPct > 0 && usedPct >= g.MaxMemoryUsedPct {
+				return "", fmt.Sprintf("%s 内存占用 %.0f%% 达保护红线 (≥%.0f%%)", node.HostName, usedPct, g.MaxMemoryUsedPct), node.MemoryFreePct
+			}
+			if g.MaxSwapGB > 0 && node.SwapUsedGB >= g.MaxSwapGB {
+				return "", fmt.Sprintf("%s Swap 已用 %.1fGB 达保护红线 (≥%.1fGB)", node.HostName, node.SwapUsedGB, g.MaxSwapGB), node.MemoryFreePct
+			}
+			if estVram > 0 && freeGB < estVram {
+				return "", fmt.Sprintf("%s 可用内存 %.1fGB 不足以容纳 %.0fGB 模型", node.HostName, freeGB, estVram), node.MemoryFreePct
+			}
+			if g.MaxVramPct > 0 && estVram > 0 {
+				activeVram := 0.0
+				if node.GPUBudget != nil {
+					activeVram = node.GPUBudget.ActiveVRAMGB
+				}
+				if (estVram/node.MemoryTotalGB)*100 > g.MaxVramPct {
+					return "", fmt.Sprintf("%s 单模型显存 %.0fGB 超过显存占比红线 (%.0f%%)", node.HostName, estVram, g.MaxVramPct), node.MemoryFreePct
+				}
+				if ((activeVram+estVram)/node.MemoryTotalGB)*100 > g.MaxVramPct {
+					if t.RequireLease {
+						return "local_queued", fmt.Sprintf("%s 动态显存占比将超红线 (%.0f%%)，需等待租约释放", node.HostName, g.MaxVramPct), node.MemoryFreePct
+					}
+					return "", fmt.Sprintf("%s 动态显存占比将超红线 (%.0f%%)", node.HostName, g.MaxVramPct), node.MemoryFreePct
+				}
 			}
 		}
 	}
-	estVram := reqVRAM
-	if estVram <= 0 {
-		estVram = t.EstimatedVRAMGB
-	}
 	if t.RequireLease && node.GPUBudget != nil {
 		gb := node.GPUBudget
+		if gb.MaxTotalVRAMGB > 0 && estVram > gb.MaxTotalVRAMGB {
+			return "", fmt.Sprintf("%s 动态显存预算上限 %.0fGB 无法容纳 %.0fGB 模型", node.HostName, gb.MaxTotalVRAMGB, estVram), node.MemoryFreePct
+		}
 		if t.Tier == "L1_heavy" && gb.MaxConcurrentHeavyJobs > 0 && gb.ActiveHeavy >= gb.MaxConcurrentHeavyJobs {
 			return "local_queued", fmt.Sprintf("%s 重算力槽占用中 (%d/%d)，需经 sa-gpu-lease 排队", node.HostName, gb.ActiveHeavy, gb.MaxConcurrentHeavyJobs), node.MemoryFreePct
 		}

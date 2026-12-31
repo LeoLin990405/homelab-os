@@ -3,8 +3,10 @@ package models
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -325,5 +327,75 @@ func TestExecuteCoolerModelAction(t *testing.T) {
 	}, "admin")
 	if err != nil || !pres.OK || pres.Action != "set_cooler_policy" {
 		t.Fatalf("expected cooler policy update success, got %+v err=%v", pres, err)
+	}
+}
+
+func TestFormalVerificationSchedulerGuardrailRegressions(t *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	policy := defaultModelRoutingPolicy()
+
+	baseFleet := func(memUsed, swapUsed, activeVram, maxBudget float64) ModelFleetSnapshot {
+		return ModelFleetSnapshot{
+			OK: true,
+			Nodes: []ModelNodeSnapshot{
+				{
+					NodeID:         "m5",
+					HostName:       "MacBook Pro M5",
+					MemoryTotalGB:  128,
+					MemoryUsedGB:   memUsed,
+					MemoryFreePct:  ((128 - memUsed) / 128) * 100,
+					SwapUsedGB:     swapUsed,
+					MemoryPressure: "normal",
+					ThermalState:   "nominal",
+					Engines: []ModelEngineInfo{
+						{ID: "omlx-11450", Kind: "omlx", Label: "oMLX", Port: 11450, Status: "online"},
+					},
+					GPUBudget: &ModelGPUBudget{
+						MaxTotalVRAMGB:         maxBudget,
+						MaxConcurrentHeavyJobs: 1,
+						ActiveVRAMGB:           activeVram,
+					},
+				},
+			},
+		}
+	}
+
+	// CE-1 (Z3): 88.3% memory used with 0 GB Swap must NOT bypass MaxMemoryUsedPct and route 26 GB model onto 15 GB free!
+	dec1 := EvaluateModelRoute(ModelRouteRequest{Lane: "heavy_reasoning"}, baseFleet(113, 0, 0, 64), policy, now)
+	if dec1.Decision != "cloud_fallback" || dec1.Selected == nil || dec1.Selected.NodeID != "cloud" {
+		t.Fatalf("CE-1 regression: high memory with 0 swap must fallback to cloud, got %+v", dec1)
+	}
+
+	// CE-2 (Z3): MaxVramPct (78%) must be enforced when active + est exceeds 78% of RAM.
+	dec2 := EvaluateModelRoute(ModelRouteRequest{Lane: "heavy_reasoning"}, baseFleet(60, 0, 76, 120), policy, now)
+	if dec2.Decision != "local_queued" {
+		t.Fatalf("CE-2 regression: exceeding MaxVramPct must queue instead of local_direct, got %+v", dec2)
+	}
+
+	// CE-3 (Z3): estVram > MaxTotalVRAMGB (impossible fit) must skip to cloud, NEVER livelock in local_queued!
+	dec3 := EvaluateModelRoute(ModelRouteRequest{Lane: "heavy_reasoning", EstimatedVRAMGB: 70}, baseFleet(40, 0, 0, 64), policy, now)
+	if dec3.Decision != "cloud_fallback" || dec3.Selected == nil || dec3.Selected.NodeID != "cloud" {
+		t.Fatalf("CE-3 regression: impossible VRAM request must fallback to cloud, got %+v", dec3)
+	}
+
+	// CE-4 (Z3/IEEE754): NaN EstimatedVRAMGB must normalize to target default (26 GB) and never bypass budget!
+	dec4 := EvaluateModelRoute(ModelRouteRequest{Lane: "heavy_reasoning", EstimatedVRAMGB: math.NaN()}, baseFleet(40, 0, 50, 64), policy, now)
+	if dec4.Decision != "local_queued" {
+		t.Fatalf("CE-4 regression: NaN VRAM must not bypass budget to local_direct, got %+v", dec4)
+	}
+
+	// CE-11 (Hypothesis): Shell metacharacters in CallerApp must be neutralized in leaseCommand.
+	dec5 := EvaluateModelRoute(ModelRouteRequest{Lane: "heavy_reasoning", CallerApp: "$(id); `whoami`\nreboot"}, baseFleet(40, 0, 0, 64), policy, now)
+	for _, bad := range []string{"$(", "`", ";", "\n", "\""} {
+		if strings.Contains(dec5.LeaseCommand, bad) {
+			t.Fatalf("CE-11 regression: leaseCommand contains unsanitized %q: %s", bad, dec5.LeaseCommand)
+		}
+	}
+
+	// CE-8 (Hypothesis): isSafeModelName must reject path traversal and flag prefixes.
+	for _, badModel := range []string{"../../etc/passwd", "-rf", "--keep-alive=0", "qwen/../secret"} {
+		if isSafeModelName(badModel) {
+			t.Fatalf("CE-8 regression: isSafeModelName accepted unsafe %q", badModel)
+		}
 	}
 }

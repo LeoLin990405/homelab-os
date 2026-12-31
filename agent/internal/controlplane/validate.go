@@ -24,8 +24,8 @@ var (
 	allowedServiceActs   = []string{"restart", "start", "stop"}
 	allowedInspectKinds  = []string{"updates", "wsl", "uci", "pmset", "info"}
 	allowedCacheTargets  = []string{"ollama_kv", "go_build", "pnpm", "npm", "brew", "docker_dangling", "journalctl"}
-	criticalServices     = []string{"sshd", "ssh", "tailscaled", "tailscale", "tailscale.ipn", "dropbear", "dnsmasq", "network", "winmgmt", "rpcss"}
-	criticalProcesses    = []string{"sshd", "tailscaled", "dropbear", "dnsmasq", "windowserver", "launchd", "systemd", "init", "homelab-agent", "homelab-spoke", "k3s", "containerd", "dockerd", "csrss", "lsass", "wininit", "services", "smss", "svchost"}
+	criticalServices     = []string{"sshd", "ssh", "tailscaled", "tailscale", "tailscale.ipn", "dropbear", "dnsmasq", "network", "winmgmt", "rpcss", "homelab-agent", "homelab-spoke", "homelab-fanctl", "hl-home", "sing-box", "mihomo", "firewall", "uhttpd"}
+	criticalProcesses    = []string{"sshd", "tailscaled", "dropbear", "dnsmasq", "windowserver", "launchd", "systemd", "init", "homelab-agent", "homelab-spoke", "homelab-fanctl", "hl-home", "sing-box", "mihomo", "kernel_task", "loginwindow", "k3s", "containerd", "dockerd", "csrss", "lsass", "wininit", "services", "smss", "svchost"}
 	allowedThermal       = []string{"server_balanced", "heavy_compute", "meeting_quiet"}
 	allowedBattery       = []string{"hold_65", "pause_charge", "topup_100"}
 )
@@ -158,7 +158,7 @@ func IsCriticalService(service string) bool {
 	if s == "" {
 		return false
 	}
-	if strings.HasPrefix(s, "systemd-") || strings.HasPrefix(s, "com.apple.") {
+	if strings.HasPrefix(s, "systemd-") || strings.HasPrefix(s, "com.apple.") || strings.HasPrefix(s, "com.leo.homelab") {
 		return true
 	}
 	return slices.Contains(criticalServices, s)
@@ -207,14 +207,23 @@ func ValidateCacheCleanTarget(target string) error {
 // IsCriticalProcessName reports whether killing the given process name is hard-blocked.
 func IsCriticalProcessName(name string) bool {
 	p := strings.ToLower(strings.TrimSpace(name))
+	// Strip OpenSSH/Linux argument suffixes (e.g. "sshd: leo@pts/0", "sshd [priv]") before basename extraction,
+	// because tty suffixes like "pts/0" contain '/' that would otherwise fool LastIndexAny.
+	if idx := strings.IndexAny(p, ":["); idx > 0 {
+		p = strings.TrimSpace(p[:idx])
+	}
 	if slash := strings.LastIndexAny(p, `/\`); slash >= 0 {
 		p = p[slash+1:]
+	}
+	p = strings.Trim(strings.TrimSpace(p), "()")
+	if idx := strings.IndexByte(p, ' '); idx > 0 {
+		p = p[:idx]
 	}
 	p = strings.TrimSuffix(p, ".exe")
 	if p == "" {
 		return true
 	}
-	if strings.HasPrefix(p, "systemd-") || strings.HasPrefix(p, "com.apple.") {
+	if strings.HasPrefix(p, "systemd-") || strings.HasPrefix(p, "com.apple.") || strings.HasPrefix(p, "com.leo.homelab") {
 		return true
 	}
 	return slices.Contains(criticalProcesses, p)

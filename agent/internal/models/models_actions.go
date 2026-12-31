@@ -49,17 +49,7 @@ var knownModelNodeTailscaleIP = map[string]string{
 }
 
 func isSafeModelName(s string) bool {
-	if len(s) == 0 || len(s) > 128 {
-		return false
-	}
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
-			r == '-' || r == '_' || r == '.' || r == ':' || r == '/' {
-			continue
-		}
-		return false
-	}
-	return true
+	return cp.ValidateModelName(s) == nil
 }
 
 func unloadOllamaOverHTTP(ctx context.Context, baseURL, model string) error {
