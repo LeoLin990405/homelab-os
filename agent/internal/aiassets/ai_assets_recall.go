@@ -359,14 +359,31 @@ func cosineSim(a, b []float32) float64 {
 	var dot, na, nb float64
 	for i := range a {
 		fa, fb := float64(a[i]), float64(b[i])
+		if math.IsNaN(fa) || math.IsInf(fa, 0) || math.IsNaN(fb) || math.IsInf(fb, 0) {
+			return 0
+		}
 		dot += fa * fb
 		na += fa * fa
 		nb += fb * fb
 	}
-	if na == 0 || nb == 0 {
+	if !(na > 0 && nb > 0) || math.IsInf(na, 0) || math.IsInf(nb, 0) {
 		return 0
 	}
-	return dot / (math.Sqrt(na) * math.Sqrt(nb))
+	res := dot / (math.Sqrt(na) * math.Sqrt(nb))
+	if math.IsNaN(res) || math.IsInf(res, 0) {
+		return 0
+	}
+	return math.Max(-1, math.Min(1, res))
+}
+
+func sanitizeUnitScore(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 1
+	}
+	return v
 }
 
 func tokenizeBilingual(text string) []string {
@@ -447,6 +464,7 @@ func computeLexicalScores(query string, docs []aiRecallDoc) ([]float64, [][]stri
 	}
 
 	docFreqs := make([]map[string]int, len(docs))
+	docLens := make([]int, len(docs))
 	df := make(map[string]int)
 	totalLen := 0
 	for i, d := range docs {
@@ -459,6 +477,7 @@ func computeLexicalScores(query string, docs []aiRecallDoc) ([]float64, [][]stri
 			df[tk]++
 		}
 		docFreqs[i] = tf
+		docLens[i] = len(tks)
 		totalLen += len(tks)
 	}
 	avgLen := math.Max(1, float64(totalLen)/math.Max(1, float64(len(docs))))
@@ -479,7 +498,7 @@ func computeLexicalScores(query string, docs []aiRecallDoc) ([]float64, [][]stri
 	}
 
 	for i, tf := range docFreqs {
-		dLen := float64(len(tf))
+		dLen := math.Max(1, float64(docLens[i]))
 		s := 0.0
 		seenM := make(map[string]bool)
 		for _, tk := range qBase {
@@ -637,25 +656,42 @@ func scoreAndRankRecallHits(
 	matchedTerms [][]string,
 	topK int,
 ) []AIAssetsRecallHit {
-	semRank := rankIndices(semScores)
-	lexRank := rankIndices(lexScores)
+	cleanSem := make([]float64, len(docs))
+	cleanLex := make([]float64, len(docs))
+	for i := range docs {
+		if i < len(semScores) {
+			cleanSem[i] = sanitizeUnitScore(semScores[i])
+		}
+		if i < len(lexScores) {
+			cleanLex[i] = sanitizeUnitScore(lexScores[i])
+		}
+	}
+	semRank := rankIndices(cleanSem)
+	lexRank := rankIndices(cleanLex)
 	qLower := strings.ToLower(q)
 	prefNode := strings.ToLower(strings.TrimSpace(nodeID))
 
 	hits := make([]AIAssetsRecallHit, 0, len(docs))
 	for i, d := range docs {
+		semVal, lexVal := cleanSem[i], cleanLex[i]
 		rrf := 0.0
 		if mode == "hybrid_bge_m3" {
-			rrf = (1.0 / (20.0 + float64(semRank[i]+1))) + (1.0 / (20.0 + float64(lexRank[i]+1)))
+			if semVal > 0 {
+				rrf += 1.0 / (20.0 + float64(semRank[i]+1))
+			}
+			if lexVal > 0 {
+				rrf += 1.0 / (20.0 + float64(lexRank[i]+1))
+			}
 		}
-		baseScore := lexScores[i]
+		baseScore := lexVal
 		if mode == "hybrid_bge_m3" {
-			baseScore = 0.58*semScores[i] + 0.27*lexScores[i] + 0.15*math.Min(1.0, rrf*12.0)
+			baseScore = 0.58*semVal + 0.27*lexVal + 0.15*math.Min(1.0, rrf*12.0)
 		}
 
 		rerank := 0.0
 		var reasons []string
-		if strings.Contains(qLower, strings.ToLower(d.Name)) {
+		nameLower := strings.ToLower(strings.TrimSpace(d.Name))
+		if nameLower != "" && strings.Contains(qLower, nameLower) {
 			rerank += 0.16
 			reasons = append(reasons, "名称精确命中")
 		}
@@ -674,8 +710,8 @@ func scoreAndRankRecallHits(
 				}
 			}
 		}
-		if mode == "hybrid_bge_m3" && semScores[i] >= 0.45 {
-			reasons = append(reasons, fmt.Sprintf("语义高度相关 (%.0f%%)", semScores[i]*100))
+		if mode == "hybrid_bge_m3" && semVal >= 0.45 {
+			reasons = append(reasons, fmt.Sprintf("语义高度相关 (%.0f%%)", semVal*100))
 		}
 		if len(matchedTerms[i]) > 0 {
 			reasons = append(reasons, "关键词命中："+strings.Join(matchedTerms[i][:min(4, len(matchedTerms[i]))], "/"))
@@ -696,8 +732,8 @@ func scoreAndRankRecallHits(
 		}
 		hits = append(hits, AIAssetsRecallHit{
 			Kind: d.Kind, Name: d.Name, Description: d.Description, DescriptionQuality: d.DescQuality,
-			Score: round1(math.Max(0, math.Min(1, baseScore+rerank)) * 100),
-			SemanticScore: round1(semScores[i] * 100), LexicalScore: round1(lexScores[i] * 100),
+			Score: round1(sanitizeUnitScore(baseScore+rerank) * 100),
+			SemanticScore: round1(semVal * 100), LexicalScore: round1(lexVal * 100),
 			RerankDelta: round1(rerank * 100), MatchedTerms: mt, Reason: strings.Join(reasons, " · "),
 			RecommendedNode: d.Recommended, AvailableNodes: avail, Clients: cls,
 			Healthy: d.Healthy, Transport: d.Transport, SampleCommand: d.SampleCommand,
@@ -708,7 +744,10 @@ func scoreAndRankRecallHits(
 		if hits[i].Score != hits[j].Score {
 			return hits[i].Score > hits[j].Score
 		}
-		return hits[i].Name < hits[j].Name
+		if hits[i].Name != hits[j].Name {
+			return hits[i].Name < hits[j].Name
+		}
+		return hits[i].Kind < hits[j].Kind
 	})
 	if len(hits) > topK {
 		hits = hits[:topK]
@@ -724,10 +763,19 @@ func rankIndices(scores []float64) []int {
 	for i := range idx {
 		idx[i] = i
 	}
-	sort.Slice(idx, func(i, j int) bool { return scores[idx[i]] > scores[idx[j]] })
+	sort.Slice(idx, func(i, j int) bool {
+		if scores[idx[i]] != scores[idx[j]] {
+			return scores[idx[i]] > scores[idx[j]]
+		}
+		return idx[i] < idx[j]
+	})
 	ranks := make([]int, len(scores))
-	for r, orig := range idx {
-		ranks[orig] = r
+	for pos, orig := range idx {
+		if pos > 0 && scores[orig] == scores[idx[pos-1]] {
+			ranks[orig] = ranks[idx[pos-1]]
+		} else {
+			ranks[orig] = pos
+		}
 	}
 	return ranks
 }

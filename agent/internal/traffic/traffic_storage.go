@@ -187,9 +187,8 @@ func (tc *Collector) migrateLegacy(raw []byte, cutoff int64) {
 				if pt > all {
 					pt = all
 				}
-				r := float64(pt) / float64(all)
-				pD = uint64(float64(v.Down) * r)
-				pU = uint64(float64(v.Up) * r)
+				pD = proportionalShare(v.Down, pt, all)
+				pU = proportionalShare(v.Up, pt, all)
 				dD = v.Down - pD
 				dU = v.Up - pU
 			}

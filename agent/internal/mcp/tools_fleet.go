@@ -84,11 +84,11 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 		}
 		return toolTextResult(reqID, res, false, modern)
 	default:
-		return s.handleFleetReadModelsAndAssets(ctx, reqID, name, args, modern)
+		return s.handleFleetReadModelsAndAssets(ctx, reqID, name, args, tok, modern)
 	}
 }
 
-func (s *Server) handleFleetReadModelsAndAssets(ctx context.Context, reqID json.RawMessage, name string, args json.RawMessage, modern bool) rpcResponse {
+func (s *Server) handleFleetReadModelsAndAssets(ctx context.Context, reqID json.RawMessage, name string, args json.RawMessage, tok *auth.TokenInfo, modern bool) rpcResponse {
 	switch name {
 	case "homelab_topology_home":
 		res, err := s.Backend.TopologyHome(ctx)
@@ -198,6 +198,13 @@ func (s *Server) handleFleetReadModelsAndAssets(ctx context.Context, reqID json.
 		var in AIAssetsRecallRequest
 		if err := json.Unmarshal(args, &in); err != nil {
 			return rpcResponse{JSONRPC: "2.0", ID: reqID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid arguments"}}
+		}
+		if in.Reindex && !tok.HasScope(auth.ScopeOps) {
+			s.emitAudit(AuditEvent{
+				Category: "security", Level: "warn", Summary: "MCP AI 资产强制重建索引权限不足",
+				TokenID: tok.ID, Source: "mcp", Tool: name, Result: "rejected", ErrorKind: "scope_denied",
+			})
+			return toolTextResult(reqID, map[string]any{"error": "insufficient scope: ops required for reindex"}, true, modern)
 		}
 		res, err := s.Backend.AIAssetsRecall(ctx, in)
 		if err != nil {
@@ -373,8 +380,10 @@ func (s *Server) handleOpsModelsAndAssets(ctx context.Context, reqID json.RawMes
 		}
 		res, err := s.Backend.ModelsAction(ctx, in, actor)
 		if err != nil {
+			s.emitAudit(AuditEvent{Category: "operation", Level: "info", Summary: "MCP models action rejected", TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.NodeID, Result: "rejected", ErrorKind: "validation_error"})
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
+		s.emitAudit(AuditEvent{Category: "operation", Level: "notice", Summary: fmt.Sprintf("MCP models action %s (%s)", in.Action, in.Model), TokenID: tok.ID, Source: "mcp", Tool: name, Host: in.NodeID, Result: "ok"})
 		return toolTextResult(reqID, res, false, modern)
 	case "homelab_ai_assets_action":
 		var in AIAssetsActionRequest
