@@ -1684,3 +1684,53 @@ export function runAIAssetsAction(req: AIAssetsActionRequest): Promise<AIAssetsA
     timeoutMs: 30000,
   });
 }
+
+export interface AIAssetsRecallRequest {
+  query: string;
+  kind?: "all" | "skill" | "mcp";
+  nodeId?: string;
+  topK?: number;
+  reindex?: boolean;
+}
+
+export interface AIAssetsRecallHit {
+  rank: number;
+  kind: "skill" | "mcp";
+  name: string;
+  description: string;
+  descriptionQuality: "good" | "weak" | "missing";
+  score: number;
+  semanticScore: number;
+  lexicalScore: number;
+  rerankDelta: number;
+  matchedTerms: string[];
+  reason: string;
+  recommendedNode: string;
+  availableNodes: string[];
+  clients: string[];
+  healthy: boolean;
+  transport?: string;
+  sampleCommand?: string;
+}
+
+export interface AIAssetsRecallResponse {
+  ok: boolean;
+  query: string;
+  kind: string;
+  mode: "hybrid_bge_m3" | "lexical_fallback";
+  embedModel?: string;
+  embedEndpoint?: string;
+  embedError?: string;
+  latencyMs: number;
+  totalDocs: number;
+  indexedVectors: number;
+  weakDescSkills?: string[];
+  hits: AIAssetsRecallHit[];
+}
+
+export function recallAIAssets(req: AIAssetsRecallRequest): Promise<AIAssetsRecallResponse> {
+  return httpPost<AIAssetsRecallResponse>("/api/v2/ai-assets/recall", { ...req }, {
+    credentials: "same-origin",
+    timeoutMs: 25000,
+  });
+}

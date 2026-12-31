@@ -13,6 +13,7 @@ import {
   type ModelFleetResponse,
   type ModelLaneLiveStatus,
 } from "../../engine/api/controlPlaneApi";
+import { AIAssetsRecallPanel } from "./AIAssetsRecallPanel";
 
 const MCP_COMPUTE_LANES: Record<string, { laneId: string; shortLabel: string }> = {
   ocr: { laneId: "ocr_document", shortLabel: "OCR 算力通道" },
@@ -22,7 +23,7 @@ const MCP_COMPUTE_LANES: Record<string, { laneId: string; shortLabel: string }> 
   "homelab-os": { laneId: "decision", shortLabel: "决策调度通道" },
 };
 
-type AssetsTab = "mcps" | "skills" | "machines";
+type AssetsTab = "recall" | "mcps" | "skills" | "machines";
 
 const CLIENT_LABELS: Record<string, string> = {
   "antigravity-config": "Antigravity 全局",
@@ -357,6 +358,7 @@ export function AIAssetsHubPanel({ onOpenModels }: { onOpenModels?: () => void }
           <div className="flex items-center gap-1 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-1">
             {(
               [
+                ["recall", tr("语义召回与排序")],
                 ["mcps", tr("MCP 矩阵 ({0})", summary?.uniqueMcps ?? 0)],
                 ["skills", tr("Skills 矩阵 ({0})", summary?.uniqueSkills ?? 0)],
                 ["machines", tr("按机器与插件 ({0})", nodes.length)],
@@ -389,7 +391,7 @@ export function AIAssetsHubPanel({ onOpenModels }: { onOpenModels?: () => void }
               />
               <span>{tr("仅看在线节点 ({0}/{1})", onlineNodeCount, nodes.length)}</span>
             </label>
-            {tab !== "machines" && (
+            {tab !== "machines" && tab !== "recall" && (
               <>
                 <input
                   type="search"
@@ -963,6 +965,7 @@ export function AIAssetsHubPanel({ onOpenModels }: { onOpenModels?: () => void }
             ))}
           </section>
         )}
+        {tab === "recall" && <AIAssetsRecallPanel nodes={visibleNodes} />}
       </div>
     </div>
   );

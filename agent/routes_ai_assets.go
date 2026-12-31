@@ -350,6 +350,46 @@ func (b aiBackend) AIAssetsStatus(_ context.Context) (any, error) {
 	}, nil
 }
 
+func (h servicesRoutes) handleV2AIAssetsRecall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req AIAssetsRecallRequest
+	if err := decodeJSONBody(w, r, &req, 16<<10); err != nil {
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid ai-assets recall JSON")
+		return
+	}
+	snap := buildAIAssetsSnapshot(h.a)
+	res, err := RecallAIAssets(r.Context(), h.a.life.cfg.DataDir, snap, req, "")
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, err.Error())
+		return
+	}
+	topName := ""
+	if len(res.Hits) > 0 {
+		topName = res.Hits[0].Kind + ":" + res.Hits[0].Name
+	}
+	h.a.recordAudit("ai-assets", "info", "AI 资产语义召回与排序", map[string]string{
+		"mode":   res.Mode,
+		"kind":   res.Kind,
+		"topHit": topName,
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, res)
+}
+
 func (b aiBackend) AIAssetsAction(ctx context.Context, req mcp.AIAssetsActionRequest, actor registry.Actor) (any, error) {
 	return runAIAssetsAction(ctx, b.a, req, actor.Label)
+}
+
+func (b aiBackend) AIAssetsRecall(ctx context.Context, req mcp.AIAssetsRecallRequest) (any, error) {
+	snap := buildAIAssetsSnapshot(b.a)
+	return RecallAIAssets(ctx, b.a.life.cfg.DataDir, snap, AIAssetsRecallRequest{
+		Query:   req.Query,
+		Kind:    req.Kind,
+		NodeID:  req.NodeID,
+		TopK:    req.TopK,
+		Reindex: req.Reindex,
+	}, "")
 }

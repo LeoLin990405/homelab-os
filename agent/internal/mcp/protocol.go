@@ -462,6 +462,7 @@ type Backend interface {
 	ModelsAction(ctx context.Context, req ModelActionToolRequest, actor registry.Actor) (any, error)
 	AIAssetsStatus(ctx context.Context) (any, error)
 	AIAssetsAction(ctx context.Context, req AIAssetsActionRequest, actor registry.Actor) (any, error)
+	AIAssetsRecall(ctx context.Context, req AIAssetsRecallRequest) (any, error)
 	DispatchAction(ctx context.Context, action string, args map[string]any, actor registry.Actor) (json.RawMessage, error)
 }
 
@@ -479,6 +480,14 @@ type ModelActionToolRequest struct {
 	Port   int    `json:"port,omitempty"`
 	Model  string `json:"model,omitempty"`
 	LaneID string `json:"laneId,omitempty"`
+}
+
+type AIAssetsRecallRequest struct {
+	Query   string `json:"query"`
+	Kind    string `json:"kind,omitempty"`
+	NodeID  string `json:"nodeId,omitempty"`
+	TopK    int    `json:"topK,omitempty"`
+	Reindex bool   `json:"reindex,omitempty"`
 }
 
 type AIAssetsActionRequest struct {
