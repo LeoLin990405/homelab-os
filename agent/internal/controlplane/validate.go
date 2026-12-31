@@ -524,6 +524,31 @@ func thermalOpsSpecs() []ActionSpec {
 			},
 		},
 		{
+			Name: "cooler.control", Tier: "L1", Scope: auth.ScopeOps, Capability: "cooler",
+			Description: "Query or switch external liquid cooler mode via TempMonitor CLI (conservative, strong, const, weak)", TimeoutSec: 25,
+			validate: func(args map[string]any) error {
+				if h := strArg(args, "host"); h != "" {
+					if err := checkHostAllowed(h); err != nil {
+						return err
+					}
+				}
+				op := strings.ToLower(strArg(args, "op"))
+				if op == "" {
+					op = "status"
+				}
+				if !slices.Contains([]string{"status", "mode", "ensure", "restart"}, op) {
+					return errors.New("op must be status, mode, ensure, or restart")
+				}
+				if op == "mode" {
+					m := strings.ToLower(strArg(args, "mode"))
+					if !slices.Contains([]string{"conservative", "strong", "const", "weak", "3stage-conservative", "3stage-strong"}, m) {
+						return errors.New("mode must be conservative, strong, const, weak, 3stage-conservative, or 3stage-strong")
+					}
+				}
+				return nil
+			},
+		},
+		{
 			Name: "ops.tri_layer_status", Tier: "L0", Scope: auth.ScopeRead, Capability: "ops",
 			Description: "Parallel 3-layer check (Tailscale SSH + CrossDesk 52888 + Ego-lite + lock state)", TimeoutSec: 25,
 			validate: func(args map[string]any) error {

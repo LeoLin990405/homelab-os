@@ -969,10 +969,51 @@ def collect_tempmonitor_cooling() -> dict[str, Any] | None:
     min_plate = min(c for c in (left_c, right_c) if c > 0) if (left_c > 0 or right_c > 0) else 0.0
     dew_delta = round(env_c - min_plate, 1) if (env_c > 0 and min_plate > 0) else 0.0
     gpu_src = best if "gpu_avg_temp_c" in best else (best_gpu or {})
+
+    mode_title = ""
+    preset_key = ""
+    preset_label = ""
+    ev_path = Path.home() / "Library/Application Support/TempMonitor/support-logs/events.jsonl"
+    if ev_path.is_file():
+        try:
+            esize = ev_path.stat().st_size
+            with ev_path.open("rb") as ef:
+                ef.seek(max(0, esize - 196 * 1024))
+                echunk = ef.read().decode("utf-8", errors="replace")
+            for eline in echunk.splitlines():
+                eline = eline.strip()
+                if not eline.startswith("{"):
+                    continue
+                try:
+                    ev = json.loads(eline)
+                except Exception:
+                    continue
+                et = ev.get("event", "")
+                flds = ev.get("fields") or {}
+                if et == "mode_title_changed" and isinstance(flds.get("mode_title"), str):
+                    mode_title = flds["mode_title"]
+                elif ev.get("category") == "core_action":
+                    pstr = str(flds.get("preset") or "").strip()
+                    if et == "advanced_preset_clicked":
+                        preset_key, preset_label = ("conservative", "高级联控·保守变温") if pstr == "安全" else (("strong", "高级联控·强劲变温") if ("强" in pstr or "性能" in pstr) else ("custom", f"高级联控·{pstr}"))
+                    elif et == "three_step_preset_clicked":
+                        preset_key, preset_label = ("3stage-conservative", "三段联控·保守变温") if pstr == "安全" else (("3stage-strong", "三段联控·强劲变温") if ("强" in pstr or "性能" in pstr) else ("custom", f"三段联控·{pstr}"))
+                    elif et == "manual_mode_preset_clicked":
+                        preset_key, preset_label = ("const", "手动恒温·常温恒温") if pstr == "常温恒温" else (("weak", "手动恒温·弱冷恒温") if pstr == "弱冷恒温" else ("custom", f"手动恒温·{pstr}"))
+        except Exception:
+            pass
+    if mode_title == "常温恒温":
+        preset_key, preset_label = "const", "手动恒温·常温恒温"
+    elif mode_title == "弱冷恒温":
+        preset_key, preset_label = "weak", "手动恒温·弱冷恒温"
+
     return {
         "source": "TempMonitor",
         "deviceName": "玄冰水冷底座 (HID-LongWang)",
         "connected": bool(best.get("radiator_connected")),
+        "modeTitle": mode_title,
+        "preset": preset_key,
+        "presetLabel": preset_label or mode_title,
         "cpuTempC": round(float(best.get("cpu_temp_c") or 0.0), 1),
         "cpuHottestC": round(float(best.get("cpu_hottest_temp_c") or gpu_src.get("cpu_hottest_temp_c") or best.get("cpu_temp_c") or 0.0), 1),
         "gpuTempC": round(float(gpu_src.get("gpu_avg_temp_c") or 0.0), 1),

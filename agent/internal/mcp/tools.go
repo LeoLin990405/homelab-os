@@ -699,11 +699,11 @@ var allTools = []struct {
 		scope: auth.ScopeOps,
 		def: toolDef{
 			Name:        "homelab_models_action",
-			Description: "Execute a whitelisted local model control action on Homelab OS: unload_ollama (evict resident model with keep_alive=0 on M5/M4a), swap_lane_primary (swap primary and secondary target on a routing lane), reset_policy (restore default 7-lane policy), or clear_route_history. Requires ops scope.",
+			Description: "Execute a whitelisted local model or hardware cooler control action on Homelab OS: unload_ollama (evict resident model with keep_alive=0 on M5/M4a), set_cooler_mode (switch M5 external water-cooler preset via TempMonitor: model=conservative|strong|const|weak|ensure), swap_lane_primary (swap primary and secondary target on a routing lane), reset_policy (restore default 7-lane policy), or clear_route_history. Requires ops scope.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"action": map[string]any{"type": "string", "enum": []string{"unload_ollama", "swap_lane_primary", "reset_policy", "clear_route_history"}},
+					"action": map[string]any{"type": "string", "enum": []string{"unload_ollama", "set_cooler_mode", "swap_lane_primary", "reset_policy", "clear_route_history"}},
 					"nodeId": map[string]any{"type": "string", "enum": []string{"m5", "m4a"}},
 					"port":   map[string]any{"type": "integer", "enum": []int{11444, 11434}},
 					"model":  map[string]any{"type": "string", "maxLength": 128},

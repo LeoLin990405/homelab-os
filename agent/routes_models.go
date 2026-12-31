@@ -109,7 +109,15 @@ func (h servicesRoutes) handleV2ModelsAction(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid model action JSON")
 		return
 	}
-	res, err := ExecuteModelAction(r.Context(), h.a.life.cfg.DataDir, req, "")
+	var (
+		res ModelActionResult
+		err error
+	)
+	if req.Action == "set_cooler_mode" {
+		res, err = ExecuteCoolerModelAction(r.Context(), h.a.actionBus(), req, actor.Label)
+	} else {
+		res, err = ExecuteModelAction(r.Context(), h.a.life.cfg.DataDir, req, "")
+	}
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, err.Error())
 		return
@@ -184,13 +192,22 @@ func (b aiBackend) ModelsPolicy(_ context.Context) (any, error) {
 }
 
 func (b aiBackend) ModelsAction(ctx context.Context, req mcp.ModelActionToolRequest, actor registry.Actor) (any, error) {
-	res, err := ExecuteModelAction(ctx, b.a.life.cfg.DataDir, ModelActionRequest{
+	mreq := ModelActionRequest{
 		Action: req.Action,
 		NodeID: req.NodeID,
 		Port:   req.Port,
 		Model:  req.Model,
 		LaneID: req.LaneID,
-	}, "")
+	}
+	var (
+		res ModelActionResult
+		err error
+	)
+	if mreq.Action == "set_cooler_mode" {
+		res, err = ExecuteCoolerModelAction(ctx, b.a.actionBus(), mreq, actor.Label)
+	} else {
+		res, err = ExecuteModelAction(ctx, b.a.life.cfg.DataDir, mreq, "")
+	}
 	if err != nil {
 		return nil, err
 	}

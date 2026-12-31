@@ -38,6 +38,7 @@ function humanCallerState(state: string): { label: string; cls: string } {
 
 function ModelNodeCard({ node, onRefresh }: { node: ModelNodeSnapshot; onRefresh: () => void }) {
   const [unloading, setUnloading] = useState("");
+  const [coolerBusy, setCoolerBusy] = useState("");
   const [unloadMsg, setUnloadMsg] = useState("");
 
   const memPct =
@@ -78,6 +79,23 @@ function ModelNodeCard({ node, onRefresh }: { node: ModelNodeSnapshot; onRefresh
         setUnloadMsg(err instanceof Error ? err.message : tr("卸载失败"));
       } finally {
         setUnloading("");
+      }
+    },
+    [node.nodeId, onRefresh],
+  );
+
+  const handleCoolerMode = useCallback(
+    async (mode: "conservative" | "strong" | "const") => {
+      setCoolerBusy(mode);
+      setUnloadMsg("");
+      try {
+        const res = await runModelAction({ action: "set_cooler_mode", nodeId: node.nodeId, model: mode });
+        setUnloadMsg(res.message);
+        onRefresh();
+      } catch (err) {
+        setUnloadMsg(err instanceof Error ? err.message : tr("水冷切档失败"));
+      } finally {
+        setCoolerBusy("");
       }
     },
     [node.nodeId, onRefresh],
@@ -185,7 +203,7 @@ function ModelNodeCard({ node, onRefresh }: { node: ModelNodeSnapshot; onRefresh
               {node.cooling.waterTempC?.toFixed(0) ?? "—"}°C · {tr("室温")} {node.cooling.envTempC?.toFixed(0) ?? "—"}°C
             </span>
           </div>
-          <div className="u5-mono flex items-center gap-1.5 text-[11px]">
+          <div className="u5-mono flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="text-[var(--u5-ink-3)]">
               {tr("泵/扇")} {node.cooling.pumpPct ?? 0}% · {tr("制冷")} {node.cooling.powerPct ?? 0}%
             </span>
@@ -201,8 +219,42 @@ function ModelNodeCard({ node, onRefresh }: { node: ModelNodeSnapshot; onRefresh
                     : "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
                 }`}
               >
-                {node.cooling.connected ? tr("水冷联控正常") : tr("水冷未连接")}
+                {node.cooling.connected
+                  ? node.cooling.presetLabel || node.cooling.modeTitle || tr("水冷联控正常")
+                  : tr("水冷未连接")}
               </span>
+            )}
+            {node.cooling.connected && (
+              <div className="inline-flex items-center gap-1 pl-1">
+                {(
+                  [
+                    { key: "conservative", label: tr("保守") },
+                    { key: "strong", label: tr("强劲") },
+                    { key: "const", label: tr("恒温") },
+                  ] as const
+                ).map((item) => {
+                  const active =
+                    node.cooling?.preset === item.key ||
+                    (item.key === "conservative" && node.cooling?.preset === "3stage-conservative") ||
+                    (item.key === "strong" && node.cooling?.preset === "3stage-strong");
+                  const busy = coolerBusy === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      disabled={Boolean(coolerBusy)}
+                      onClick={() => void handleCoolerMode(item.key)}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors disabled:opacity-50 ${
+                        active
+                          ? "border-[var(--u5-blue)] bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
+                          : "border-[var(--u5-hairline)] bg-[var(--u5-surface)] text-[var(--u5-ink-2)] hover:border-[var(--u5-blue)]/60 hover:text-[var(--u5-ink)]"
+                      }`}
+                    >
+                      {busy ? "…" : item.label}
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>

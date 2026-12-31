@@ -135,6 +135,9 @@ type ModelNodeCoolingTelemetry struct {
 	Source      string  `json:"source,omitempty"`
 	DeviceName  string  `json:"deviceName,omitempty"`
 	Connected   bool    `json:"connected"`
+	ModeTitle   string  `json:"modeTitle,omitempty"`
+	Preset      string  `json:"preset,omitempty"`
+	PresetLabel string  `json:"presetLabel,omitempty"`
 	CPUTempC    float64 `json:"cpuTempC,omitempty"`
 	CPUHottestC float64 `json:"cpuHottestC,omitempty"`
 	GPUTempC    float64 `json:"gpuTempC,omitempty"`
@@ -541,5 +544,26 @@ func (s *ModelMonitorStore) Snapshot(dataDir string, now time.Time) ModelFleetSn
 		GeneratedAt: nowMs,
 		Summary:     sum,
 		Nodes:       nodes,
+	}
+}
+
+// UpdateNodeCoolingMode optimistically updates the cached cooler preset after a verified switch.
+func (s *ModelMonitorStore) UpdateNodeCoolingMode(nodeID, modeTitle, preset, presetLabel string) {
+	key := strings.ToLower(strings.TrimSpace(nodeID))
+	if key == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n, ok := s.nodes[key]; ok && n != nil && n.Cooling != nil {
+		if strings.TrimSpace(modeTitle) != "" {
+			n.Cooling.ModeTitle = strings.TrimSpace(modeTitle)
+		}
+		if strings.TrimSpace(preset) != "" {
+			n.Cooling.Preset = strings.TrimSpace(preset)
+		}
+		if strings.TrimSpace(presetLabel) != "" {
+			n.Cooling.PresetLabel = strings.TrimSpace(presetLabel)
+		}
 	}
 }

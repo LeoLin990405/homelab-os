@@ -1235,6 +1235,9 @@ export interface ModelNodeCoolingTelemetry {
   source?: string;
   deviceName?: string;
   connected: boolean;
+  modeTitle?: string;
+  preset?: string;
+  presetLabel?: string;
   cpuTempC?: number;
   cpuHottestC?: number;
   gpuTempC?: number;
@@ -1387,7 +1390,7 @@ export interface ModelActionResult {
 }
 
 export function runModelAction(payload: {
-  action: "unload_ollama" | "swap_lane_primary" | "reset_policy" | "clear_route_history";
+  action: "unload_ollama" | "set_cooler_mode" | "swap_lane_primary" | "reset_policy" | "clear_route_history";
   nodeId?: string;
   port?: number;
   model?: string;
@@ -1395,7 +1398,7 @@ export function runModelAction(payload: {
 }): Promise<ModelActionResult> {
   return httpPost<ModelActionResult>("/api/v2/models/action", payload as unknown as Record<string, unknown>, {
     credentials: "same-origin",
-    timeoutMs: 10000,
+    timeoutMs: payload.action === "set_cooler_mode" ? 22000 : 10000,
   });
 }
 

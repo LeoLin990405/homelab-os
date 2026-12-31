@@ -7,13 +7,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
+
+	cp "homelab-agent/internal/controlplane"
 )
 
 // ModelActionRequest describes a whitelisted safe control action on fleet local models.
 type ModelActionRequest struct {
-	Action string `json:"action"` // unload_ollama | swap_lane_primary | reset_policy | clear_route_history
+	Action string `json:"action"` // unload_ollama | swap_lane_primary | reset_policy | clear_route_history | set_cooler_mode
 	NodeID string `json:"nodeId,omitempty"`
 	Port   int    `json:"port,omitempty"`
 	Model  string `json:"model,omitempty"`
@@ -189,4 +192,55 @@ func ExecuteModelAction(ctx context.Context, dataDir string, req ModelActionRequ
 	default:
 		return ModelActionResult{}, fmt.Errorf("unsupported model action: %s", act)
 	}
+}
+
+var allowedModelCoolerModes = []string{"conservative", "strong", "const", "weak", "3stage-conservative", "3stage-strong"}
+
+// ExecuteCoolerModelAction dispatches a whitelisted external liquid-cooler mode switch via ActionBus.
+func ExecuteCoolerModelAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
+	if bus == nil {
+		return ModelActionResult{}, errors.New("action bus unavailable")
+	}
+	nodeKey := strings.ToLower(strings.TrimSpace(req.NodeID))
+	if nodeKey == "" {
+		nodeKey = "m5"
+	}
+	mode := strings.ToLower(strings.TrimSpace(req.Model))
+	op := "mode"
+	if mode == "ensure" || mode == "restart" || mode == "status" {
+		op = mode
+		mode = ""
+	} else if !slices.Contains(allowedModelCoolerModes, mode) {
+		return ModelActionResult{}, fmt.Errorf("unsupported cooler mode %q (allowed: conservative, strong, const, weak)", req.Model)
+	}
+	args := map[string]any{"host": nodeKey, "op": op}
+	if mode != "" {
+		args["mode"] = mode
+	}
+	rec, err := bus.Dispatch(ctx, "cooler.control", args, actorLabel)
+	if err != nil {
+		return ModelActionResult{}, fmt.Errorf("水冷控温调度失败: %w", err)
+	}
+	msg := fmt.Sprintf("已下发 %s 水冷切档 (%s)", strings.ToUpper(nodeKey), req.Model)
+	var payload struct {
+		Message           string `json:"message"`
+		Label             string `json:"label"`
+		ObservedModeTitle string `json:"observedModeTitle"`
+		Mode              string `json:"mode"`
+	}
+	if len(rec.Result) > 0 && json.Unmarshal(rec.Result, &payload) == nil {
+		if strings.TrimSpace(payload.Message) != "" {
+			msg = payload.Message
+		}
+		if payload.Mode != "" {
+			globalModelMonitor.UpdateNodeCoolingMode(nodeKey, payload.ObservedModeTitle, payload.Mode, payload.Label)
+		}
+	}
+	return ModelActionResult{
+		OK:      true,
+		Action:  "set_cooler_mode",
+		NodeID:  nodeKey,
+		Model:   req.Model,
+		Message: msg,
+	}, nil
 }

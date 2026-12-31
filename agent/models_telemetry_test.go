@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	cp "homelab-agent/internal/controlplane"
 )
 
 func TestModelMonitorIngestSummaryAndIncidentAutoLifecycle(t *testing.T) {
@@ -264,5 +267,41 @@ func TestExecuteModelActionsSwapResetClearAndUnload(t *testing.T) {
 	ures, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "unload_ollama", NodeID: "m4a", Model: "qwen3.5:4b"}, srv.URL)
 	if err != nil || !ures.OK || !hit {
 		t.Fatalf("expected unload_ollama success, got %+v err=%v hit=%v", ures, err, hit)
+	}
+}
+
+func TestExecuteCoolerModelAction(t *testing.T) {
+	bus := cp.NewActionBus()
+	bus.HeartbeatWithPriority("m5", []string{"cooler"}, 20)
+
+	// Invalid mode must be rejected before hitting ActionBus.
+	if _, err := ExecuteCoolerModelAction(context.Background(), bus, ModelActionRequest{
+		Action: "set_cooler_mode", NodeID: "m5", Model: "turbo;rm -rf",
+	}, "tester"); err == nil {
+		t.Fatal("expected invalid cooler mode to be rejected")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	go func() {
+		job := bus.PollWithPriority(ctx, "m5", []string{"cooler"}, 20, 2*time.Second)
+		if job == nil {
+			return
+		}
+		raw, _ := json.Marshal(map[string]any{
+			"ok":                true,
+			"mode":              "strong",
+			"label":             "高级联控·强劲变温",
+			"observedModeTitle": "联控模式",
+			"message":           "已切换到 高级联控·强劲变温（BLE 回包：联控模式）",
+		})
+		_ = bus.Complete(job.ID, "m5", true, raw, "")
+	}()
+
+	res, err := ExecuteCoolerModelAction(ctx, bus, ModelActionRequest{
+		Action: "set_cooler_mode", NodeID: "m5", Model: "strong",
+	}, "admin")
+	if err != nil || !res.OK || res.NodeID != "m5" || res.Model != "strong" {
+		t.Fatalf("expected cooler mode switch success, got %+v err=%v", res, err)
 	}
 }
