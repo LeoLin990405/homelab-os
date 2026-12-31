@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -226,92 +227,116 @@ func SyncAlias(h Host, mac, alias string) {
 }
 
 func SyncPolicy6(h Host, devStore, zoneStore any) {
-	d, _ := json.Marshal(devStore)
-	z, _ := json.Marshal(zoneStore)
+	var d, z []byte
+	if devStore != nil {
+		raw, err := json.Marshal(devStore)
+		if err != nil {
+			log.Printf("sqlite mirror policy6 devStore marshal: %v", err)
+		} else {
+			d = raw
+		}
+	}
+	if zoneStore != nil {
+		raw, err := json.Marshal(zoneStore)
+		if err != nil {
+			log.Printf("sqlite mirror policy6 zoneStore marshal: %v", err)
+		} else {
+			z = raw
+		}
+	}
 	SyncPolicy6JSON(h, d, z)
+}
+
+func isValidJSONObject(raw []byte) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 }
 
 func SyncPolicy6JSON(h Host, devRaw, zoneRaw []byte) {
 	if h.DB == nil {
 		return
 	}
-	var devStore struct {
-		AntiRandomMAC bool                       `json:"antiRandomMac"`
-		Devices       map[string]json.RawMessage `json:"devices"`
-	}
-	if err := json.Unmarshal(devRaw, &devStore); err != nil {
-		log.Printf("sqlite mirror policy6 devStore unmarshal: %v", err)
-	}
-
-	var zoneStore struct {
-		Rules []json.RawMessage `json:"rules"`
-	}
-	if err := json.Unmarshal(zoneRaw, &zoneStore); err != nil {
-		log.Printf("sqlite mirror policy6 zoneStore unmarshal: %v", err)
-	}
-
 	ctx, cancel := context.WithTimeout(h.baseCtx(), 5*time.Second)
 	defer cancel()
 
-	pRows := make([]store.PolicyRow, 0, len(devStore.Devices))
-	for mac, raw := range devStore.Devices {
-		var d struct {
-			Name            string  `json:"name"`
-			IP              string  `json:"ip"`
-			DownMbps        int     `json:"downMbps"`
-			UpMbps          int     `json:"upMbps"`
-			ScheduleEnabled bool    `json:"scheduleEnabled"`
-			DailyQuotaGB    float64 `json:"dailyQuotaGb"`
-			OverrideUntil   int64   `json:"overrideUntil"`
-			Enabled         bool    `json:"enabled"`
-			UpdatedAt       int64   `json:"updatedAt"`
+	if isValidJSONObject(devRaw) {
+		var devStore struct {
+			AntiRandomMAC bool                       `json:"antiRandomMac"`
+			Devices       map[string]json.RawMessage `json:"devices"`
 		}
-		if json.Unmarshal(raw, &d) != nil {
-			continue
+		if err := json.Unmarshal(devRaw, &devStore); err != nil {
+			log.Printf("sqlite mirror policy6 devStore unmarshal: %v", err)
+		} else {
+			pRows := make([]store.PolicyRow, 0, len(devStore.Devices))
+			for mac, raw := range devStore.Devices {
+				var d struct {
+					Name            string  `json:"name"`
+					IP              string  `json:"ip"`
+					DownMbps        int     `json:"downMbps"`
+					UpMbps          int     `json:"upMbps"`
+					ScheduleEnabled bool    `json:"scheduleEnabled"`
+					DailyQuotaGB    float64 `json:"dailyQuotaGb"`
+					OverrideUntil   int64   `json:"overrideUntil"`
+					Enabled         bool    `json:"enabled"`
+					UpdatedAt       int64   `json:"updatedAt"`
+				}
+				if json.Unmarshal(raw, &d) != nil {
+					continue
+				}
+				pRows = append(pRows, store.PolicyRow{
+					MAC:             mac,
+					Name:            d.Name,
+					IP:              d.IP,
+					DownMbps:        d.DownMbps,
+					UpMbps:          d.UpMbps,
+					ScheduleEnabled: d.ScheduleEnabled,
+					DailyQuotaGB:    d.DailyQuotaGB,
+					OverrideUntil:   d.OverrideUntil,
+					Enabled:         d.Enabled,
+					PayloadJSON:     string(raw),
+					UpdatedAt:       d.UpdatedAt,
+				})
+			}
+			_ = h.DB.ReplaceDevicePolicies(ctx, pRows)
+			_ = h.DB.SetKV(ctx, "policy6:anti_random_mac", devStore.AntiRandomMAC, 0)
 		}
-		pRows = append(pRows, store.PolicyRow{
-			MAC:             mac,
-			Name:            d.Name,
-			IP:              d.IP,
-			DownMbps:        d.DownMbps,
-			UpMbps:          d.UpMbps,
-			ScheduleEnabled: d.ScheduleEnabled,
-			DailyQuotaGB:    d.DailyQuotaGB,
-			OverrideUntil:   d.OverrideUntil,
-			Enabled:         d.Enabled,
-			PayloadJSON:     string(raw),
-			UpdatedAt:       d.UpdatedAt,
-		})
 	}
-	_ = h.DB.ReplaceDevicePolicies(ctx, pRows)
-	_ = h.DB.SetKV(ctx, "policy6:anti_random_mac", devStore.AntiRandomMAC, 0)
 
-	zRows := make([]store.ZoneRuleRow, 0, len(zoneStore.Rules))
-	for idx, raw := range zoneStore.Rules {
-		var r struct {
-			ID      string `json:"id"`
-			SrcZone string `json:"srcZone"`
-			DstZone string `json:"dstZone"`
-			Action  string `json:"action"`
-			Enabled bool   `json:"enabled"`
-			Builtin bool   `json:"builtin"`
+	if isValidJSONObject(zoneRaw) {
+		var zoneStore struct {
+			Rules []json.RawMessage `json:"rules"`
 		}
-		if json.Unmarshal(raw, &r) != nil {
-			continue
+		if err := json.Unmarshal(zoneRaw, &zoneStore); err != nil {
+			log.Printf("sqlite mirror policy6 zoneStore unmarshal: %v", err)
+		} else {
+			zRows := make([]store.ZoneRuleRow, 0, len(zoneStore.Rules))
+			for idx, raw := range zoneStore.Rules {
+				var r struct {
+					ID      string `json:"id"`
+					SrcZone string `json:"srcZone"`
+					DstZone string `json:"dstZone"`
+					Action  string `json:"action"`
+					Enabled bool   `json:"enabled"`
+					Builtin bool   `json:"builtin"`
+				}
+				if json.Unmarshal(raw, &r) != nil {
+					continue
+				}
+				zRows = append(zRows, store.ZoneRuleRow{
+					ID:          r.ID,
+					SrcZone:     r.SrcZone,
+					DstZone:     r.DstZone,
+					Action:      r.Action,
+					Enabled:     r.Enabled,
+					Builtin:     r.Builtin,
+					SortOrder:   idx,
+					PayloadJSON: string(raw),
+					UpdatedAt:   time.Now().Unix(),
+				})
+			}
+			_ = h.DB.ReplaceZoneRules(ctx, zRows)
 		}
-		zRows = append(zRows, store.ZoneRuleRow{
-			ID:          r.ID,
-			SrcZone:     r.SrcZone,
-			DstZone:     r.DstZone,
-			Action:      r.Action,
-			Enabled:     r.Enabled,
-			Builtin:     r.Builtin,
-			SortOrder:   idx,
-			PayloadJSON: string(raw),
-			UpdatedAt:   time.Now().Unix(),
-		})
 	}
-	_ = h.DB.ReplaceZoneRules(ctx, zRows)
 }
 
 // RefreshClientSparklinesLoop keeps a lightweight 30-minute persisted sparkline cache

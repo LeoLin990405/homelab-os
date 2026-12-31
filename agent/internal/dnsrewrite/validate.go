@@ -132,7 +132,8 @@ func NormalizeDomain(raw string) (string, error) {
 	if len(d) < 3 || len(d) > 253 || !strings.Contains(d, ".") {
 		return "", errors.New("域名无效")
 	}
-	for _, label := range strings.Split(d, ".") {
+	labels := strings.Split(d, ".")
+	for _, label := range labels {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return "", errors.New("域名无效")
 		}
@@ -141,6 +142,18 @@ func NormalizeDomain(raw string) (string, error) {
 				return "", errors.New("域名无效")
 			}
 		}
+	}
+	// RFC 1123/3696: top-level label cannot be all-numeric (blocks raw IPv4 literals like 192.0.2.1).
+	tld := labels[len(labels)-1]
+	allDigits := true
+	for _, c := range tld {
+		if c < '0' || c > '9' {
+			allDigits = false
+			break
+		}
+	}
+	if allDigits {
+		return "", errors.New("域名无效")
 	}
 	return d, nil
 }
@@ -152,14 +165,51 @@ func IsProtected(domain string, site *config.SiteConfig, reserved []string) bool
 	}
 	candidates := append([]string(nil), DefaultProtectedDomains...)
 	candidates = append(candidates, site.ProtectedRewriteDomains()...)
-	candidates = append(candidates, reserved...)
 	for _, p := range candidates {
 		p = strings.ToLower(strings.Trim(p, "."))
 		if p != "" && (domain == p || strings.HasSuffix(domain, "."+p) && !strings.Contains(p, ".") || strings.HasSuffix(p, "."+domain)) {
 			return true
 		}
 	}
+	// dnsmasq address=/domain/ip shadows both domain and every subdomain *.domain.
+	for _, p := range reserved {
+		p = strings.ToLower(strings.Trim(p, "."))
+		if p != "" && (domain == p || strings.HasSuffix(domain, "."+p) || strings.HasSuffix(p, "."+domain)) {
+			return true
+		}
+	}
 	return false
+}
+
+func isUsableAddr(a netip.Addr) bool {
+	return a.IsValid() && !a.IsUnspecified() && !a.IsLoopback() && !a.IsMulticast() && !a.IsLinkLocalUnicast() && a.Zone() == ""
+}
+
+func validatePersistedEntries(entries []DNSRewrite) error {
+	seen := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		d, err := NormalizeDomain(e.Domain)
+		if err != nil || d != e.Domain || seen[d] {
+			return errors.New("本地解析记录损坏")
+		}
+		if e.A == "" && e.AAAA == "" {
+			return errors.New("本地解析记录损坏")
+		}
+		if e.A != "" {
+			a, err := netip.ParseAddr(e.A)
+			if err != nil || !a.Is4() || !isUsableAddr(a) || a.String() != e.A {
+				return errors.New("本地解析记录损坏")
+			}
+		}
+		if e.AAAA != "" {
+			a, err := netip.ParseAddr(e.AAAA)
+			if err != nil || !a.Is6() || a.Is4In6() || !isUsableAddr(a) || a.String() != e.AAAA {
+				return errors.New("本地解析记录损坏")
+			}
+		}
+		seen[d] = true
+	}
+	return nil
 }
 
 // Normalize validates and canonicalizes one DNS rewrite entry.
@@ -172,19 +222,16 @@ func Normalize(in DNSRewrite, site *config.SiteConfig, reserved []string) (DNSRe
 		return DNSRewrite{}, ErrProtected
 	}
 	out := DNSRewrite{Domain: d}
-	usable := func(a netip.Addr) bool {
-		return a.IsValid() && !a.IsUnspecified() && !a.IsLoopback() && !a.IsMulticast() && !a.IsLinkLocalUnicast() && a.Zone() == ""
-	}
 	if v := strings.TrimSpace(in.A); v != "" {
 		a, e := netip.ParseAddr(v)
-		if e != nil || !a.Is4() || !usable(a) {
+		if e != nil || !a.Is4() || !isUsableAddr(a) {
 			return DNSRewrite{}, errors.New("IPv4 地址无效")
 		}
 		out.A = a.String()
 	}
 	if v := strings.TrimSpace(in.AAAA); v != "" {
 		a, e := netip.ParseAddr(v)
-		if e != nil || !a.Is6() || a.Is4In6() || !usable(a) {
+		if e != nil || !a.Is6() || a.Is4In6() || !isUsableAddr(a) {
 			return DNSRewrite{}, errors.New("IPv6 地址无效")
 		}
 		out.AAAA = a.String()
@@ -202,13 +249,43 @@ func RenderHosts(entries []DNSRewrite) []byte {
 	}
 	var b bytes.Buffer
 	b.WriteString("# HomeLab local rewrites. Edited by homelab-agent.\n")
+	seen := make(map[string]bool, len(entries))
+	emitted := 0
 	for _, e := range entries {
+		d, err := NormalizeDomain(e.Domain)
+		if err != nil || d != e.Domain || seen[d] {
+			continue
+		}
+		var aStr, aaaaStr string
 		if e.A != "" {
-			fmt.Fprintf(&b, "%s %s\n", e.A, e.Domain)
+			a, err := netip.ParseAddr(e.A)
+			if err != nil || !a.Is4() || !isUsableAddr(a) {
+				continue
+			}
+			aStr = a.String()
 		}
 		if e.AAAA != "" {
-			fmt.Fprintf(&b, "%s %s\n", e.AAAA, e.Domain)
+			a, err := netip.ParseAddr(e.AAAA)
+			if err != nil || !a.Is6() || a.Is4In6() || !isUsableAddr(a) {
+				continue
+			}
+			aaaaStr = a.String()
 		}
+		if aStr == "" && aaaaStr == "" {
+			continue
+		}
+		seen[d] = true
+		if aStr != "" {
+			fmt.Fprintf(&b, "%s %s\n", aStr, d)
+			emitted++
+		}
+		if aaaaStr != "" {
+			fmt.Fprintf(&b, "%s %s\n", aaaaStr, d)
+			emitted++
+		}
+	}
+	if emitted == 0 {
+		return nil
 	}
 	return b.Bytes()
 }
