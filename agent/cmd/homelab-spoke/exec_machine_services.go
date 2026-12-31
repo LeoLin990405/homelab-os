@@ -304,6 +304,16 @@ else:
                 out["topProcs"].append({"pid": pid, "cpuPct": float(p[1]), "memPct": float(p[2]), "name": name})
             except: pass
     try:
+        spindown_states = {}
+        if os.path.exists("/usr/local/sbin/fleet-hdd-spindown"):
+            try:
+                sr = subprocess.run(["sudo", "-n", "/usr/local/sbin/fleet-hdd-spindown", "status"], capture_output=True, text=True, timeout=3)
+                if sr.returncode == 0 and sr.stdout.strip():
+                    for d in json.loads(sr.stdout).get("disks", []):
+                        dn = str(d.get("dev", "")).removeprefix("/dev/")
+                        if dn and d.get("state"):
+                            spindown_states[dn] = str(d["state"]).lower()
+            except: pass
         if shutil.which("lsblk"):
             r = subprocess.run(["lsblk", "-dn", "-b", "-o", "NAME,ROTA,TRAN,TYPE,SIZE,MODEL"], capture_output=True, text=True, timeout=3)
             for line in r.stdout.splitlines():
@@ -316,16 +326,7 @@ else:
                 sz_gb = round(float(sz_s) / (1024**3), 1)
                 if sz_gb < 16: continue
                 kind = "nvme" if name.startswith("nvme") else ("ssd" if rota == "0" else "hdd")
-                pstate = "nvme" if kind == "nvme" else "active/idle"
-                if kind == "hdd":
-                    hp = shutil.which("hdparm") or ("/sbin/hdparm" if os.path.exists("/sbin/hdparm") else "")
-                    if hp:
-                        try:
-                            pr = subprocess.run(["sudo", "-n", hp, "-C", "/dev/" + name], capture_output=True, text=True, timeout=2)
-                            m_st = re.search(r"drive state is:\s*(\S+)", pr.stdout, re.I)
-                            if m_st:
-                                pstate = m_st.group(1).lower()
-                        except: pass
+                pstate = "nvme" if kind == "nvme" else spindown_states.get(name, "active/idle")
                 out["disks"].append({"name": name, "model": model_name, "kind": kind, "sizeGb": sz_gb, "powerState": pstate})
         with open("/proc/diskstats") as fh:
             for line in fh:
