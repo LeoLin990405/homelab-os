@@ -56,9 +56,27 @@ func (s *ComputeScheduler) Submit(dataDir string, in TaskSubmitInput, nodes []co
 		UpdatedAt:     now,
 	}
 
-	hrMap := s.headroomMapLocked(nodes)
 	if in.AutoClaim {
-		best, reason := pickBestNodeForTask(task, nodes, hrMap)
+		hasHigherQueued := false
+		for _, q := range s.tasks {
+			if q.Status == "queued" && taskRanksBefore(q, task) {
+				hasHigherQueued = true
+				break
+			}
+		}
+		if hasHigherQueued {
+			s.promoteQueueLocked(now, nodes)
+		}
+		hrMap := s.headroomMapLocked(nodes)
+		higherWaiters := make([]ScheduledTask, 0)
+		for _, q := range s.tasks {
+			if q.Status == "queued" && taskRanksBefore(q, task) {
+				higherWaiters = append(higherWaiters, q)
+			}
+		}
+		best, reason := pickBestNodeForTaskGuarded(task, nodes, hrMap, func(n computeNodeCapacity, hr *NodeHeadroom) bool {
+			return s.nodeBackfillAllowsLocked(task, n, hr, higherWaiters)
+		})
 		if best.ID != "" {
 			task.Status = "claimed"
 			task.ClaimedBy = actor
@@ -153,6 +171,11 @@ func (s *ComputeScheduler) Claim(dataDir string, in TaskClaimInput, nodes []comp
 		return ta.CreatedAt < tb.CreatedAt
 	})
 
+	nodeByID := make(map[string]computeNodeCapacity, len(nodes))
+	for _, n := range nodes {
+		nodeByID[strings.ToLower(strings.TrimSpace(n.ID))] = n
+	}
+
 	lastReason := "no runnable tasks in queue"
 	for _, idx := range candidates {
 		t := &s.tasks[idx]
@@ -162,10 +185,20 @@ func (s *ComputeScheduler) Claim(dataDir string, in TaskClaimInput, nodes []comp
 		}
 
 		var chosenHost, chosenName string
+		readyHostValid := false
 		if t.Status == "ready" && t.AssignedHost != "" && (wantHost == "" || strings.EqualFold(t.AssignedHost, wantHost)) {
-			chosenHost = t.AssignedHost
-			chosenName = t.AssignedName
-		} else {
+			hid := strings.ToLower(strings.TrimSpace(t.AssignedHost))
+			if n, ok := nodeByID[hid]; ok {
+				hr := hrMap[hid]
+				if hr != nil && taskNodeFeasible(*t, n, hr.MaxSlots) &&
+					hr.UsedSlots <= hr.MaxSlots && hr.ReservedMemGB <= sanitizeMemGB(n.MemAvailGB) {
+					chosenHost = t.AssignedHost
+					chosenName = t.AssignedName
+					readyHostValid = true
+				}
+			}
+		}
+		if !readyHostValid {
 			probe := *t
 			if wantHost != "" {
 				probe.PreferredHost = wantHost
@@ -227,6 +260,9 @@ func (s *ComputeScheduler) Heartbeat(dataDir string, in TaskHeartbeatInput) (Sch
 		if t.LeaseID != leaseID {
 			return ScheduledTask{}, errors.New("leaseId mismatch")
 		}
+		if aid := strings.TrimSpace(in.AgentID); aid != "" && t.ClaimedBy != "" && t.ClaimedBy != aid {
+			return ScheduledTask{}, errors.New("agentId mismatch")
+		}
 		ext := in.ExtendSec
 		if ext <= 0 {
 			ext = t.TTLSec
@@ -278,10 +314,18 @@ func (s *ComputeScheduler) Complete(dataDir string, in TaskCompleteInput, nodes 
 			continue
 		}
 		if isTerminalTaskStatus(t.Status) {
-			return *t, nil
+			if t.Status == st && (in.Force || st == "cancelled" || (t.LeaseID != "" && strings.TrimSpace(in.LeaseID) == t.LeaseID)) {
+				return *t, nil
+			}
+			return ScheduledTask{}, fmt.Errorf("task %s is already %s", taskID, t.Status)
 		}
-		if !in.Force && st != "cancelled" && t.LeaseID != "" && strings.TrimSpace(in.LeaseID) != t.LeaseID {
-			return ScheduledTask{}, errors.New("leaseId mismatch")
+		if !in.Force && st != "cancelled" {
+			if (t.Status != "claimed" && t.Status != "running") || t.LeaseID == "" {
+				return ScheduledTask{}, fmt.Errorf("task %s is %s (cannot complete without active lease)", taskID, t.Status)
+			}
+			if strings.TrimSpace(in.LeaseID) != t.LeaseID {
+				return ScheduledTask{}, errors.New("leaseId mismatch")
+			}
 		}
 		t.Status = st
 		t.ExitCode = in.ExitCode
@@ -309,6 +353,95 @@ func (s *ComputeScheduler) Complete(dataDir string, in TaskCompleteInput, nodes 
 		return res, nil
 	}
 	return ScheduledTask{}, errors.New("task not found")
+}
+
+func taskRanksBefore(a, b ScheduledTask) bool {
+	if a.Priority != b.Priority {
+		return a.Priority > b.Priority
+	}
+	if a.CreatedAt != b.CreatedAt {
+		return a.CreatedAt < b.CreatedAt
+	}
+	return a.ID < b.ID
+}
+
+func taskNodeFeasible(t ScheduledTask, n computeNodeCapacity, maxSlots int) bool {
+	wantHost := strings.ToLower(strings.TrimSpace(t.PreferredHost))
+	if wantHost != "" && strings.ToLower(strings.TrimSpace(n.ID)) != wantHost {
+		return false
+	}
+	wantOS := strings.ToLower(strings.TrimSpace(t.NeedOS))
+	if wantOS != "" && !strings.EqualFold(n.OS, wantOS) {
+		return false
+	}
+	if !n.Online || maxSlots < t.NeedSlots {
+		return false
+	}
+	if !nodeHasAllTools(n.Tools, t.NeedTools) {
+		return false
+	}
+	return sanitizeMemGB(n.MemAvailGB) >= sanitizeMemGB(t.NeedMemGB)
+}
+
+func (s *ComputeScheduler) nodeBackfillAllowsLocked(cand ScheduledTask, n computeNodeCapacity, hr *NodeHeadroom, waiters []ScheduledTask) bool {
+	if len(waiters) == 0 {
+		return true
+	}
+	nodeID := strings.ToLower(strings.TrimSpace(n.ID))
+	availMem := sanitizeMemGB(n.MemAvailGB)
+	candMem := sanitizeMemGB(cand.NeedMemGB)
+	for _, w := range waiters {
+		if !taskRanksBefore(w, cand) {
+			continue
+		}
+		if !taskNodeFeasible(w, n, hr.MaxSlots) {
+			continue
+		}
+		bfSlots := 0
+		bfMem := 0.0
+		for _, a := range s.tasks {
+			if !isActiveLeaseStatus(a.Status) || strings.ToLower(strings.TrimSpace(a.AssignedHost)) != nodeID {
+				continue
+			}
+			if taskRanksBefore(w, a) {
+				bfSlots += a.NeedSlots
+				bfMem = round1(bfMem + sanitizeMemGB(a.NeedMemGB))
+			}
+		}
+		if bfSlots+cand.NeedSlots+w.NeedSlots > hr.MaxSlots {
+			return false
+		}
+		if round1(bfMem+candMem+sanitizeMemGB(w.NeedMemGB)) > availMem {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *ComputeScheduler) reapUnhealthyReadyLocked(now int64, nodes []computeNodeCapacity) bool {
+	byID := make(map[string]computeNodeCapacity, len(nodes))
+	for _, n := range nodes {
+		byID[strings.ToLower(strings.TrimSpace(n.ID))] = n
+	}
+	changed := false
+	for i := range s.tasks {
+		t := &s.tasks[i]
+		if t.Status != "ready" {
+			continue
+		}
+		n, ok := byID[strings.ToLower(strings.TrimSpace(t.AssignedHost))]
+		if !ok || !taskNodeFeasible(*t, n, computeNodeMaxSlots(n)) {
+			t.Status = "queued"
+			t.AssignedHost = ""
+			t.AssignedName = ""
+			t.LeaseExpiresAt = 0
+			t.WaitReason = "assigned node unavailable; requeued"
+			t.Version++
+			t.UpdatedAt = now
+			changed = true
+		}
+	}
+	return changed
 }
 
 func (s *ComputeScheduler) resetForTest(nowFn func() time.Time) {

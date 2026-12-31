@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -182,5 +183,295 @@ func TestComputeSchedulerLifecyclePromoteAndTTLExpiry(t *testing.T) {
 	_, snapReload := schedReload.EnrichNodesAndSnapshot(dir, nodes)
 	if snapReload["activeCount"].(int) != 2 { // t1 on m4a + l1 on flash
 		t.Fatalf("expected 2 active leases after reload, got %v", snapReload["activeCount"])
+	}
+}
+
+func TestComputeSchedulerNaNInfMemorySanitized(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	sched := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	nodes := []computeNodeCapacity{
+		{
+			ID: "flash", Name: "Flash", OS: "linux", Online: true,
+			Cores: 8, MemTotalGB: 32, MemAvailGB: 4.0, Status: "idle", IdleScore: 90,
+		},
+	}
+
+	// NaN NeedMemGB on heavy (default 6.0 GB) must NOT bypass 4.0 GB node limit or poison accounting.
+	t1, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "nan-mem", Weight: "heavy", NeedMemGB: math.NaN(),
+		NeedOS: "linux", SubmittedBy: "agent-1", AutoClaim: true,
+	}, nodes)
+	if err != nil {
+		t.Fatalf("submit nan-mem: %v", err)
+	}
+	if math.IsNaN(t1.NeedMemGB) || t1.NeedMemGB != 6.0 {
+		t.Fatalf("expected NaN NeedMemGB sanitized to heavy default 6.0, got %v", t1.NeedMemGB)
+	}
+	if t1.Status != "queued" {
+		t.Fatalf("expected 6GB task queued on 4GB node, got status=%s", t1.Status)
+	}
+
+	// +Inf NeedMemGB must also sanitize safely and not bypass.
+	t2, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "inf-mem", Weight: "medium", NeedMemGB: math.Inf(1),
+		NeedOS: "linux", SubmittedBy: "agent-2", AutoClaim: true,
+	}, nodes)
+	if err != nil {
+		t.Fatalf("submit inf-mem: %v", err)
+	}
+	if math.IsNaN(t2.NeedMemGB) || math.IsInf(t2.NeedMemGB, 0) || t2.NeedMemGB != 3.0 {
+		t.Fatalf("expected +Inf NeedMemGB sanitized to medium default 3.0, got %v", t2.NeedMemGB)
+	}
+
+	// NaN node MemAvailGB must never admit memory-requiring tasks or produce NaN RemainingMemGB.
+	nanNodes := []computeNodeCapacity{
+		{
+			ID: "badnode", Name: "Bad", OS: "linux", Online: true,
+			Cores: 8, MemTotalGB: 32, MemAvailGB: math.NaN(), Status: "idle", IdleScore: 90,
+		},
+	}
+	enriched, _ := sched.EnrichNodesAndSnapshot(dir, nanNodes)
+	if math.IsNaN(enriched[0].RemainingMemGB) || enriched[0].RemainingMemGB != 0 {
+		t.Fatalf("expected NaN MemAvailGB clamped to 0, got %v", enriched[0].RemainingMemGB)
+	}
+}
+
+func TestComputeSchedulerResidualBackfillNoStarvationAndInfeasibleNoDeadlock(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	sched := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	nodes := []computeNodeCapacity{
+		{
+			ID: "flash", Name: "Flash", OS: "linux", Online: true,
+			Cores: 8, MemTotalGB: 32, MemAvailGB: 12.0, Status: "idle", IdleScore: 90, // 4 slots, 12 GB
+		},
+	}
+
+	// H1 (prio 90, 2 slots, 6 GB) running; H2 (prio 90, 2 slots, 8 GB) queued behind H1.
+	h1, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "H1", Weight: "heavy", NeedSlots: 2, NeedMemGB: 6.0, Priority: 90,
+		NeedOS: "linux", SubmittedBy: "w1", AutoClaim: true,
+	}, nodes)
+	if err != nil || h1.Status != "claimed" {
+		t.Fatalf("expected H1 claimed, got %+v err=%v", h1, err)
+	}
+	now = now.Add(time.Second)
+	h2, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "H2", Weight: "heavy", NeedSlots: 2, NeedMemGB: 8.0, Priority: 90,
+		NeedOS: "linux", SubmittedBy: "w2",
+	}, nodes)
+	if err != nil || h2.Status != "queued" {
+		t.Fatalf("expected H2 queued, got %+v err=%v", h2, err)
+	}
+
+	// L1 (prio 10, 1 slot, 2 GB) CAN backfill (residual 2 + H2 8 = 10 <= 12).
+	now = now.Add(time.Second)
+	l1, _, _ := sched.Submit(dir, TaskSubmitInput{
+		Title: "L1", Weight: "light", NeedSlots: 1, NeedMemGB: 2.0, Priority: 10,
+		NeedOS: "linux", SubmittedBy: "bf1", AutoClaim: true,
+	}, nodes)
+	if l1.Status != "claimed" {
+		t.Fatalf("expected work-conserving L1 backfill claimed, got %s (%s)", l1.Status, l1.WaitReason)
+	}
+
+	// L2 (prio 10, 1 slot, 2 GB) CAN backfill (residual 4 + H2 8 = 12 <= 12).
+	now = now.Add(time.Second)
+	l2, _, _ := sched.Submit(dir, TaskSubmitInput{
+		Title: "L2", Weight: "light", NeedSlots: 1, NeedMemGB: 2.0, Priority: 10,
+		NeedOS: "linux", SubmittedBy: "bf2", AutoClaim: true,
+	}, nodes)
+	if l2.Status != "claimed" {
+		t.Fatalf("expected work-conserving L2 backfill claimed, got %s (%s)", l2.Status, l2.WaitReason)
+	}
+
+	// H1 finishes -> H2 MUST promote immediately without waiting for L1/L2!
+	now = now.Add(time.Second)
+	if _, err := sched.Complete(dir, TaskCompleteInput{
+		TaskID: h1.ID, LeaseID: h1.LeaseID, Status: "done",
+	}, nodes); err != nil {
+		t.Fatalf("complete H1: %v", err)
+	}
+	_, snap := sched.EnrichNodesAndSnapshot(dir, nodes)
+	ready := snap["readyTasks"].([]ScheduledTask)
+	if len(ready) != 1 || ready[0].ID != h2.ID {
+		t.Fatalf("expected H2 immediately promoted to ready after H1 finished, got ready=%+v", ready)
+	}
+
+	// Separate check: L3 (3 GB) while H1(6GB) runs and H2(8GB) waits MUST be blocked (3+8=11 > 10)!
+	sched2 := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	smallNodes := []computeNodeCapacity{
+		{
+			ID: "flash", Name: "Flash", OS: "linux", Online: true,
+			Cores: 8, MemTotalGB: 32, MemAvailGB: 10.0, Status: "idle", IdleScore: 90,
+		},
+	}
+	_, _, _ = sched2.Submit(t.TempDir(), TaskSubmitInput{
+		Title: "H1", NeedSlots: 2, NeedMemGB: 6.0, Priority: 90, NeedOS: "linux", AutoClaim: true,
+	}, smallNodes)
+	now = now.Add(time.Second)
+	_, _, _ = sched2.Submit(dir, TaskSubmitInput{
+		Title: "H2", NeedSlots: 2, NeedMemGB: 8.0, Priority: 90, NeedOS: "linux",
+	}, smallNodes)
+	now = now.Add(time.Second)
+	lStarve, _, _ := sched2.Submit(dir, TaskSubmitInput{
+		Title: "L-starve", NeedSlots: 1, NeedMemGB: 3.0, Priority: 10, NeedOS: "linux", AutoClaim: true,
+	}, smallNodes)
+	if lStarve.Status != "queued" {
+		t.Fatalf("expected starving backfill L(3GB) blocked when H2(8GB) waits on 10GB node, got %s", lStarve.Status)
+	}
+
+	// CEGIS check: Infeasible high-priority waiter (8 slots / 64 GB) must NOT deadlock feasible L on empty node!
+	sched3 := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	d3 := t.TempDir()
+	imp, _, _ := sched3.Submit(d3, TaskSubmitInput{
+		Title: "impossible-high", NeedSlots: 8, NeedMemGB: 64.0, Priority: 100, NeedOS: "linux",
+	}, smallNodes)
+	if imp.Status != "queued" {
+		t.Fatalf("expected impossible task queued, got %s", imp.Status)
+	}
+	now = now.Add(time.Second)
+	feas, _, _ := sched3.Submit(d3, TaskSubmitInput{
+		Title: "feasible-low", NeedSlots: 1, NeedMemGB: 2.0, Priority: 10, NeedOS: "linux", AutoClaim: true,
+	}, smallNodes)
+	if feas.Status != "claimed" {
+		t.Fatalf("infeasible high-priority waiter deadlocked feasible low-priority task: status=%s reason=%q", feas.Status, feas.WaitReason)
+	}
+}
+
+func TestComputeSchedulerAutoClaimNoPriorityQueueJump(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	sched := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	nodes := []computeNodeCapacity{
+		{
+			ID: "flash", Name: "Flash", OS: "linux", Online: true,
+			Cores: 4, MemTotalGB: 12, MemAvailGB: 8.0, Status: "idle", IdleScore: 90, // 2 slots
+		},
+	}
+
+	// T1 fills both slots with 60s TTL
+	t1, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "T1", Weight: "heavy", Priority: 50, NeedOS: "linux", AutoClaim: true, TTLSec: 60,
+	}, nodes)
+	if err != nil || t1.Status != "claimed" {
+		t.Fatalf("expected T1 claimed, got %+v err=%v", t1, err)
+	}
+	// High-priority waiter W (prio 90) queues
+	now = now.Add(10 * time.Second)
+	w, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "W-high", Weight: "heavy", Priority: 90, NeedOS: "linux",
+	}, nodes)
+	if err != nil || w.Status != "queued" {
+		t.Fatalf("expected W queued, got %+v err=%v", w, err)
+	}
+	// T1 expires; low-priority L (prio 10, AutoClaim=true) arrives -> MUST NOT steal W's slots!
+	now = now.Add(60 * time.Second)
+	l, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "L-low", Weight: "heavy", Priority: 10, NeedOS: "linux", AutoClaim: true,
+	}, nodes)
+	if err != nil {
+		t.Fatalf("submit L: %v", err)
+	}
+	if l.Status != "queued" {
+		t.Fatalf("low-priority AutoClaim task jumped queue ahead of prio 90 waiter: status=%s", l.Status)
+	}
+	_, snap := sched.EnrichNodesAndSnapshot(dir, nodes)
+	ready := snap["readyTasks"].([]ScheduledTask)
+	if len(ready) != 1 || ready[0].ID != w.ID {
+		t.Fatalf("expected high-priority waiter W promoted to ready, got %+v", ready)
+	}
+}
+
+func TestComputeSchedulerReadyClaimRejectsHotOfflineNode(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	sched := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	healthy := []computeNodeCapacity{
+		{
+			ID: "flash", Name: "Flash", OS: "linux", Online: true,
+			Cores: 8, MemTotalGB: 32, MemAvailGB: 16.0, Status: "idle", IdleScore: 90,
+		},
+	}
+
+	// Task becomes ready on flash
+	tsk, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "ready-task", Weight: "heavy", NeedOS: "linux",
+	}, healthy)
+	if err != nil || tsk.Status != "ready" || tsk.AssignedHost != "flash" {
+		t.Fatalf("expected ready on flash, got %+v err=%v", tsk, err)
+	}
+
+	// Node overheats before Claim() is called -> Claim MUST reject and requeue instead of granting lease on hot node!
+	hot := []computeNodeCapacity{
+		{
+			ID: "flash", Name: "Flash", OS: "linux", Online: true,
+			Cores: 8, MemTotalGB: 32, MemAvailGB: 16.0, Status: "hot", IdleScore: 0,
+		},
+	}
+	_, claimed, _, err := sched.Claim(dir, TaskClaimInput{AgentID: "worker-1", OS: "linux"}, hot)
+	if err != nil {
+		t.Fatalf("claim on hot node returned unexpected error: %v", err)
+	}
+	if claimed {
+		t.Fatal("Claim() granted a lease on an overheated (Status=hot) node!")
+	}
+}
+
+func TestComputeSchedulerCompleteAndHeartbeatOwnershipGuards(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	sched := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	nodes := []computeNodeCapacity{
+		{
+			ID: "flash", Name: "Flash", OS: "linux", Online: true,
+			Cores: 4, MemTotalGB: 12, MemAvailGB: 8.0, Status: "idle", IdleScore: 90,
+		},
+	}
+
+	// 1. Unclaimed "ready" task cannot be marked "done" without Force.
+	unclaimed, _, _ := sched.Submit(dir, TaskSubmitInput{
+		Title: "unclaimed", Weight: "light", NeedOS: "linux",
+	}, nodes)
+	if _, err := sched.Complete(dir, TaskCompleteInput{TaskID: unclaimed.ID, Status: "done"}, nodes); err == nil {
+		t.Fatal("expected error completing unclaimed ready task as done")
+	}
+	// Cancelling unclaimed task IS still allowed.
+	if c, err := sched.Complete(dir, TaskCompleteInput{TaskID: unclaimed.ID, Status: "cancelled"}, nodes); err != nil || c.Status != "cancelled" {
+		t.Fatalf("expected cancel of unclaimed task to succeed, got %+v err=%v", c, err)
+	}
+
+	// 2. Heartbeat rejects wrong AgentID when supplied.
+	leased, _, _ := sched.Submit(dir, TaskSubmitInput{
+		Title: "leased", Weight: "light", NeedOS: "linux", SubmittedBy: "worker-A", AutoClaim: true, TTLSec: 60,
+	}, nodes)
+	if _, err := sched.Heartbeat(dir, TaskHeartbeatInput{
+		TaskID: leased.ID, LeaseID: leased.LeaseID, AgentID: "worker-B",
+	}); err == nil {
+		t.Fatal("expected error on Heartbeat with mismatched AgentID")
+	}
+
+	// 3. After TTL expiry, stale Complete(status="done") MUST fail (not silently return nil!).
+	now = now.Add(70 * time.Second)
+	if _, err := sched.Complete(dir, TaskCompleteInput{
+		TaskID: leased.ID, LeaseID: leased.LeaseID, Status: "done",
+	}, nodes); err == nil {
+		t.Fatal("expected error when completing an expired task as done")
+	}
+
+	// 4. Duplicate idempotent Complete(status="done") with same lease succeeds with zero slot underflow.
+	t2, _, _ := sched.Submit(dir, TaskSubmitInput{
+		Title: "idempotent", Weight: "heavy", NeedOS: "linux", SubmittedBy: "worker-A", AutoClaim: true, TTLSec: 60,
+	}, nodes)
+	if _, err := sched.Complete(dir, TaskCompleteInput{TaskID: t2.ID, LeaseID: t2.LeaseID, Status: "done"}, nodes); err != nil {
+		t.Fatalf("first complete failed: %v", err)
+	}
+	if _, err := sched.Complete(dir, TaskCompleteInput{TaskID: t2.ID, LeaseID: t2.LeaseID, Status: "done"}, nodes); err != nil {
+		t.Fatalf("idempotent duplicate complete failed: %v", err)
+	}
+	enriched, _ := sched.EnrichNodesAndSnapshot(dir, nodes)
+	if enriched[0].UsedSlots != 0 || enriched[0].FreeSlots != enriched[0].MaxSlots {
+		t.Fatalf("slot accounting drifted after duplicate complete: used=%d free=%d max=%d",
+			enriched[0].UsedSlots, enriched[0].FreeSlots, enriched[0].MaxSlots)
 	}
 }

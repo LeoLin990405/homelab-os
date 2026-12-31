@@ -320,3 +320,134 @@ func TestWorkspaceActionsValidation(t *testing.T) {
 		t.Fatal("machine.upgrade should reject non-bool confirm")
 	}
 }
+
+func TestActionBusRejectsUnclaimedCompleteAndEmptySpokePoll(t *testing.T) {
+	SetPolicy(nil, nil)
+	bus := NewActionBus()
+	bus.Heartbeat("mac-1", []string{"k3s"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	// Dispatch a job; before any spoke polls, inspect its queued ID via internal state.
+	doneCh := make(chan ActionRecord, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		rec, err := bus.Dispatch(ctx, "compute.k3s_overview", nil, "admin")
+		if err != nil {
+			errCh <- err
+			return
+		}
+		doneCh <- rec
+	}()
+
+	// Wait until job is queued
+	var queuedID string
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		bus.mu.Lock()
+		if len(bus.queue) == 1 {
+			queuedID = bus.queue[0].ID
+		}
+		bus.mu.Unlock()
+		if queuedID != "" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if queuedID == "" {
+		t.Fatal("job was not queued")
+	}
+
+	// Regression for Quint v1 counterexample: empty spokeID MUST NOT complete unclaimed job!
+	if err := bus.Complete(queuedID, "", true, json.RawMessage(`{"fake":true}`), ""); !errors.Is(err, ErrSpokeMismatch) {
+		t.Fatalf("expected ErrSpokeMismatch on empty-spoke Complete of unclaimed job, got %v", err)
+	}
+	if err := bus.Complete(queuedID, "mac-1", true, json.RawMessage(`{"fake":true}`), ""); !errors.Is(err, ErrSpokeMismatch) {
+		t.Fatalf("expected ErrSpokeMismatch on Complete of unclaimed job, got %v", err)
+	}
+
+	// Empty / whitespace spokeID MUST NOT claim a job via Poll!
+	if j := bus.Poll(ctx, "   ", []string{"k3s"}, 50*time.Millisecond); j != nil {
+		t.Fatalf("empty spokeID must not claim job, got %+v", j)
+	}
+
+	// Real spoke claims with mixed-case caps & padded spokeID, and completes cleanly!
+	job := bus.Poll(ctx, " mac-1 ", []string{"K3S"}, time.Second)
+	if job == nil || job.ID != queuedID {
+		t.Fatalf("expected real spoke to claim %s, got %+v", queuedID, job)
+	}
+	if err := bus.Complete(job.ID, "MAC-1", true, json.RawMessage(`{"real":true}`), ""); err != nil {
+		t.Fatalf("expected case-normalized Complete to succeed, got %v", err)
+	}
+	select {
+	case err := <-errCh:
+		t.Fatalf("dispatch failed: %v", err)
+	case rec := <-doneCh:
+		if rec.Status != "ok" || rec.SpokeID != "mac-1" {
+			t.Fatalf("unexpected record: %+v", rec)
+		}
+	case <-ctx.Done():
+		t.Fatal("dispatch timed out")
+	}
+}
+
+func TestActionBusPurgesExpiredQueueAndAtomicCancelAgreement(t *testing.T) {
+	SetPolicy(nil, nil)
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	bus := NewActionBus()
+	bus.nowFn = func() time.Time { return now }
+	bus.Heartbeat("Mac-1", []string{"k3s"})
+
+	// Stale uppercase entry replaced deterministically by fresh lowercase heartbeat (no duplicate spokes!)
+	now = now.Add(80 * time.Second)
+	bus.Heartbeat("mac-1", []string{"k3s"})
+	if sp := bus.Spokes(); len(sp) != 1 || !sp[0].Online {
+		t.Fatalf("expected single online canonical spoke, got %+v", sp)
+	}
+
+	// Fill queue with 64 expired jobs; Dispatch MUST purge expired entries instead of returning ErrQueueFull!
+	bus.mu.Lock()
+	for i := 0; i < maxQueuedJobs; i++ {
+		j := &ActionJob{
+			ID:        newJobID(),
+			Action:    "compute.k3s_overview",
+			Deadline:  now.Add(-time.Second).UnixMilli(),
+			capability: "k3s",
+			doneCh:    make(chan struct{}),
+		}
+		bus.queue = append(bus.queue, j)
+		bus.inflight[j.ID] = j
+	}
+	bus.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	doneCh := make(chan error, 1)
+	go func() {
+		_, err := bus.Dispatch(ctx, "compute.k3s_overview", nil, "admin")
+		doneCh <- err
+	}()
+	job := bus.Poll(ctx, "mac-1", []string{"k3s"}, time.Second)
+	if job == nil {
+		t.Fatal("expected new job after expired queue purge")
+	}
+	if err := bus.Complete(job.ID, "mac-1", true, json.RawMessage(`{"ok":true}`), ""); err != nil {
+		t.Fatalf("complete failed: %v", err)
+	}
+	if err := <-doneCh; err != nil {
+		t.Fatalf("dispatch failed after expired purge: %v", err)
+	}
+
+	// Atomic cancelJob agreement: after Complete() wins, cancelJob MUST return false (no timeout split-brain).
+	bus.mu.Lock()
+	j2 := &ActionJob{ID: "act_atomic", claimedBy: "mac-1", doneCh: make(chan struct{})}
+	bus.inflight[j2.ID] = j2
+	bus.mu.Unlock()
+	if err := bus.Complete(j2.ID, "mac-1", true, json.RawMessage(`{}`), ""); err != nil {
+		t.Fatalf("complete j2: %v", err)
+	}
+	if bus.cancelJob(j2.ID) {
+		t.Fatal("cancelJob returned true after Complete already won")
+	}
+}
