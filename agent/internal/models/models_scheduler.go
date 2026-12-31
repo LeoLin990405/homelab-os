@@ -118,10 +118,11 @@ func defaultM5ResidentLanes() []ModelRouteLane {
 		},
 		{
 			ID: "voice_dictation", Name: "语音听写与润色", Priority: 90,
-			Apps: []string{"Blurt"}, Description: "实时语音转写与文本润色，固定划入 M5 L0 4GB 底座",
+			Apps: []string{"Blurt"}, Description: "Stage 1 双中文小 ASR 优先走 M4a 异构并行，释放 M5 显存；离线时自动回退 M5 本机",
 			Targets: []ModelRouteTarget{
-				{NodeID: "m5", EngineID: "blurt-mlx-asr", Model: "qwen3-asr-1.7b-mlx + gemma4-e4b", Endpoint: "local://blurt-mlx", Tier: "L0_resident", Workload: "interactive", EstimatedVRAMGB: 4, Note: "M5 MLX 低延迟常驻"},
-				{NodeID: "cloud", EngineID: "dashscope", Model: "qwen-audio-3.0-asr-flash", Endpoint: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Tier: "cloud", Note: "云端 ASR 回退"},
+				{NodeID: "m4a", EngineID: "dual-asr-18090", Model: "Qwen3-ASR-1.7B-4bit + Fun-ASR-Nano-2512", Endpoint: "http://100.94.112.1:18090/v1/asr/dual", Tier: "L0_resident", Workload: "interactive", EstimatedVRAMGB: 4.6, Note: "M4a 24x7 双中文小 ASR (MLX GPU + ONNX CPU 并行)"},
+				{NodeID: "m5", EngineID: "blurt-mlx-asr", Model: "qwen3-asr-1.7b-mlx + gemma4-e4b", Endpoint: "local://blurt-mlx", Tier: "L0_resident", Workload: "interactive", EstimatedVRAMGB: 4, Note: "脱离内网时回退 M5 本机"},
+				{NodeID: "cloud", EngineID: "dashscope", Model: "qwen-audio-3.0-asr-flash", Endpoint: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Tier: "cloud", Note: "Stage 3 疑难句云端补强"},
 			},
 		},
 	}

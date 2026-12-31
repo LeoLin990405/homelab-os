@@ -192,6 +192,8 @@ def friendly_app_name(cmd: str) -> str:
         return "lance-corpus 语料向量化"
     if "memfw" in low:
         return "memfw 记忆检索"
+    if "small-model-hub" in low:
+        return "M4a 双中文 ASR 中枢"
     if "sensenova" in low:
         return "Conductor 决策引擎"
     if "omlx" in low:
@@ -592,6 +594,62 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                 "rssMb": pinfo["rssMb"],
                 "cpuPct": pinfo["cpu"],
             })
+        elif "small-model-hub" in low and "server.py" in low:
+            eng_port = 0
+            for lpid, _, _, lport in listeners:
+                if lpid == pid:
+                    eng_port = lport
+                    break
+            if not eng_port:
+                eng_port = 18090
+            eng_id = f"dual-asr-{eng_port}"
+            if eng_id in seen_engine_ids:
+                continue
+            seen_engine_ids.add(eng_id)
+            watched_ports[eng_port] = eng_id
+            hjson, ms, herr = http_get_json(f"http://127.0.0.1:{eng_port}/health", timeout=2.5)
+            rss_gb = round(pinfo["rssMb"] / 1024.0, 2)
+            model_names = [
+                m.get("name", "") for m in (hjson.get("models") or []) if isinstance(m, dict) and m.get("name")
+            ] if isinstance(hjson, dict) else []
+            if not model_names:
+                model_names = ["Qwen3-ASR-1.7B-4bit", "Fun-ASR-Nano-2512-int8"]
+            loaded_ok = bool(isinstance(hjson, dict) and hjson.get("loaded"))
+            engines.append({
+                "id": eng_id,
+                "kind": "asr",
+                "label": "双中文 ASR 中枢 (Stage 1)",
+                "endpoint": f"http://100.94.112.1:{eng_port}/v1/asr/dual",
+                "port": eng_port,
+                "pid": pid,
+                "status": "degraded" if (herr or not loaded_ok) else "online",
+                "latencyMs": ms,
+                "rssMb": pinfo["rssMb"],
+                "cpuPct": pinfo["cpu"],
+                "loadedCount": len(model_names) if loaded_ok else 0,
+                "installedCount": len(model_names),
+                "installedModels": model_names,
+                "error": herr,
+            })
+            if loaded_ok:
+                loaded_models.append({
+                    "engineId": eng_id,
+                    "engineKind": "asr",
+                    "name": "Qwen3-ASR-1.7B + Fun-ASR-Nano-2512",
+                    "vramGb": rss_gb,
+                    "processor": "MLX Metal + ONNX CPU 并行",
+                    "callerHint": "Blurt Stage 1 双中文 ASR",
+                })
+                active_callers.append({
+                    "appName": "Blurt Stage 1 双路听写",
+                    "pid": pid,
+                    "engineId": eng_id,
+                    "port": eng_port,
+                    "modelName": "Qwen3-ASR-1.7B + Fun-ASR-Nano-2512",
+                    "state": "active" if pinfo["cpu"] >= 2.0 else "preload",
+                    "rssMb": pinfo["rssMb"],
+                    "cpuPct": pinfo["cpu"],
+                })
         elif ("sensenova" in low and ("decision" in low or "serve" in low or "uvicorn" in low or "8095" in low)) and "ollama" not in low:
             eng_port = 0
             for lpid, _, _, lport in listeners:
