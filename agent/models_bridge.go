@@ -65,3 +65,11 @@ func ExecuteCoolerModelAction(ctx context.Context, bus *cp.ActionBus, req ModelA
 func ExecuteCoolerPolicyAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
 	return models.ExecuteCoolerPolicyAction(ctx, bus, req, actorLabel)
 }
+
+func ExecuteCoolingSynergyAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
+	return models.ExecuteCoolingSynergyAction(ctx, bus, req, actorLabel)
+}
+
+func ExecuteInternalFanAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
+	return models.ExecuteInternalFanAction(ctx, bus, req, actorLabel)
+}

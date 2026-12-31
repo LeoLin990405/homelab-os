@@ -94,8 +94,11 @@ func TestAliasesCorruptBackupAndWriteLockout(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	a := &Agent{life: agentLifecycle{cfg: Config{DataDir: dir}, ctx: ctx, cancel: cancel}, clients: agentClientIdentity{aliases: map[string]string{}}}
+	t.Cleanup(func() {
+		cancel()
+		a.life.workers.Wait()
+	})
 	a.loadAliases()
 
 	if !a.clients.aliasesCorrupt.Load() {

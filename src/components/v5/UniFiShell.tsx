@@ -83,7 +83,7 @@ const NETWORK_DOMAIN_MODULES: readonly V5Module[] = [
   "timeline",
 ];
 
-// 7-Domain Middle-Platform OS Navigation Rail (Command / Data / Memory / Compute & Tasks / Devices & Portal / Network / AI)
+// 8-Domain Middle-Platform OS Navigation Rail (Command / M5 Local / Data / Memory / Compute & Tasks / Devices & Portal / Network / AI)
 const RAIL_DOMAINS: Array<{
   id: V5Module;
   label: string;
@@ -91,6 +91,7 @@ const RAIL_DOMAINS: Array<{
   matches: (mod: V5Module, tab?: string) => boolean;
 }> = [
   { id: "overview", label: tr("总控台"), icon: IconHome, matches: (m) => m === "overview" },
+  { id: "local", label: tr("M5 本机"), icon: IconLaptop, matches: (m) => m === "local" },
   { id: "drive", label: tr("数据中心"), icon: IconHardDrive, matches: (m) => m === "drive" },
   { id: "memory", label: tr("记忆工作台"), icon: IconLayers, matches: (m) => m === "memory" },
   {
@@ -103,7 +104,7 @@ const RAIL_DOMAINS: Array<{
     id: "machines",
     label: tr("设备与工作台"),
     icon: IconLaptop,
-    matches: (m, t) => m === "local" || m === "portal" || (m === "machines" && t !== "updates"),
+    matches: (m, t) => m === "portal" || (m === "machines" && t !== "updates"),
   },
   { id: "topology", label: tr("网络与出口"), icon: IconGlobe, matches: (m) => NETWORK_DOMAIN_MODULES.includes(m) },
   { id: "ai", label: tr("AI 控制面"), icon: IconGrid, matches: (m) => m === "ai" },

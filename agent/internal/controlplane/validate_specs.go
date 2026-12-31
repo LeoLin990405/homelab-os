@@ -265,13 +265,19 @@ func thermalSpecs() []ActionSpec {
 				if op == "" {
 					op = "status"
 				}
-				if !slices.Contains([]string{"status", "mode", "policy", "ensure", "restart"}, op) {
+				if !slices.Contains([]string{"status", "mode", "policy", "synergy", "ensure", "restart"}, op) {
 					return errors.New("op must be status, mode, policy, ensure, or restart")
 				}
 				if op == "mode" {
 					m := strings.ToLower(strArg(args, "mode"))
 					if !slices.Contains([]string{"conservative", "strong", "const", "weak", "3stage-conservative", "3stage-strong"}, m) {
 						return errors.New("mode must be conservative, strong, const, weak, 3stage-conservative, or 3stage-strong")
+					}
+				}
+				if op == "synergy" {
+					m := strings.ToLower(strArg(args, "mode"))
+					if !slices.Contains([]string{"eco", "boost", "max", "auto"}, m) {
+						return errors.New("synergy mode must be eco, boost, max, or auto")
 					}
 				}
 				return nil

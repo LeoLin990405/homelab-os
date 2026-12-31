@@ -1233,7 +1233,9 @@ export interface ModelRouteDecision {
 
 export interface ModelNodeCoolingPolicy {
   autoEnabled: boolean;
+  fanLinkEnabled?: boolean;
   boostTempC: number;
+  maxTempC?: number;
   cooldownTempC: number;
   boostLoad1: number;
   boostLoadMinTempC?: number;
@@ -1242,6 +1244,45 @@ export interface ModelNodeCoolingPolicy {
   dewGuardDeltaC: number;
   manualHoldSec?: number;
   updatedAt?: number;
+}
+
+export interface ModelNodeFanChannel {
+  id: number;
+  rpm: number;
+  minRpm: number;
+  maxRpm: number;
+  targetRpm: number;
+  mode: string;
+  duty: number;
+}
+
+export interface ModelNodeInternalFan {
+  available: boolean;
+  daemon?: boolean;
+  policy?: string;
+  source?: string;
+  remainingSec?: number;
+  autoGuard?: boolean;
+  cpuAvgC?: number;
+  cpuMaxC?: number;
+  batteryTempC?: number;
+  fans?: ModelNodeFanChannel[];
+  error?: string;
+}
+
+export interface ModelNodeMemoryDetail {
+  activeGb: number;
+  wiredGb: number;
+  compressedGb: number;
+  cachedGb: number;
+  inactiveGb?: number;
+}
+
+export interface ModelNodeTopProcess {
+  name: string;
+  pid: number;
+  rssGb: number;
+  cpuPct: number;
 }
 
 export interface ModelNodeCoolingEvent {
@@ -1290,6 +1331,7 @@ export interface ModelNodeCoolingTelemetry {
   powerPct?: number;
   dewDeltaC?: number;
   sampledAt?: number;
+  internalFan?: ModelNodeInternalFan;
   auto?: ModelNodeCoolingAuto;
 }
 
@@ -1316,6 +1358,8 @@ export interface ModelNodeSnapshot {
   anomalies: ModelAnomaly[];
   gpuBudget?: ModelGPUBudget;
   cooling?: ModelNodeCoolingTelemetry;
+  memoryDetail?: ModelNodeMemoryDetail;
+  topProcesses?: ModelNodeTopProcess[];
 }
 
 export interface ModelFleetSummary {
@@ -1434,6 +1478,8 @@ export function runModelAction(payload: {
     | "unload_ollama"
     | "set_cooler_mode"
     | "set_cooler_policy"
+    | "set_cooling_synergy"
+    | "set_fan_mode"
     | "swap_lane_primary"
     | "reset_policy"
     | "clear_route_history";
@@ -1442,15 +1488,23 @@ export function runModelAction(payload: {
   model?: string;
   laneId?: string;
   autoEnabled?: boolean;
+  fanLinkEnabled?: boolean;
   boostTempC?: number;
+  maxTempC?: number;
   cooldownTempC?: number;
   boostLoad1?: number;
   dewGuardDeltaC?: number;
+  ttlMin?: number;
   clearHold?: boolean;
 }): Promise<ModelActionResult> {
+  const slow =
+    payload.action === "set_cooler_mode" ||
+    payload.action === "set_cooler_policy" ||
+    payload.action === "set_cooling_synergy" ||
+    payload.action === "set_fan_mode";
   return httpPost<ModelActionResult>("/api/v2/models/action", payload as unknown as Record<string, unknown>, {
     credentials: "same-origin",
-    timeoutMs: payload.action === "set_cooler_mode" || payload.action === "set_cooler_policy" ? 22000 : 10000,
+    timeoutMs: slow ? 22000 : 10000,
   });
 }
 

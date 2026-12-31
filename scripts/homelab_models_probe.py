@@ -107,6 +107,21 @@ def sample_macos_resources() -> dict[str, Any]:
         total_gb = int(mem_bytes_str) / (1024**3)
         out["memoryTotalGb"] = round(total_gb, 1)
 
+    vm_txt = run_cmd(["vm_stat"], timeout=3.0)
+    if vm_txt:
+        m_pg = re.search(r"page size of (\d+) bytes", vm_txt)
+        pg = int(m_pg.group(1)) if m_pg else 16384
+        def _vm_gb(label: str) -> float:
+            m = re.search(rf"{re.escape(label)}:\s+(\d+)\.", vm_txt)
+            return round((int(m.group(1)) * pg) / (1024**3), 2) if m else 0.0
+        out["memoryDetail"] = {
+            "activeGb": _vm_gb("Pages active"),
+            "wiredGb": _vm_gb("Pages wired down"),
+            "compressedGb": _vm_gb("Pages occupied by compressor"),
+            "cachedGb": _vm_gb("File-backed pages"),
+            "inactiveGb": _vm_gb("Pages inactive"),
+        }
+
     swap_txt = run_cmd(["sysctl", "-n", "vm.swapusage"])
     m_swap = re.search(r"used\s*=\s*([0-9.]+)([MG])", swap_txt)
     if m_swap:
@@ -871,12 +886,21 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
 
     gpu_budget = collect_gpu_budget(node_id, loaded_models)
     cooling = collect_tempmonitor_cooling()
+    auto_res = run_cooler_auto_tick(
+        cpu_load=float(res.get("cpuLoad1", 0.0) or 0.0),
+        active_heavy=int(gpu_budget.get("activeHeavy", 0) or 0),
+    )
+    if not cooling and auto_res and isinstance(auto_res.get("internalFan"), dict):
+        cooling = {
+            "source": "homelab-fanctl",
+            "deviceName": "M5 本机双风扇 (SMC)",
+            "connected": False,
+            "sampledAt": int(time.time() * 1000),
+        }
     if cooling:
-        auto_res = run_cooler_auto_tick(
-            cpu_load=float(res.get("cpuLoad1", 0.0) or 0.0),
-            active_heavy=int(gpu_budget.get("activeHeavy", 0) or 0),
-        )
         if auto_res:
+            if isinstance(auto_res.get("internalFan"), dict):
+                cooling["internalFan"] = auto_res.pop("internalFan")
             cooling["auto"] = auto_res
         if cooling.get("connected") and cooling.get("dewDeltaC", 0.0) >= 7.0:
             anomalies.append({
@@ -907,6 +931,23 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                 "summary": f"CPU 最高 {cooling['cpuHottestC']}°C / GPU 最高 {cooling['gpuHottestC']}°C，水温 {cooling.get('waterTempC', 0)}°C",
             })
 
+    top_procs: list[dict[str, Any]] = []
+    for p in sorted(procs.values(), key=lambda x: float(x.get("rssMb") or 0.0), reverse=True)[:8]:
+        rss_gb = round(float(p.get("rssMb") or 0.0) / 1024.0, 2)
+        if rss_gb < 0.05:
+            continue
+        raw_cmd = str(p.get("cmd") or "")
+        name = friendly_app_name(raw_cmd)
+        if not name:
+            exe = os.path.basename(raw_cmd.split()[0]) if raw_cmd.split() else f"pid-{p['pid']}"
+            name = exe[:42]
+        top_procs.append({
+            "name": name,
+            "pid": int(p["pid"]),
+            "rssGb": rss_gb,
+            "cpuPct": round(float(p.get("cpu") or 0.0), 1),
+        })
+
     snap_out = {
         "nodeId": node_id,
         "hostName": host_name,
@@ -921,6 +962,7 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
         "recentCalls": recent_calls[:20],
         "anomalies": anomalies,
         "gpuBudget": gpu_budget,
+        "topProcesses": top_procs[:6],
     }
     if cooling:
         snap_out["cooling"] = cooling
@@ -1074,6 +1116,7 @@ def run_cooler_auto_tick(cpu_load: float, active_heavy: int) -> dict[str, Any] |
             "lastSwitchMode": str(doc.get("lastSwitchMode") or ""),
             "lastSwitchReason": str(doc.get("lastSwitchReason") or ""),
             "policy": doc.get("policy") if isinstance(doc.get("policy"), dict) else None,
+            "internalFan": doc.get("internalFan") if isinstance(doc.get("internalFan"), dict) else None,
             "recentEvents": doc.get("recentEvents") if isinstance(doc.get("recentEvents"), list) else [],
         }
     except Exception:

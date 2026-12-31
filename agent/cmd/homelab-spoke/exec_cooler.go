@@ -58,6 +58,15 @@ func (c spokeConfig) execCoolerControl(ctx context.Context, args map[string]any)
 			return nil, fmt.Errorf("unsupported cooler mode: %q", mode)
 		}
 		cmdArgs = []string{"mode", mode, "--json"}
+	case "synergy":
+		preset := strings.ToLower(strings.TrimSpace(strField(args, "mode")))
+		if !slices.Contains([]string{"eco", "boost", "max", "auto"}, preset) {
+			return nil, fmt.Errorf("unsupported cooler synergy preset: %q", preset)
+		}
+		cmdArgs = []string{"synergy", preset, "--json"}
+		if ttl, ok := coolerFloatField(args, "ttlMin"); ok && ttl >= 5 && ttl <= 120 {
+			cmdArgs = append(cmdArgs, "--ttl", fmt.Sprintf("%d", int(ttl)))
+		}
 	case "policy":
 		cmdArgs = []string{"policy", "--json"}
 		if v, ok := args["autoEnabled"].(bool); ok {
@@ -67,8 +76,18 @@ func (c spokeConfig) execCoolerControl(ctx context.Context, args map[string]any)
 				cmdArgs = append(cmdArgs, "--auto", "off")
 			}
 		}
-		if v, ok := coolerFloatField(args, "boostTempC"); ok && v >= 55 && v <= 92 {
+		if v, ok := args["fanLinkEnabled"].(bool); ok {
+			if v {
+				cmdArgs = append(cmdArgs, "--fan-link", "on")
+			} else {
+				cmdArgs = append(cmdArgs, "--fan-link", "off")
+			}
+		}
+		if v, ok := coolerFloatField(args, "boostTempC"); ok && v >= 52 && v <= 90 {
 			cmdArgs = append(cmdArgs, "--boost-temp", fmt.Sprintf("%.1f", v))
+		}
+		if v, ok := coolerFloatField(args, "maxTempC"); ok && v >= 60 && v <= 96 {
+			cmdArgs = append(cmdArgs, "--max-temp", fmt.Sprintf("%.1f", v))
 		}
 		if v, ok := coolerFloatField(args, "cooldownTempC"); ok && v >= 38 && v <= 85 {
 			cmdArgs = append(cmdArgs, "--cooldown-temp", fmt.Sprintf("%.1f", v))

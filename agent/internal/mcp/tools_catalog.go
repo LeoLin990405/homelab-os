@@ -446,7 +446,7 @@ var allTools = []scopedTool{
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"action": map[string]any{"type": "string", "enum": []string{"unload_ollama", "set_cooler_mode", "set_cooler_policy", "swap_lane_primary", "reset_policy", "clear_route_history"}},
+				"action": map[string]any{"type": "string", "enum": []string{"unload_ollama", "set_cooler_mode", "set_cooler_policy", "set_cooling_synergy", "set_fan_mode", "swap_lane_primary", "reset_policy", "clear_route_history"}},
 				"nodeId": map[string]any{"type": "string", "enum": []string{"m5", "m4a"}},
 				"port":   map[string]any{"type": "integer", "enum": []int{11444, 11434}},
 				"model":  map[string]any{"type": "string", "maxLength": 128},

@@ -17,16 +17,19 @@ import (
 
 // ModelActionRequest describes a whitelisted safe control action on fleet local models.
 type ModelActionRequest struct {
-	Action         string  `json:"action"` // unload_ollama | swap_lane_primary | reset_policy | clear_route_history | set_cooler_mode | set_cooler_policy
+	Action         string  `json:"action"` // unload_ollama | swap_lane_primary | reset_policy | clear_route_history | set_cooler_mode | set_cooler_policy | set_cooling_synergy | set_fan_mode
 	NodeID         string  `json:"nodeId,omitempty"`
 	Port           int     `json:"port,omitempty"`
 	Model          string  `json:"model,omitempty"`
 	LaneID         string  `json:"laneId,omitempty"`
 	AutoEnabled    *bool   `json:"autoEnabled,omitempty"`
+	FanLinkEnabled *bool   `json:"fanLinkEnabled,omitempty"`
 	BoostTempC     float64 `json:"boostTempC,omitempty"`
+	MaxTempC       float64 `json:"maxTempC,omitempty"`
 	CooldownTempC  float64 `json:"cooldownTempC,omitempty"`
 	BoostLoad1     float64 `json:"boostLoad1,omitempty"`
 	DewGuardDeltaC float64 `json:"dewGuardDeltaC,omitempty"`
+	TTLMin         int     `json:"ttlMin,omitempty"`
 	ClearHold      bool    `json:"clearHold,omitempty"`
 }
 
@@ -267,8 +270,14 @@ func ExecuteCoolerPolicyAction(ctx context.Context, bus *cp.ActionBus, req Model
 	if req.AutoEnabled != nil {
 		args["autoEnabled"] = *req.AutoEnabled
 	}
+	if req.FanLinkEnabled != nil {
+		args["fanLinkEnabled"] = *req.FanLinkEnabled
+	}
 	if req.BoostTempC > 0 {
 		args["boostTempC"] = req.BoostTempC
+	}
+	if req.MaxTempC > 0 {
+		args["maxTempC"] = req.MaxTempC
 	}
 	if req.CooldownTempC > 0 {
 		args["cooldownTempC"] = req.CooldownTempC
@@ -304,5 +313,68 @@ func ExecuteCoolerPolicyAction(ctx context.Context, bus *cp.ActionBus, req Model
 		Action:  "set_cooler_policy",
 		NodeID:  nodeKey,
 		Message: msg,
+	}, nil
+}
+
+// ExecuteCoolingSynergyAction switches M5 internal dual fans + external liquid cooler together.
+func ExecuteCoolingSynergyAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
+	if bus == nil {
+		return ModelActionResult{}, errors.New("action bus unavailable")
+	}
+	nodeKey := strings.ToLower(strings.TrimSpace(req.NodeID))
+	if nodeKey == "" {
+		nodeKey = "m5"
+	}
+	preset := strings.ToLower(strings.TrimSpace(req.Model))
+	if !slices.Contains([]string{"eco", "boost", "max", "auto"}, preset) {
+		return ModelActionResult{}, fmt.Errorf("unsupported synergy preset %q (allowed: eco, boost, max, auto)", req.Model)
+	}
+	args := map[string]any{"host": nodeKey, "op": "synergy", "mode": preset}
+	if req.TTLMin >= 5 && req.TTLMin <= 120 {
+		args["ttlMin"] = req.TTLMin
+	}
+	rec, err := bus.Dispatch(ctx, "cooler.control", args, actorLabel)
+	if err != nil {
+		return ModelActionResult{}, fmt.Errorf("双冷协同切档失败: %w", err)
+	}
+	msg := fmt.Sprintf("已下发 %s 双冷协同场景 (%s)", strings.ToUpper(nodeKey), preset)
+	var payload struct {
+		Message string `json:"message"`
+	}
+	if len(rec.Result) > 0 && json.Unmarshal(rec.Result, &payload) == nil && strings.TrimSpace(payload.Message) != "" {
+		msg = payload.Message
+	}
+	return ModelActionResult{OK: true, Action: "set_cooling_synergy", NodeID: nodeKey, Model: preset, Message: msg}, nil
+}
+
+// ExecuteInternalFanAction controls M5 internal AppleSMC dual fans via thermal.fan_control.
+func ExecuteInternalFanAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
+	if bus == nil {
+		return ModelActionResult{}, errors.New("action bus unavailable")
+	}
+	nodeKey := strings.ToLower(strings.TrimSpace(req.NodeID))
+	if nodeKey == "" {
+		nodeKey = "m5"
+	}
+	mode := strings.ToLower(strings.TrimSpace(req.Model))
+	if !slices.Contains([]string{"auto", "boost", "max"}, mode) {
+		return ModelActionResult{}, fmt.Errorf("unsupported fan mode %q (allowed: auto, boost, max)", req.Model)
+	}
+	args := map[string]any{"host": nodeKey, "mode": mode}
+	if req.TTLMin >= 5 && req.TTLMin <= 120 {
+		args["ttlMin"] = req.TTLMin
+	} else if mode != "auto" {
+		args["ttlMin"] = 45
+	}
+	if _, err := bus.Dispatch(ctx, "thermal.fan_control", args, actorLabel); err != nil {
+		return ModelActionResult{}, fmt.Errorf("本机风扇控制失败: %w", err)
+	}
+	label := map[string]string{"auto": "自动静音", "boost": "增压排风", "max": "满速 7826 RPM"}[mode]
+	return ModelActionResult{
+		OK:      true,
+		Action:  "set_fan_mode",
+		NodeID:  nodeKey,
+		Model:   mode,
+		Message: fmt.Sprintf("已切换 %s 本机双风扇为 %s (%s)", strings.ToUpper(nodeKey), label, strings.ToUpper(mode)),
 	}, nil
 }

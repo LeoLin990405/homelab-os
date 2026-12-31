@@ -132,10 +132,12 @@ type ModelGPUBudget struct {
 	Waiters                []ModelGPUWaiter   `json:"waiters"`
 }
 
-// ModelNodeCoolingPolicy captures thresholds for M5 load×temperature auto-cooling.
+// ModelNodeCoolingPolicy captures thresholds for M5 dual-cooling (internal fan × liquid cooler) linkage.
 type ModelNodeCoolingPolicy struct {
 	AutoEnabled         bool    `json:"autoEnabled"`
+	FanLinkEnabled      *bool   `json:"fanLinkEnabled,omitempty"`
 	BoostTempC          float64 `json:"boostTempC"`
+	MaxTempC            float64 `json:"maxTempC,omitempty"`
 	CooldownTempC       float64 `json:"cooldownTempC"`
 	BoostLoad1          float64 `json:"boostLoad1"`
 	BoostLoadMinTempC   float64 `json:"boostLoadMinTempC,omitempty"`
@@ -144,6 +146,49 @@ type ModelNodeCoolingPolicy struct {
 	DewGuardDeltaC      float64 `json:"dewGuardDeltaC"`
 	ManualHoldSec       int     `json:"manualHoldSec,omitempty"`
 	UpdatedAt           int64   `json:"updatedAt,omitempty"`
+}
+
+// ModelNodeFanChannel describes one hardware fan channel reported by AppleSMC / homelab-fanctl.
+type ModelNodeFanChannel struct {
+	ID        int    `json:"id"`
+	RPM       int    `json:"rpm"`
+	MinRPM    int    `json:"minRpm"`
+	MaxRPM    int    `json:"maxRpm"`
+	TargetRPM int    `json:"targetRpm"`
+	Mode      string `json:"mode"`
+	Duty      int    `json:"duty"`
+}
+
+// ModelNodeInternalFan captures M5 internal dual-fan SMC status & homelab-fanctl daemon policy.
+type ModelNodeInternalFan struct {
+	Available    bool                  `json:"available"`
+	Daemon       bool                  `json:"daemon,omitempty"`
+	Policy       string                `json:"policy,omitempty"` // auto | boost | max
+	Source       string                `json:"source,omitempty"`
+	RemainingSec int                   `json:"remainingSec,omitempty"`
+	AutoGuard    bool                  `json:"autoGuard,omitempty"`
+	CPUAvgC      float64               `json:"cpuAvgC,omitempty"`
+	CPUMaxC      float64               `json:"cpuMaxC,omitempty"`
+	BatteryTempC float64               `json:"batteryTempC,omitempty"`
+	Fans         []ModelNodeFanChannel `json:"fans,omitempty"`
+	Error        string                `json:"error,omitempty"`
+}
+
+// ModelNodeMemoryDetail breaks down Apple Silicon unified memory pages from vm_stat.
+type ModelNodeMemoryDetail struct {
+	ActiveGB     float64 `json:"activeGb"`
+	WiredGB      float64 `json:"wiredGb"`
+	CompressedGB float64 `json:"compressedGb"`
+	CachedGB     float64 `json:"cachedGb"`
+	InactiveGB   float64 `json:"inactiveGb,omitempty"`
+}
+
+// ModelNodeTopProcess identifies one top memory-consuming process on a workstation node.
+type ModelNodeTopProcess struct {
+	Name   string  `json:"name"`
+	PID    int     `json:"pid"`
+	RSSGB  float64 `json:"rssGb"`
+	CPUPct float64 `json:"cpuPct"`
 }
 
 // ModelNodeCoolingEvent records one auto or manual cooler mode transition.
@@ -195,6 +240,7 @@ type ModelNodeCoolingTelemetry struct {
 	PowerPct    int                   `json:"powerPct,omitempty"`
 	DewDeltaC   float64               `json:"dewDeltaC,omitempty"`
 	SampledAt   int64                 `json:"sampledAt,omitempty"`
+	InternalFan *ModelNodeInternalFan `json:"internalFan,omitempty"`
 	Auto        *ModelNodeCoolingAuto `json:"auto,omitempty"`
 }
 
@@ -222,6 +268,8 @@ type ModelNodeSnapshot struct {
 	Anomalies      []ModelAnomaly             `json:"anomalies"`
 	GPUBudget      *ModelGPUBudget            `json:"gpuBudget,omitempty"`
 	Cooling        *ModelNodeCoolingTelemetry `json:"cooling,omitempty"`
+	MemoryDetail   *ModelNodeMemoryDetail     `json:"memoryDetail,omitempty"`
+	TopProcesses   []ModelNodeTopProcess      `json:"topProcesses,omitempty"`
 }
 
 // ModelFleetSummary aggregates fleet-wide local model health metrics.

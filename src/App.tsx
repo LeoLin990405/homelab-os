@@ -181,26 +181,39 @@ function resolveDomainTopTabs(route: AppRoute): { tabs: TopTabItem[]; activeTab:
             : "dom:docker-compute",
     };
   }
-  // Devices & Workspace Domain (machines + portal + local)
-  if (mod === "machines" || mod === "local" || mod === "portal") {
+  // Dedicated M5 Local Workstation Domain (Dual-Cooling / Memory / Models / System)
+  if (mod === "local") {
+    return {
+      tabs: [
+        { id: "dom:local-overview", label: tr("总览与双冷温控") },
+        { id: "dom:local-models", label: tr("本地模型与内存") },
+        { id: "dom:local-system", label: tr("系统与服务") },
+      ],
+      activeTab:
+        route.tab === "models"
+          ? "dom:local-models"
+          : route.tab === "system"
+            ? "dom:local-system"
+            : "dom:local-overview",
+    };
+  }
+  // Devices & Workspace Domain (machines + portal)
+  if (mod === "machines" || mod === "portal") {
     return {
       tabs: [
         { id: "dom:machines", label: tr("全网机器") },
         { id: "dom:portal", label: tr("系统工作台") },
         { id: "dom:desktop", label: tr("远程桌面") },
         { id: "dom:energy", label: tr("功耗与用电") },
-        { id: "dom:local", label: tr("本机状态") },
       ],
       activeTab:
         mod === "portal"
           ? "dom:portal"
-          : mod === "local"
-            ? "dom:local"
-            : route.tab === "desktop"
-              ? "dom:desktop"
-              : route.tab === "energy"
-                ? "dom:energy"
-                : "dom:machines",
+          : route.tab === "desktop"
+            ? "dom:desktop"
+            : route.tab === "energy"
+              ? "dom:energy"
+              : "dom:machines",
     };
   }
   // Memory Workspace Domain (Standalone memfw Candidates / Vault / Vector Pipeline)
@@ -355,6 +368,8 @@ const ActiveModuleView = memo(function ActiveModuleView({
     case "local":
       return (
         <LocalHostView
+          subTab={route.tab}
+          onSelectSubTab={(t) => onSelectTab(t)}
           onOpenMachine={(id) => onOpenMachine(id)}
           onOpenMachines={() => onSelectModule("machines")}
           onOpenTerminal={(id) => onOpenTerminal(id)}
@@ -625,8 +640,16 @@ export function App() {
         openMachine(null);
         return;
       }
-      if (tabId === "dom:local") {
-        selectModule("local");
+      if (tabId === "dom:local" || tabId === "dom:local-overview") {
+        navigate({ module: "local", tab: "overview", clientId: null, machineId: null });
+        return;
+      }
+      if (tabId === "dom:local-models") {
+        navigate({ module: "local", tab: "models", clientId: null, machineId: null });
+        return;
+      }
+      if (tabId === "dom:local-system") {
+        navigate({ module: "local", tab: "system", clientId: null, machineId: null });
         return;
       }
       if (tabId === "dom:portal") {
