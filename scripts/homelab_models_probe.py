@@ -873,7 +873,7 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
     cooling = collect_tempmonitor_cooling()
     if cooling:
         auto_res = run_cooler_auto_tick(
-            cpu_load=float(mem.get("cpuLoad1", 0.0) or 0.0),
+            cpu_load=float(res.get("cpuLoad1", 0.0) or 0.0),
             active_heavy=int(gpu_budget.get("activeHeavy", 0) or 0),
         )
         if auto_res:
