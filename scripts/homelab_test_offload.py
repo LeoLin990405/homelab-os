@@ -471,6 +471,36 @@ def ps_encoded_command(script: str) -> str:
     return f"powershell -NoProfile -NonInteractive -EncodedCommand {b64}"
 
 
+def manage_flash_boost(
+    action: str,
+    ssh_alias: str,
+    lease_id: str,
+    ttl: int = 600,
+    pct: int = 75,
+    reason: str = "compute-offload",
+) -> bool:
+    """Best-effort refcounted on-demand CPU turbo boost for All-Flash NAS (flash)."""
+    safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", lease_id)[:64] or "offload"
+    if action == "acquire":
+        remote = (
+            f"sudo -n /usr/local/bin/flash-cpu-boost acquire {shlex.quote(safe_id)} "
+            f"--ttl {int(max(60, min(7200, ttl)))} --pct {int(max(60, min(95, pct)))} "
+            f"--reason {shlex.quote(reason[:80])}"
+        )
+    else:
+        remote = f"sudo -n /usr/local/bin/flash-cpu-boost release {shlex.quote(safe_id)}"
+    try:
+        r = subprocess.run(
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", ssh_alias, remote],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
 def sleep_elastic_host(host: str, is_win: bool, client: HomelabMCPClient | None = None) -> None:
     if client is not None:
         try:
@@ -640,6 +670,30 @@ def auto_detect_format(cmd: str, explicit: str) -> str:
     return "generic"
 
 
+def with_pytest_junit(cmd: str, junit_path: str) -> tuple[str, bool]:
+    """Add --junitxml to a single pytest command, reaching inside a "(...)" wrapper.
+
+    homelab-ci-local wraps every step in parentheses, and bash rejects anything appended
+    after ")". Commands where a trailing flag could land elsewhere (pipes, redirects,
+    comments, several commands) are returned unchanged; the caller then reads the counts
+    from pytest's text output.
+    """
+    # Same length as cmd, with quoted text blanked out, so only real shell operators remain.
+    bare = re.sub(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"", lambda m: "_" * len(m.group()), cmd, flags=re.S)
+    start, end = 0, len(cmd)
+    while True:
+        while start < end and bare[start].isspace():
+            start += 1
+        while end > start and bare[end - 1].isspace():
+            end -= 1
+        if end - start < 2 or bare[start] != "(" or bare[end - 1] != ")":
+            break
+        start, end = start + 1, end - 1
+    if "--junitxml" in cmd or start == end or re.search(r"[()<>&|;#`'\"\n]", bare[start:end]):
+        return cmd, False
+    return f"{cmd[start:end]} --junitxml={shlex.quote(junit_path)}", True
+
+
 def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
     repo_root = Path(args.dir).resolve()
     repo_name = args.repo or repo_root.name
@@ -768,6 +822,15 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
 
+    ssh_alias = host_to_ssh_alias(assigned_host)
+    remote_work_expr, remote_cache_expr = resolve_remote_dirs(assigned_host, repo_name, task_id)
+    boost_active = False
+    if assigned_host.lower() == "flash" and not getattr(args, "no_boost", False):
+        boost_pct = getattr(args, "boost_pct", 75)
+        if manage_flash_boost("acquire", ssh_alias, task_id, ttl=max(120, args.ttl), pct=boost_pct, reason=f"{repo_name}:{args.agent}"):
+            boost_active = True
+            print(f"[OFFLOAD] Boosted flash CPU on-demand (lease={task_id}, max_perf_pct={boost_pct}%)", file=sys.stderr)
+
     stop_hb = threading.Event()
     progress_state = {"text": "syncing workspace"}
 
@@ -783,12 +846,12 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
                 })
             except Exception:
                 pass
+            if boost_active:
+                manage_flash_boost("acquire", ssh_alias, task_id, ttl=max(120, args.ttl), pct=getattr(args, "boost_pct", 75), reason=f"{repo_name}:{args.agent}")
 
     hb_thread = threading.Thread(target=hb_loop, daemon=True)
     hb_thread.start()
 
-    ssh_alias = host_to_ssh_alias(assigned_host)
-    remote_work_expr, remote_cache_expr = resolve_remote_dirs(assigned_host, repo_name, task_id)
     started = time.time()
     exit_code = 1
     combined_out = ""
@@ -894,9 +957,10 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
             run_cmd = args.cmd
             remote_junit = ""
             is_compound = any(tok in run_cmd for tok in ("&&", "||", ";", "|"))
-            if fmt == "pytest" and "--junitxml" not in run_cmd and not is_compound:
-                remote_junit = f"{remote_work}/.homelab-junit.xml"
-                run_cmd = f"{run_cmd} --junitxml={shlex.quote(remote_junit)}"
+            if fmt == "pytest":
+                junit_path = f"{remote_work}/.homelab-junit.xml"
+                run_cmd, added = with_pytest_junit(run_cmd, junit_path)
+                remote_junit = junit_path if added else ""
             elif fmt == "go" and "-json" not in run_cmd and not is_compound:
                 run_cmd = run_cmd.replace("go test", "go test -json", 1)
 
@@ -992,6 +1056,9 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
         print(f"[OFFLOAD] ERROR: {exc}", file=sys.stderr)
     finally:
         stop_hb.set()
+        if boost_active:
+            manage_flash_boost("release", ssh_alias, task_id)
+            print(f"[OFFLOAD] Released flash CPU boost lease={task_id}", file=sys.stderr)
         signal.signal(signal.SIGINT, prev_int)
         signal.signal(signal.SIGTERM, prev_term)
         # 6. Always complete & release lease in Homelab OS Hub + append local evidence.
@@ -1065,6 +1132,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_run.add_argument("--flaky-file", default="", help="Optional path to known-flaky test names")
     sp_run.add_argument("--skip-manifest", action="store_true")
     sp_run.add_argument("--include-git", action="store_true", help="Include .git directory in rsync mirror")
+    sp_run.add_argument("--boost-pct", type=int, default=75, help="On-demand CPU max_perf_pct when running on flash (default: 75)")
+    sp_run.add_argument("--no-boost", action="store_true", help="Keep flash in 2.4GHz ECO mode even during compute offload")
     sp_run.add_argument("--include-dist", action="store_true", help="Include committed dist/ directories in sync")
     sp_run.add_argument("--keep-remote", action="store_true")
     sp_run.add_argument("--raw-output", action="store_true")

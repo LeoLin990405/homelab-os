@@ -223,7 +223,30 @@ func collectSingleNAS(ctx context.Context, profile string, profiles []string, pr
 	return snap
 }
 
-const sshNASProbeScript = `sh -c 'echo "HOST=$(hostname)"; echo "LOAD=$(cut -d" " -f1 /proc/loadavg 2>/dev/null)"; echo "MEM=$(awk "/MemTotal|MemAvailable/{print \$1,\$2}" /proc/meminfo 2>/dev/null | tr "\n" " ")"; echo "TEMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"; echo "===DF==="; df -P -B1 2>/dev/null | awk "NR>1 && (\$6 ~ /^\\/data/ || \$6 ~ /^\\/vol/ || \$6 ~ /^\\/srv/ || \$6 == \"/\") {print \$1,\$2,\$3,\$6}"; echo "===DISKS==="; lsblk -dn -b -o NAME,SIZE,MODEL 2>/dev/null | grep -E "^(sd|nvme|hd)"; echo "===IO==="; awk "\$3~/^(sd[a-z]|nvme[0-9]+n[0-9]+)$/{print \$3,\$6,\$10}" /proc/diskstats 2>/dev/null'`
+const sshNASProbeScript = `sh -c 'echo "HOST=$(hostname)"; echo "LOAD=$(cut -d" " -f1 /proc/loadavg 2>/dev/null)"; echo "MEM=$(awk "/MemTotal|MemAvailable/{print \$1,\$2}" /proc/meminfo 2>/dev/null | tr "\n" " ")"; echo "TEMP=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)"; echo "===DF==="; df -P -B1 2>/dev/null | awk "NR>1 && (\$6 ~ /^\\/data/ || \$6 ~ /^\\/vol/ || \$6 ~ /^\\/srv/ || \$6 == \"/\") {print \$1,\$2,\$3,\$6}"; echo "===DISKS==="; lsblk -dn -b -o NAME,SIZE,MODEL 2>/dev/null | grep -E "^(sd|nvme|hd)"; echo "===IO==="; awk "\$3~/^(sd[a-z]|nvme[0-9]+n[0-9]+)$/{print \$3,\$6,\$10}" /proc/diskstats 2>/dev/null; echo "===POWER==="; HP=$(command -v hdparm || echo /sbin/hdparm); if [ -x "$HP" ]; then for d in /dev/sd[a-z]; do [ -b "$d" ] || continue; st=$(sudo -n "$HP" -C "$d" 2>/dev/null | awk -F: "/drive state is/{gsub(/[ \t\r]/,\"\",\$2); print \$2}"); [ -n "$st" ] && echo "$(basename "$d") $st"; done; fi'`
+
+func applySSHNASPowerLine(snap *model.SpokeNASSnapshot, line string) {
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return
+	}
+	dev := strings.ToLower(strings.TrimSpace(fields[0]))
+	state := strings.ToLower(strings.TrimSpace(fields[1]))
+	if dev == "" || state == "" {
+		return
+	}
+	for i := range snap.Disks {
+		if strings.ToLower(snap.Disks[i].Name) == dev {
+			snap.Disks[i].PowerState = state
+			if state == "standby" || state == "sleeping" {
+				zero := 0.0
+				snap.Disks[i].ReadMBs = &zero
+				snap.Disks[i].WriteMBs = &zero
+			}
+			return
+		}
+	}
+}
 
 func collectGenericSSHNAS(ctx context.Context, hostID string) model.SpokeNASSnapshot {
 	snap := model.SpokeNASSnapshot{Profile: hostID, Name: strings.ToUpper(hostID), Kind: "ssh"}
@@ -245,7 +268,7 @@ func collectGenericSSHNAS(ctx context.Context, hostID string) model.SpokeNASSnap
 		if line == "" {
 			continue
 		}
-		if line == "===DF===" || line == "===DISKS===" || line == "===IO===" {
+		if line == "===DF===" || line == "===DISKS===" || line == "===IO===" || line == "===POWER===" {
 			section = line
 			continue
 		}
@@ -341,6 +364,8 @@ func collectGenericSSHNAS(ctx context.Context, hostID string) model.SpokeNASSnap
 					}
 				}
 			}
+		case "===POWER===":
+			applySSHNASPowerLine(&snap, line)
 		}
 	}
 	if memTotalKB > 0 {

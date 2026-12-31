@@ -316,7 +316,17 @@ else:
                 sz_gb = round(float(sz_s) / (1024**3), 1)
                 if sz_gb < 16: continue
                 kind = "nvme" if name.startswith("nvme") else ("ssd" if rota == "0" else "hdd")
-                out["disks"].append({"name": name, "model": model_name, "kind": kind, "sizeGb": sz_gb, "powerState": "nvme" if kind == "nvme" else "active/idle"})
+                pstate = "nvme" if kind == "nvme" else "active/idle"
+                if kind == "hdd":
+                    hp = shutil.which("hdparm") or ("/sbin/hdparm" if os.path.exists("/sbin/hdparm") else "")
+                    if hp:
+                        try:
+                            pr = subprocess.run(["sudo", "-n", hp, "-C", "/dev/" + name], capture_output=True, text=True, timeout=2)
+                            m_st = re.search(r"drive state is:\s*(\S+)", pr.stdout, re.I)
+                            if m_st:
+                                pstate = m_st.group(1).lower()
+                        except: pass
+                out["disks"].append({"name": name, "model": model_name, "kind": kind, "sizeGb": sz_gb, "powerState": pstate})
         with open("/proc/diskstats") as fh:
             for line in fh:
                 p = line.split()
