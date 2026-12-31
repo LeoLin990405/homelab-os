@@ -383,7 +383,8 @@ func aggregateAIMCPCatalog(nodes []AIAssetsNodeSnapshot, baseline *AIAssetsNodeS
 			mcpNamesSet[m.Name] = struct{}{}
 			perNode[m.Name] = append(perNode[m.Name], m)
 			totalBindings++
-			if !m.BinaryOK {
+			// Only count enabled MCPs on online (non-stale) nodes in the live error summary.
+			if !n.Stale && m.Enabled && !m.BinaryOK {
 				brokenMCPs++
 			}
 		}
@@ -520,9 +521,10 @@ func aggregateAISkillCatalog(nodes []AIAssetsNodeSnapshot, baseline *AIAssetsNod
 			}
 		}
 		for _, n := range nodes {
+			activeAINode := !n.Stale && (len(n.Skills) > 0 || len(n.MCPs) > 0)
 			sk, ok := nodeSkillMap[n.NodeID][name]
 			if !ok {
-				if hasBaseline {
+				if hasBaseline && activeAINode {
 					row.MissingNodes++
 					missingTotal++
 				}
@@ -540,8 +542,10 @@ func aggregateAISkillCatalog(nodes []AIAssetsNodeSnapshot, baseline *AIAssetsNod
 				status = "extra"
 			} else if n.NodeID != baselineID && row.BaselineSHA256 != "" && sk.SHA256 != row.BaselineSHA256 {
 				status = "drifted"
-				row.DriftedNodes++
-				driftedTotal++
+				if activeAINode {
+					row.DriftedNodes++
+					driftedTotal++
+				}
 			} else {
 				row.SyncedNodes++
 			}

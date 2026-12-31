@@ -86,6 +86,20 @@ func TestAIAssetsStoreIngestAndDriftMatrix(t *testing.T) {
 	if bySkill["m4a-only-skill"].Nodes["m4a"].Status != "extra" {
 		t.Fatalf("expected m4a-only-skill extra on m4a, got %+v", bySkill["m4a-only-skill"].Nodes["m4a"])
 	}
+
+	// Offline/stale nodes with broken MCPs and non-AI online nodes (0 MCPs & 0 skills)
+	// must not inflate the live summary error/drift/missing counts.
+	_, _ = store.Ingest(dir, AIAssetsNodeSnapshot{
+		NodeID: "leo-03", HostName: "leo-03", TTLSec: 60,
+		MCPs: []AIAssetMCPEntry{{Name: "old_broken", Client: "codex", Enabled: true, BinaryOK: false}},
+	}, now.Add(-10*time.Minute))
+	_, _ = store.Ingest(dir, AIAssetsNodeSnapshot{
+		NodeID: "n305", HostName: "Win11 N305", TTLSec: 600,
+	}, now)
+	snap2 := store.Snapshot(dir, now.Add(5*time.Second))
+	if snap2.Summary.BrokenMCPs != 1 || snap2.Summary.DriftedSkills != 1 || snap2.Summary.MissingSkills != 1 {
+		t.Fatalf("expected stale/non-AI nodes excluded from live summary, got %+v", snap2.Summary)
+	}
 }
 
 func TestBuildAIAssetsCLIArgsValidation(t *testing.T) {
