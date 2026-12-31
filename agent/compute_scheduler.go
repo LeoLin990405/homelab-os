@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -160,6 +161,13 @@ func (s *ComputeScheduler) nowMs() int64 {
 	return time.Now().UnixMilli()
 }
 
+func sanitizeMemGB(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+		return 0
+	}
+	return round1(v)
+}
+
 func normalizeWeightSpec(weight string, slots int, memGB float64, ttlSec int) (string, int, float64, int) {
 	w := strings.ToLower(strings.TrimSpace(weight))
 	var defSlots int
@@ -180,11 +188,15 @@ func normalizeWeightSpec(weight string, slots int, memGB float64, ttlSec int) (s
 	if slots > 8 {
 		slots = 8
 	}
-	if memGB <= 0 {
+	if math.IsNaN(memGB) || math.IsInf(memGB, 0) || memGB <= 0 {
 		memGB = defMem
 	}
 	if memGB > 64 {
 		memGB = 64
+	}
+	roundedMem := round1(memGB)
+	if roundedMem <= 0 {
+		roundedMem = 0.1
 	}
 	if ttlSec <= 0 {
 		ttlSec = defTTL
@@ -195,7 +207,7 @@ func normalizeWeightSpec(weight string, slots int, memGB float64, ttlSec int) (s
 	if ttlSec > schedulerMaxTTLSec {
 		ttlSec = schedulerMaxTTLSec
 	}
-	return w, slots, round1(memGB), ttlSec
+	return w, slots, roundedMem, ttlSec
 }
 
 func normalizeToolList(tools []string) []string {
@@ -391,7 +403,7 @@ func (s *ComputeScheduler) headroomMapLocked(nodes []computeNodeCapacity) map[st
 		out[id] = &NodeHeadroom{
 			MaxSlots:       ms,
 			FreeSlots:      ms,
-			RemainingMemGB: round1(max(0.0, n.MemAvailGB)),
+			RemainingMemGB: sanitizeMemGB(n.MemAvailGB),
 			ActiveTasks:    make([]ScheduledTaskSummary, 0),
 		}
 	}
@@ -404,15 +416,16 @@ func (s *ComputeScheduler) headroomMapLocked(nodes []computeNodeCapacity) map[st
 		if !ok {
 			continue
 		}
+		needMem := sanitizeMemGB(t.NeedMemGB)
 		hr.UsedSlots += t.NeedSlots
-		hr.ReservedMemGB = round1(hr.ReservedMemGB + t.NeedMemGB)
+		hr.ReservedMemGB = round1(hr.ReservedMemGB + needMem)
 		hr.ActiveTasks = append(hr.ActiveTasks, ScheduledTaskSummary{
 			ID:             t.ID,
 			Title:          t.Title,
 			Repo:           t.Repo,
 			Weight:         t.Weight,
 			NeedSlots:      t.NeedSlots,
-			NeedMemGB:      t.NeedMemGB,
+			NeedMemGB:      needMem,
 			Status:         t.Status,
 			ClaimedBy:      t.ClaimedBy,
 			SubmittedBy:    t.SubmittedBy,
@@ -424,8 +437,9 @@ func (s *ComputeScheduler) headroomMapLocked(nodes []computeNodeCapacity) map[st
 	for _, n := range nodes {
 		id := strings.ToLower(strings.TrimSpace(n.ID))
 		hr := out[id]
+		avail := sanitizeMemGB(n.MemAvailGB)
 		hr.FreeSlots = max(0, hr.MaxSlots-hr.UsedSlots)
-		hr.RemainingMemGB = round1(max(0.0, n.MemAvailGB-hr.ReservedMemGB))
+		hr.RemainingMemGB = round1(max(0.0, avail-hr.ReservedMemGB))
 		hr.CanAccept = deriveCanAccept(n, hr)
 	}
 	return out
@@ -467,14 +481,26 @@ func deriveCanAccept(n computeNodeCapacity, hr *NodeHeadroom) []string {
 }
 
 func pickBestNodeForTask(t ScheduledTask, nodes []computeNodeCapacity, hrMap map[string]*NodeHeadroom) (computeNodeCapacity, string) {
+	return pickBestNodeForTaskGuarded(t, nodes, hrMap, nil)
+}
+
+func pickBestNodeForTaskGuarded(
+	t ScheduledTask,
+	nodes []computeNodeCapacity,
+	hrMap map[string]*NodeHeadroom,
+	guard func(computeNodeCapacity, *NodeHeadroom) bool,
+) (computeNodeCapacity, string) {
 	wantOS := strings.ToLower(strings.TrimSpace(t.NeedOS))
 	wantHost := strings.ToLower(strings.TrimSpace(t.PreferredHost))
+	needMem := sanitizeMemGB(t.NeedMemGB)
 	var best *computeNodeCapacity
 	bestRank := -100000
 
 	sawOS := false
 	sawTools := false
 	sawSlots := false
+	sawMem := false
+	blockedByReservation := false
 	wakeable := make([]string, 0, 4)
 
 	for i := range nodes {
@@ -502,7 +528,12 @@ func pickBestNodeForTask(t ScheduledTask, nodes []computeNodeCapacity, hrMap map
 			continue
 		}
 		sawSlots = true
-		if hr.RemainingMemGB < t.NeedMemGB {
+		if hr.RemainingMemGB < needMem {
+			continue
+		}
+		sawMem = true
+		if guard != nil && !guard(n, hr) {
+			blockedByReservation = true
 			continue
 		}
 		// Rank favors idle score, free slots, remaining memory, and non-battery all-flash/server hosts.
@@ -534,15 +565,20 @@ func pickBestNodeForTask(t ScheduledTask, nodes []computeNodeCapacity, hrMap map
 			return computeNodeCapacity{}, fmt.Sprintf("all matching nodes full (wakeable standby: %s)", strings.Join(wakeable, ", "))
 		}
 		return computeNodeCapacity{}, "all matching nodes at slot capacity"
-	default:
+	case !sawMem:
 		if len(wakeable) > 0 {
 			return computeNodeCapacity{}, fmt.Sprintf("insufficient free memory (wakeable standby: %s)", strings.Join(wakeable, ", "))
 		}
-		return computeNodeCapacity{}, fmt.Sprintf("insufficient free memory (need %.1f GB)", t.NeedMemGB)
+		return computeNodeCapacity{}, fmt.Sprintf("insufficient free memory (need %.1f GB)", needMem)
+	case blockedByReservation:
+		return computeNodeCapacity{}, "headroom reserved for higher-priority queued task"
+	default:
+		return computeNodeCapacity{}, fmt.Sprintf("insufficient free memory (need %.1f GB)", needMem)
 	}
 }
 
 func (s *ComputeScheduler) promoteQueueLocked(now int64, nodes []computeNodeCapacity) bool {
+	changed := s.reapUnhealthyReadyLocked(now, nodes)
 	hrMap := s.headroomMapLocked(nodes)
 	queuedIdx := make([]int, 0)
 	for i := range s.tasks {
@@ -551,17 +587,15 @@ func (s *ComputeScheduler) promoteQueueLocked(now int64, nodes []computeNodeCapa
 		}
 	}
 	sort.SliceStable(queuedIdx, func(a, b int) bool {
-		ta, tb := s.tasks[queuedIdx[a]], s.tasks[queuedIdx[b]]
-		if ta.Priority != tb.Priority {
-			return ta.Priority > tb.Priority
-		}
-		return ta.CreatedAt < tb.CreatedAt
+		return taskRanksBefore(s.tasks[queuedIdx[a]], s.tasks[queuedIdx[b]])
 	})
-	changed := false
 	pos := 0
+	blockedWaiters := make([]ScheduledTask, 0)
 	for _, idx := range queuedIdx {
 		t := &s.tasks[idx]
-		best, reason := pickBestNodeForTask(*t, nodes, hrMap)
+		best, reason := pickBestNodeForTaskGuarded(*t, nodes, hrMap, func(n computeNodeCapacity, hr *NodeHeadroom) bool {
+			return s.nodeBackfillAllowsLocked(*t, n, hr, blockedWaiters)
+		})
 		if best.ID != "" {
 			t.Status = "ready"
 			t.AssignedHost = best.ID
@@ -575,11 +609,12 @@ func (s *ComputeScheduler) promoteQueueLocked(now int64, nodes []computeNodeCapa
 			if hr := hrMap[strings.ToLower(best.ID)]; hr != nil {
 				hr.UsedSlots += t.NeedSlots
 				hr.FreeSlots = max(0, hr.MaxSlots-hr.UsedSlots)
-				hr.ReservedMemGB = round1(hr.ReservedMemGB + t.NeedMemGB)
-				hr.RemainingMemGB = round1(max(0.0, best.MemAvailGB-hr.ReservedMemGB))
+				hr.ReservedMemGB = round1(hr.ReservedMemGB + sanitizeMemGB(t.NeedMemGB))
+				hr.RemainingMemGB = round1(max(0.0, sanitizeMemGB(best.MemAvailGB)-hr.ReservedMemGB))
 			}
 			changed = true
 		} else {
+			blockedWaiters = append(blockedWaiters, *t)
 			pos++
 			if t.QueuePos != pos || t.WaitReason != reason {
 				t.QueuePos = pos

@@ -324,6 +324,9 @@ func (l *AuditLog) Query(q AuditQuery) AuditPage {
 	}
 	q.Text = strings.ToLower(strings.TrimSpace(q.Text))
 	page := AuditPage{Events: []AuditEvent{}, Counts: map[string]int{}, Complete: true, Dropped: l.Dropped.Load(), Failed: l.Failed.Load()}
+	if q.Until < q.Since {
+		return page
+	}
 	var hits []AuditEvent
 	consider := func(ev AuditEvent) {
 		if !q.inWindow(&ev) || !q.matchesText(ev) {
@@ -351,16 +354,16 @@ func (l *AuditLog) Query(q AuditQuery) AuditPage {
 	}
 	if l.Dir != "" {
 		budget := int64(AuditReadBudget)
-		first := AuditDay(q.Since)
-		for day := q.Until; AuditDay(day) >= first; day -= 86400_000 {
-			if !l.readDay(AuditDay(day), &budget, func(ev AuditEvent) {
+		for _, dayStr := range l.diskDaysInWindow(q.Since, q.Until) {
+			if !l.readDay(dayStr, &budget, func(ev AuditEvent) {
 				if !inRing[ev.ID] {
 					consider(ev)
 				}
 			}) {
 				page.Complete = false
-				y, m, d := time.UnixMilli(day).In(cstZone).Date()
-				page.UnreadTo = time.Date(y, m, d+1, 0, 0, 0, 0, cstZone).UnixMilli() - 1
+				if t, err := time.ParseInLocation("2006-01-02", dayStr, cstZone); err == nil {
+					page.UnreadTo = t.AddDate(0, 0, 1).UnixMilli() - 1
+				}
 				break
 			}
 		}
@@ -378,6 +381,32 @@ func (l *AuditLog) Query(q AuditQuery) AuditPage {
 		page.Counts = nil
 	}
 	return page
+}
+
+func (l *AuditLog) diskDaysInWindow(sinceMs, untilMs int64) []string {
+	entries, err := os.ReadDir(l.Dir)
+	if err != nil {
+		return nil
+	}
+	days := make([]string, 0, len(entries))
+	for _, e := range entries {
+		m := auditFileName.FindStringSubmatch(e.Name())
+		if m == nil {
+			continue
+		}
+		t, err := time.ParseInLocation("2006-01-02", m[1], cstZone)
+		if err != nil {
+			continue
+		}
+		dayStart := t.UnixMilli()
+		dayEnd := t.AddDate(0, 0, 1).UnixMilli() - 1
+		if dayEnd < sinceMs || dayStart > untilMs {
+			continue
+		}
+		days = append(days, m[1])
+	}
+	sort.Slice(days, func(i, j int) bool { return days[i] > days[j] })
+	return days
 }
 
 func (l *AuditLog) readDay(day string, budget *int64, visit func(AuditEvent)) bool {

@@ -156,7 +156,7 @@ func extractToolName(rawParams json.RawMessage) string {
 	if err := json.Unmarshal(rawParams, &p); err != nil {
 		return ""
 	}
-	return strings.TrimSpace(p.Name)
+	return p.Name
 }
 
 func writeRPC(w http.ResponseWriter, status int, version string, resp rpcResponse) {
@@ -283,6 +283,9 @@ func decodeMcpNameHeader(raw string) (string, error) {
 	decoded, err := url.PathUnescape(raw)
 	if err != nil {
 		return "", errors.New("invalid percent-encoding in Mcp-Name header")
+	}
+	if !utf8.ValidString(decoded) {
+		return "", errors.New("invalid utf-8 in percent-encoded Mcp-Name header")
 	}
 	return decoded, nil
 }

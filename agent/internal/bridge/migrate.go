@@ -78,13 +78,25 @@ func MigrateLegacyNow(ctx context.Context, h Host) {
 		h.SyncInitialSpeeds(ctx)
 	}
 
-	migrateClientEventsFile(ctx, h.DB, filepath.Join(dir, "client-events.ndjson"), ipToMac)
-	migrateAuxiliaryMetrics(ctx, h.DB, dir)
-	migrateTrafficMinuteSegments(ctx, h.DB, filepath.Join(dir, "traffic"), ipToMac, macToIPv4)
-	migrateTrafficHourlyArchives(ctx, h.DB, filepath.Join(dir, "traffic-hourly"), ipToMac, macToIPv4)
+	var migErr error
+	recordErr := func(stage string, err error) {
+		if err != nil {
+			log.Printf("sqlite legacy migration stage %s failed: %v", stage, err)
+			if migErr == nil {
+				migErr = err
+			}
+		}
+	}
+	recordErr("client-events", migrateClientEventsFile(ctx, h.DB, filepath.Join(dir, "client-events.ndjson"), ipToMac))
+	recordErr("auxiliary-metrics", migrateAuxiliaryMetrics(ctx, h.DB, dir))
+	recordErr("traffic-minutes", migrateTrafficMinuteSegments(ctx, h.DB, filepath.Join(dir, "traffic"), ipToMac, macToIPv4))
+	recordErr("traffic-hourly", migrateTrafficHourlyArchives(ctx, h.DB, filepath.Join(dir, "traffic-hourly"), ipToMac, macToIPv4))
 
-	if ctx.Err() == nil {
-		_ = h.DB.SetKV(ctx, "migration:legacy_v2_done", true, 0)
+	if ctx.Err() == nil && migErr == nil {
+		if err := h.DB.SetKV(ctx, "migration:legacy_v2_done", true, 0); err != nil {
+			log.Printf("sqlite legacy migration set done flag failed: %v", err)
+			return
+		}
 		Hydrate(ctx, h)
 		if sp, err := h.DB.QueryRecentClientSparklines(ctx, 30, time.Now()); err == nil && h.SetSparklines != nil {
 			h.SetSparklines(sp)
@@ -93,10 +105,10 @@ func MigrateLegacyNow(ctx context.Context, h Host) {
 	}
 }
 
-func migrateClientEventsFile(ctx context.Context, db *store.Store, path string, ipToMac map[string]string) {
+func migrateClientEventsFile(ctx context.Context, db *store.Store, path string, ipToMac map[string]string) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return
+		return nil
 	}
 	defer f.Close()
 
@@ -107,7 +119,7 @@ func migrateClientEventsFile(ctx context.Context, db *store.Store, path string, 
 
 	for sc.Scan() {
 		if ctx.Err() != nil {
-			return
+			return ctx.Err()
 		}
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -137,16 +149,27 @@ func migrateClientEventsFile(ctx context.Context, db *store.Store, path string, 
 			PayloadJSON: line,
 		})
 		if len(batch) >= 200 {
-			_ = db.InsertEventsBatch(ctx, batch)
+			if err := db.InsertEventsBatch(ctx, batch); err != nil {
+				return err
+			}
 			batch = batch[:0]
 		}
 	}
 	if len(batch) > 0 {
-		_ = db.InsertEventsBatch(ctx, batch)
+		if err := db.InsertEventsBatch(ctx, batch); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
-func migrateAuxiliaryMetrics(ctx context.Context, db *store.Store, dir string) {
+func migrateAuxiliaryMetrics(ctx context.Context, db *store.Store, dir string) error {
+	var firstErr error
+	capture := func(err error) {
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	if raw, err := os.ReadFile(filepath.Join(dir, "port-history.json")); err == nil && len(raw) > 0 {
 		var loaded map[string][]struct {
 			Ts         int64   `json:"ts"`
@@ -173,7 +196,7 @@ func migrateAuxiliaryMetrics(ctx context.Context, db *store.Store, dir string) {
 					})
 				}
 			}
-			_ = db.UpsertPortMetricsBatch(ctx, rows)
+			capture(db.UpsertPortMetricsBatch(ctx, rows))
 		}
 	}
 
@@ -189,7 +212,7 @@ func migrateAuxiliaryMetrics(ctx context.Context, db *store.Store, dir string) {
 					rows = append(rows, store.RadioMetricRow{Ts: hdr.Ts, PayloadJSON: string(p)})
 				}
 			}
-			_ = db.UpsertRadioMetricsBatch(ctx, rows)
+			capture(db.UpsertRadioMetricsBatch(ctx, rows))
 		}
 	}
 
@@ -217,7 +240,7 @@ func migrateAuxiliaryMetrics(ctx context.Context, db *store.Store, dir string) {
 					})
 				}
 			}
-			_ = db.UpsertDockerMetricsBatch(ctx, rows)
+			capture(db.UpsertDockerMetricsBatch(ctx, rows))
 		}
 	}
 
@@ -247,15 +270,16 @@ func migrateAuxiliaryMetrics(ctx context.Context, db *store.Store, dir string) {
 					})
 				}
 			}
-			_ = db.UpsertWANHealthBatch(ctx, rows)
+			capture(db.UpsertWANHealthBatch(ctx, rows))
 		}
 	}
+	return firstErr
 }
 
-func migrateTrafficMinuteSegments(ctx context.Context, db *store.Store, segDir string, ipToMac, macToIPv4 map[string]string) {
+func migrateTrafficMinuteSegments(ctx context.Context, db *store.Store, segDir string, ipToMac, macToIPv4 map[string]string) error {
 	entries, err := os.ReadDir(segDir)
 	if err != nil {
-		return
+		return nil
 	}
 	cutoff48h := time.Now().Add(-48 * time.Hour).Unix()
 	var files []string
@@ -268,7 +292,7 @@ func migrateTrafficMinuteSegments(ctx context.Context, db *store.Store, segDir s
 
 	for _, name := range files {
 		if ctx.Err() != nil {
-			return
+			return ctx.Err()
 		}
 		f, err := os.Open(filepath.Join(segDir, name))
 		if err != nil {
@@ -284,7 +308,7 @@ func migrateTrafficMinuteSegments(ctx context.Context, db *store.Store, segDir s
 		for sc.Scan() {
 			if ctx.Err() != nil {
 				_ = f.Close()
-				return
+				return ctx.Err()
 			}
 			var bk traffic.TrafficMinuteBucket
 			if json.Unmarshal(sc.Bytes(), &bk) != nil || bk.MinuteUnix < cutoff48h {
@@ -295,21 +319,27 @@ func migrateTrafficMinuteSegments(ctx context.Context, db *store.Store, segDir s
 			fBatch = append(fBatch, fs...)
 			gBatch = append(gBatch, gs...)
 			if len(cBatch) >= 200 || len(fBatch) >= 800 {
-				_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch)
+				if err := db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch); err != nil {
+					_ = f.Close()
+					return err
+				}
 				cBatch, fBatch, gBatch = cBatch[:0], fBatch[:0], gBatch[:0]
 			}
 		}
 		_ = f.Close()
 		if len(cBatch) > 0 || len(fBatch) > 0 || len(gBatch) > 0 {
-			_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch)
+			if err := db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
-func migrateTrafficHourlyArchives(ctx context.Context, db *store.Store, hourlyDir string, ipToMac, macToIPv4 map[string]string) {
+func migrateTrafficHourlyArchives(ctx context.Context, db *store.Store, hourlyDir string, ipToMac, macToIPv4 map[string]string) error {
 	entries, err := os.ReadDir(hourlyDir)
 	if err != nil {
-		return
+		return nil
 	}
 	var lastDay string
 	_, _ = db.GetKV(ctx, "migration:last_hourly_day_v2", &lastDay)
@@ -325,7 +355,7 @@ func migrateTrafficHourlyArchives(ctx context.Context, db *store.Store, hourlyDi
 
 	for _, name := range files {
 		if ctx.Err() != nil {
-			return
+			return ctx.Err()
 		}
 		day := strings.TrimSuffix(name, ".json.gz")
 		if lastDay != "" && day <= lastDay {
@@ -397,8 +427,13 @@ func migrateTrafficHourlyArchives(ctx context.Context, db *store.Store, hourlyDi
 			}
 		}
 		if len(cBatch) > 0 || len(fBatch) > 0 {
-			_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, nil)
+			if err := db.UpsertTrafficBatch(ctx, cBatch, fBatch, nil); err != nil {
+				return err
+			}
 		}
-		_ = db.SetKV(ctx, "migration:last_hourly_day_v2", day, 0)
+		if err := db.SetKV(ctx, "migration:last_hourly_day_v2", day, 0); err != nil {
+			return err
+		}
 	}
+	return nil
 }

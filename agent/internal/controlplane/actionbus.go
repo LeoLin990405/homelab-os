@@ -172,14 +172,7 @@ func (b *ActionBus) Heartbeat(spokeID string, caps []string) {
 	b.HeartbeatWithPriority(spokeID, caps, defaultSpokePriority)
 }
 
-func (b *ActionBus) HeartbeatWithPriority(spokeID string, caps []string, priority int) {
-	id := strings.TrimSpace(spokeID)
-	if id == "" {
-		return
-	}
-	if priority <= 0 {
-		priority = defaultSpokePriority
-	}
+func normalizeSpokeCaps(caps []string) []string {
 	cleanCaps := make([]string, 0, len(caps))
 	for _, c := range caps {
 		v := strings.ToLower(strings.TrimSpace(c))
@@ -188,9 +181,21 @@ func (b *ActionBus) HeartbeatWithPriority(spokeID string, caps []string, priorit
 		}
 	}
 	sort.Strings(cleanCaps)
+	return cleanCaps
+}
+
+func (b *ActionBus) HeartbeatWithPriority(spokeID string, caps []string, priority int) {
+	id := strings.TrimSpace(spokeID)
+	if id == "" {
+		return
+	}
+	if priority <= 0 {
+		priority = defaultSpokePriority
+	}
+	cleanCaps := normalizeSpokeCaps(caps)
 	now := b.nowFn()
 	b.mu.Lock()
-	b.spokes[id] = &SpokeInfo{
+	b.spokes[strings.ToLower(id)] = &SpokeInfo{
 		ID:           id,
 		Capabilities: cleanCaps,
 		Priority:     priority,
@@ -240,12 +245,23 @@ func (b *ActionBus) pickPreferredSpokeLocked(capName string, args map[string]any
 }
 
 func (b *ActionBus) isSpokeOnlineLocked(spokeID string, now time.Time) bool {
-	for _, s := range b.spokes {
-		if strings.EqualFold(s.ID, spokeID) {
-			return now.Sub(time.UnixMilli(s.LastSeen)) <= spokeOnlineTTL
-		}
+	s, ok := b.spokes[strings.ToLower(strings.TrimSpace(spokeID))]
+	if !ok {
+		return false
 	}
-	return false
+	return now.Sub(time.UnixMilli(s.LastSeen)) <= spokeOnlineTTL
+}
+
+func (b *ActionBus) purgeExpiredQueueLocked(nowMs int64) {
+	for i := 0; i < len(b.queue); {
+		j := b.queue[i]
+		if j.Deadline < nowMs {
+			b.queue = append(b.queue[:i], b.queue[i+1:]...)
+			delete(b.inflight, j.ID)
+			continue
+		}
+		i++
+	}
 }
 
 func (b *ActionBus) RecentActions(limit int) []ActionRecord {
@@ -309,6 +325,7 @@ func (b *ActionBus) Dispatch(ctx context.Context, action string, args map[string
 	}
 
 	b.mu.Lock()
+	b.purgeExpiredQueueLocked(start.UnixMilli())
 	preferred, okSpoke := b.pickPreferredSpokeLocked(spec.Capability, args, start)
 	if !okSpoke {
 		b.mu.Unlock()
@@ -340,34 +357,12 @@ func (b *ActionBus) Dispatch(ctx context.Context, action string, args map[string
 
 	select {
 	case <-job.doneCh:
-		end := b.nowFn()
-		b.mu.Lock()
-		delete(b.inflight, job.ID)
-		rec := ActionRecord{
-			ID:         job.ID,
-			Action:     job.Action,
-			Target:     summarizeActionTarget(job.Args),
-			Tier:       job.Tier,
-			Actor:      job.Actor,
-			SpokeID:    job.claimedBy,
-			Status:     "ok",
-			DurationMs: end.Sub(start).Milliseconds(),
-			CreatedAt:  job.CreatedAt,
-			FinishedAt: end.UnixMilli(),
-			Result:     job.result,
-		}
-		if !job.ok {
-			rec.Status = "error"
-			rec.Error = job.errMsg
-		}
-		b.appendHistoryLocked(rec)
-		b.mu.Unlock()
-		if !job.ok {
-			return rec, errors.New(job.errMsg)
-		}
-		return rec, nil
+		return b.finishCompletedJob(job, start)
 	case <-timer.C:
-		b.cancelJob(job.ID)
+		if !b.cancelJob(job.ID) {
+			<-job.doneCh
+			return b.finishCompletedJob(job, start)
+		}
 		end := b.nowFn()
 		rec := ActionRecord{
 			ID: job.ID, Action: job.Action, Target: summarizeActionTarget(job.Args), Tier: job.Tier, Actor: job.Actor,
@@ -382,8 +377,38 @@ func (b *ActionBus) Dispatch(ctx context.Context, action string, args map[string
 	}
 }
 
-func (b *ActionBus) cancelJob(jobID string) {
+func (b *ActionBus) finishCompletedJob(job *ActionJob, start time.Time) (ActionRecord, error) {
+	end := b.nowFn()
 	b.mu.Lock()
+	delete(b.inflight, job.ID)
+	rec := ActionRecord{
+		ID:         job.ID,
+		Action:     job.Action,
+		Target:     summarizeActionTarget(job.Args),
+		Tier:       job.Tier,
+		Actor:      job.Actor,
+		SpokeID:    job.claimedBy,
+		Status:     "ok",
+		DurationMs: end.Sub(start).Milliseconds(),
+		CreatedAt:  job.CreatedAt,
+		FinishedAt: end.UnixMilli(),
+		Result:     job.result,
+	}
+	if !job.ok {
+		rec.Status = "error"
+		rec.Error = job.errMsg
+	}
+	b.appendHistoryLocked(rec)
+	b.mu.Unlock()
+	if !job.ok {
+		return rec, errors.New(job.errMsg)
+	}
+	return rec, nil
+}
+
+func (b *ActionBus) cancelJob(jobID string) bool {
+	b.mu.Lock()
+	_, existed := b.inflight[jobID]
 	delete(b.inflight, jobID)
 	for i, j := range b.queue {
 		if j.ID == jobID {
@@ -392,19 +417,16 @@ func (b *ActionBus) cancelJob(jobID string) {
 		}
 	}
 	b.mu.Unlock()
+	return existed
 }
 
 func (b *ActionBus) claimNextLocked(spokeID string, caps []string) (*ActionJob, time.Duration) {
 	now := b.nowFn()
 	nowMs := now.UnixMilli()
+	b.purgeExpiredQueueLocked(nowMs)
 	var retryAfter time.Duration
 	for i := 0; i < len(b.queue); {
 		j := b.queue[i]
-		if j.Deadline < nowMs {
-			b.queue = append(b.queue[:i], b.queue[i+1:]...)
-			delete(b.inflight, j.ID)
-			continue
-		}
 		if slices.Contains(caps, j.capability) {
 			if j.preferredSpoke != "" && !strings.EqualFold(j.preferredSpoke, spokeID) && b.isSpokeOnlineLocked(j.preferredSpoke, now) {
 				ageMs := nowMs - j.CreatedAt
@@ -433,7 +455,12 @@ func (b *ActionBus) Poll(ctx context.Context, spokeID string, caps []string, wai
 
 // PollWithPriority registers the Spoke heartbeat with priority and waits up to waitDur for one matching job.
 func (b *ActionBus) PollWithPriority(ctx context.Context, spokeID string, caps []string, priority int, waitDur time.Duration) *ActionJob {
-	b.HeartbeatWithPriority(spokeID, caps, priority)
+	id := strings.TrimSpace(spokeID)
+	if id == "" {
+		return nil
+	}
+	cleanCaps := normalizeSpokeCaps(caps)
+	b.HeartbeatWithPriority(id, cleanCaps, priority)
 	if waitDur <= 0 || waitDur > 25*time.Second {
 		waitDur = 20 * time.Second
 	}
@@ -442,7 +469,7 @@ func (b *ActionBus) PollWithPriority(ctx context.Context, spokeID string, caps [
 
 	for {
 		b.mu.Lock()
-		job, retryAfter := b.claimNextLocked(spokeID, caps)
+		job, retryAfter := b.claimNextLocked(id, cleanCaps)
 		ch := b.waitCh
 		b.mu.Unlock()
 		if job != nil {
@@ -461,14 +488,14 @@ func (b *ActionBus) PollWithPriority(ctx context.Context, spokeID string, caps [
 			if graceTimer != nil {
 				graceTimer.Stop()
 			}
-			b.HeartbeatWithPriority(spokeID, caps, priority)
+			b.HeartbeatWithPriority(id, cleanCaps, priority)
 		case <-graceCh:
-			b.HeartbeatWithPriority(spokeID, caps, priority)
+			b.HeartbeatWithPriority(id, cleanCaps, priority)
 		case <-deadline.C:
 			if graceTimer != nil {
 				graceTimer.Stop()
 			}
-			b.HeartbeatWithPriority(spokeID, caps, priority)
+			b.HeartbeatWithPriority(id, cleanCaps, priority)
 			return nil
 		case <-ctx.Done():
 			if graceTimer != nil {
@@ -481,13 +508,17 @@ func (b *ActionBus) PollWithPriority(ctx context.Context, spokeID string, caps [
 
 // Complete delivers a Spoke's execution outcome back to the waiting Dispatch caller.
 func (b *ActionBus) Complete(jobID, spokeID string, ok bool, result json.RawMessage, errMsg string) error {
+	sid := strings.TrimSpace(spokeID)
+	if sid == "" {
+		return ErrSpokeMismatch
+	}
 	b.mu.Lock()
 	job, exists := b.inflight[strings.TrimSpace(jobID)]
 	if !exists {
 		b.mu.Unlock()
 		return ErrJobNotFound
 	}
-	if job.claimedBy != strings.TrimSpace(spokeID) {
+	if job.claimedBy == "" || !strings.EqualFold(job.claimedBy, sid) {
 		b.mu.Unlock()
 		return ErrSpokeMismatch
 	}

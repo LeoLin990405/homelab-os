@@ -59,6 +59,15 @@ func actorUpdatedBy(actor Actor) string {
 	return actor.TokenID
 }
 
+func hasControlOrSpaceRune(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return true
+		}
+	}
+	return false
+}
+
 func cleanServicePath(proto, raw string) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" {
@@ -70,7 +79,7 @@ func cleanServicePath(proto, raw string) (string, error) {
 	if len(p) > MaxPathLen || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
 		return "", ErrInvalidPath
 	}
-	if hasControlRune(p) || strings.ContainsAny(p, " \t\r\n\\@") {
+	if hasControlOrSpaceRune(p) || strings.ContainsAny(p, "\\@") {
 		return "", ErrInvalidPath
 	}
 	return p, nil
@@ -88,7 +97,7 @@ func canonicalIP(raw string) (netip.Addr, string, bool) {
 }
 
 func isValidLANAddress(addr netip.Addr, hc HostContext) bool {
-	if !addr.IsValid() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsMulticast() || addr.IsUnspecified() {
+	if !addr.IsValid() || addr.Zone() != "" || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsMulticast() || addr.IsUnspecified() {
 		return false
 	}
 	if hc.GatewayIP != "" && addr.String() == hc.GatewayIP {
@@ -131,6 +140,9 @@ func resolveInputHost(in UpsertInput, hc HostContext) (HostRef, string, error) {
 	if kind != "" && kind != HostKindDevice && kind != HostKindUnassigned {
 		return HostRef{}, "", ErrInvalidHost
 	}
+	if kind == HostKindUnassigned && rawMAC != "" {
+		return HostRef{}, "", ErrInvalidHost
+	}
 
 	if rawMAC != "" {
 		norm := auth.NormalizeMAC(rawMAC)
@@ -164,6 +176,9 @@ func resolveInputHost(in UpsertInput, hc HostContext) (HostRef, string, error) {
 		if norm := auth.NormalizeMAC(mac); norm != "" {
 			return HostRef{Kind: HostKindDevice, MAC: norm}, ipStr, nil
 		}
+	}
+	if kind == HostKindDevice {
+		return HostRef{}, "", ErrInvalidHost
 	}
 	return HostRef{Kind: HostKindUnassigned}, ipStr, nil
 }
@@ -285,6 +300,59 @@ func findUpsertTarget(items []RegisteredService, clean cleanedInput, expectedRev
 		}
 	}
 	return -1, nil
+}
+
+func checkTargetCollisions(items []RegisteredService, skipIdx int, host HostRef, ip string, port int, proto, path, extKey string, actor Actor) error {
+	for i, other := range items {
+		if i == skipIdx {
+			continue
+		}
+		if !sameHostIdentity(other.Host, other.IP, host, ip) {
+			continue
+		}
+		if extKey != "" && other.ExternalKey == extKey {
+			if !canTokenModify(actor, other) {
+				return ErrOwnershipConflict
+			}
+			return ErrServiceDuplicate
+		}
+		if other.Port == port && other.Proto == proto && other.Path == path {
+			if !canTokenModify(actor, other) {
+				return ErrOwnershipConflict
+			}
+			return ErrServiceDuplicate
+		}
+	}
+	return nil
+}
+
+func validateStoredService(svc RegisteredService) bool {
+	if svc.ID == "" || svc.Port < 1 || svc.Port > 65535 || !validProtos[svc.Proto] {
+		return false
+	}
+	name := strings.TrimSpace(svc.Name)
+	if nLen := len([]rune(name)); nLen == 0 || nLen > MaxNameLen || hasControlRune(name) {
+		return false
+	}
+	if len([]rune(svc.Note)) > MaxNoteLen || hasControlRune(svc.Note) {
+		return false
+	}
+	if _, err := cleanServicePath(svc.Proto, svc.Path); err != nil {
+		return false
+	}
+	if svc.ExternalKey != "" && (len(svc.ExternalKey) > MaxExternalKeyLen || !externalKeyRe.MatchString(svc.ExternalKey)) {
+		return false
+	}
+	switch svc.Host.Kind {
+	case HostKindGateway, HostKindUnassigned:
+	case HostKindDevice:
+		if auth.NormalizeMAC(svc.Host.MAC) == "" {
+			return false
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 func serviceContentEqual(existing RegisteredService, clean cleanedInput) bool {

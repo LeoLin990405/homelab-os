@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"math"
 	"time"
 
 	"homelab-agent/internal/model"
@@ -8,12 +9,41 @@ import (
 
 const rateCapacity = 1200
 
+func safeRateInt64(delta uint64, dt float64) int64 {
+	if !(dt > 0) || math.IsInf(dt, 0) {
+		return 0
+	}
+	v := math.Round(float64(delta) / dt)
+	if math.IsNaN(v) || v <= 0 {
+		return 0
+	}
+	const maxSafeFloatForInt64 = float64(uint64(1) << 63)
+	if v >= maxSafeFloatForInt64 {
+		return math.MaxInt64
+	}
+	return int64(v)
+}
+
+func proportionalShare(total, num, den uint64) uint64 {
+	if total == 0 || den == 0 || num == 0 {
+		return 0
+	}
+	if num >= den {
+		return total
+	}
+	share := uint64(float64(total) * (float64(num) / float64(den)))
+	if share > total {
+		return total
+	}
+	return share
+}
+
 func appendRate(series []model.RateSample, now time.Time, dt float64, tx, rx, prevTx, prevRx uint64) []model.RateSample {
-	if dt < 0.2 || dt > 6 || tx < prevTx || rx < prevRx {
+	if !(dt >= 0.2 && dt <= 6) || tx < prevTx || rx < prevRx {
 		return nil
 	}
 	series = series[max(0, len(series)-(rateCapacity-1)):]
-	return append(series, model.RateSample{At: now.UnixMilli(), Up: int64(float64(tx-prevTx)/dt + .5), Down: int64(float64(rx-prevRx)/dt + .5)})
+	return append(series, model.RateSample{At: now.UnixMilli(), Up: safeRateInt64(tx-prevTx, dt), Down: safeRateInt64(rx-prevRx, dt)})
 }
 
 func recordBucketDimensions(
@@ -214,7 +244,7 @@ func reconcileMihomoTotalsLocked(bk *TrafficMinuteBucket, totDownDelta, totUpDel
 		excess := totDownDelta - sumConnDown
 		tick.mutated = true
 		if sumConnDown > 0 {
-			pShare := uint64(float64(excess) * (float64(tick.proxyDown) / float64(sumConnDown)))
+			pShare := proportionalShare(excess, tick.proxyDown, sumConnDown)
 			bk.ProxyDown += pShare
 			bk.DirectDown += excess - pShare
 		} else {
@@ -226,7 +256,7 @@ func reconcileMihomoTotalsLocked(bk *TrafficMinuteBucket, totDownDelta, totUpDel
 		excess := totUpDelta - sumConnUp
 		tick.mutated = true
 		if sumConnUp > 0 {
-			pShare := uint64(float64(excess) * (float64(tick.proxyUp) / float64(sumConnUp)))
+			pShare := proportionalShare(excess, tick.proxyUp, sumConnUp)
 			bk.ProxyUp += pShare
 			bk.DirectUp += excess - pShare
 		} else {

@@ -209,7 +209,7 @@ func (s *Store) loadLocked() error {
 	}
 	seen := make(map[string]bool, len(f.Services))
 	for _, svc := range f.Services {
-		if svc.ID == "" || seen[svc.ID] || svc.Port < 1 || svc.Port > 65535 || !validProtos[svc.Proto] {
+		if seen[svc.ID] || !validateStoredService(svc) {
 			s.corrupt = true
 			return ErrStoreCorrupt
 		}
@@ -309,6 +309,13 @@ func (s *Store) Upsert(in UpsertInput, actor Actor, hc HostContext, now time.Tim
 		if serviceContentEqual(existing, clean) {
 			return resolveOne(existing, next, hc), OutcomeUnchanged, nil
 		}
+		effExtKey := existing.ExternalKey
+		if clean.ExternalKey != "" {
+			effExtKey = clean.ExternalKey
+		}
+		if err := checkTargetCollisions(next, idx, clean.Host, clean.IP, clean.Port, clean.Proto, clean.Path, effExtKey, actor); err != nil {
+			return ResolvedService{}, "", err
+		}
 		saved = existing
 		saved.Host = clean.Host
 		saved.IP = clean.IP
@@ -402,8 +409,13 @@ func (s *Store) Bind(id, hostKind, mac string, expectedRevision int64, actor Act
 		existing.IP = hc.GatewayIP
 	} else if target.Kind == HostKindDevice && hc.LookupIPByMAC != nil {
 		if ip := strings.TrimSpace(hc.LookupIPByMAC(target.MAC)); ip != "" {
-			existing.IP = ip
+			if addr, normIP, ok := canonicalIP(ip); ok && isValidLANAddress(addr, hc) {
+				existing.IP = normIP
+			}
 		}
+	}
+	if err := checkTargetCollisions(next, idx, existing.Host, existing.IP, existing.Port, existing.Proto, existing.Path, existing.ExternalKey, actor); err != nil {
+		return ResolvedService{}, err
 	}
 	existing.UpdatedBy = actorUpdatedBy(actor)
 	existing.UpdatedAt = now.Unix()

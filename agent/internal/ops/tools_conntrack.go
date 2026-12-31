@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -120,6 +121,7 @@ type ConntrackSnapshot struct {
 	Partial        bool
 	Data           []byte
 	Offsets, Samba []uint32
+	mu             sync.Mutex
 	filter         [3]string
 	matches        []uint32
 }
@@ -211,9 +213,13 @@ func (s *ConntrackSnapshot) SelectRows(ctx context.Context, needle, proto, state
 	if key == [3]string{} {
 		return s.Offsets, nil
 	}
+	s.mu.Lock()
 	if key == s.filter {
-		return s.matches, nil
+		out := append([]uint32(nil), s.matches...)
+		s.mu.Unlock()
+		return out, nil
 	}
+	s.mu.Unlock()
 	needleB, protoB, stateB := []byte(needle), []byte(" "+proto+" "), []byte(" "+state+" ")
 	ipv6 := strings.Contains(needle, ":")
 	fold := strings.ContainsAny(needle, "abcdefghijklmnopqrstuvwxyz")
@@ -255,7 +261,9 @@ func (s *ConntrackSnapshot) SelectRows(ctx context.Context, needle, proto, state
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
 	s.filter, s.matches = key, matches
+	s.mu.Unlock()
 	return matches, nil
 }
 

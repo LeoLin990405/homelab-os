@@ -157,11 +157,7 @@ func (b *IncidentBus) ensureLoadedLocked(dataDir string) {
 	b.incidents = loaded
 }
 
-func (b *IncidentBus) persistLocked(dataDir string) {
-	dir := strings.TrimSpace(dataDir)
-	if dir == "" {
-		return
-	}
+func (b *IncidentBus) pruneLocked() {
 	if len(b.incidents) > incidentMaxHistory {
 		active := make([]Incident, 0, len(b.incidents))
 		closed := make([]Incident, 0, len(b.incidents))
@@ -177,6 +173,27 @@ func (b *IncidentBus) persistLocked(dataDir string) {
 			closed = closed[len(closed)-keepClosed:]
 		}
 		b.incidents = append(closed, active...)
+	}
+	if len(b.clearStreaks) > 0 {
+		verifyingFPs := make(map[string]bool)
+		for _, inc := range b.incidents {
+			if inc.Status == "verifying" {
+				verifyingFPs[inc.Fingerprint] = true
+			}
+		}
+		for fp := range b.clearStreaks {
+			if !verifyingFPs[fp] {
+				delete(b.clearStreaks, fp)
+			}
+		}
+	}
+}
+
+func (b *IncidentBus) persistLocked(dataDir string) {
+	b.pruneLocked()
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" {
+		return
 	}
 	raw, err := json.Marshal(b.incidents)
 	if err != nil {
@@ -222,28 +239,36 @@ func (b *IncidentBus) SyncFromInsights(dataDir string, items []SmartInsightItem,
 		}
 		activeByFP[inc.Fingerprint] = i
 		if liveItem, ok := liveByFP[inc.Fingerprint]; ok {
-			b.clearStreaks[inc.Fingerprint] = 0
+			delete(b.clearStreaks, inc.Fingerprint)
 			inc.LiveActive = true
 			inc.LastSeenAt = nowSec
 			inc.ConfirmCount++
-			if inc.Summary != liveItem.Summary || inc.Severity != liveItem.Severity || inc.Cause != liveItem.Cause {
-				inc.Summary = liveItem.Summary
-				inc.Severity = liveItem.Severity
-				inc.Cause = liveItem.Cause
+			normSev := strings.ToLower(strings.TrimSpace(liveItem.Severity))
+			normSummary := strings.TrimSpace(liveItem.Summary)
+			normCause := strings.TrimSpace(liveItem.Cause)
+			if inc.Summary != normSummary || inc.Severity != normSev || inc.Cause != normCause {
+				inc.Summary = normSummary
+				inc.Severity = normSev
+				inc.Cause = normCause
 				inc.UpdatedAt = nowSec
 				changed = true
 			}
 		} else {
 			inc.LiveActive = false
-			b.clearStreaks[inc.Fingerprint]++
-			if inc.Status == "verifying" && b.clearStreaks[inc.Fingerprint] >= incidentClearThreshold {
-				inc.Status = "resolved"
-				inc.ResolvedAt = nowSec
-				inc.UpdatedAt = nowSec
-				if inc.VerifyNote == "" {
-					inc.VerifyNote = "auto-verified: live probe cleared for 2 consecutive scans"
+			if inc.Status == "verifying" {
+				b.clearStreaks[inc.Fingerprint]++
+				if b.clearStreaks[inc.Fingerprint] >= incidentClearThreshold {
+					inc.Status = "resolved"
+					inc.ResolvedAt = nowSec
+					inc.UpdatedAt = nowSec
+					if inc.VerifyNote == "" {
+						inc.VerifyNote = "auto-verified: live probe cleared for 2 consecutive scans"
+					}
+					delete(b.clearStreaks, inc.Fingerprint)
+					changed = true
 				}
-				changed = true
+			} else {
+				delete(b.clearStreaks, inc.Fingerprint)
 			}
 		}
 	}
@@ -311,6 +336,7 @@ func (b *IncidentBus) Report(dataDir string, in IncidentReportInput, now time.Ti
 	for i := range b.incidents {
 		inc := &b.incidents[i]
 		if inc.Fingerprint == fp && isIncidentActiveStatus(inc.Status) {
+			delete(b.clearStreaks, fp)
 			inc.LastSeenAt = nowSec
 			inc.UpdatedAt = nowSec
 			inc.ConfirmCount++
@@ -325,6 +351,8 @@ func (b *IncidentBus) Report(dataDir string, in IncidentReportInput, now time.Ti
 			return *inc, false, nil
 		}
 	}
+
+	delete(b.clearStreaks, fp)
 
 	inc := Incident{
 		ID:           newSchedulerID("inc"),
@@ -407,10 +435,14 @@ func (b *IncidentBus) Update(dataDir string, in IncidentUpdateInput, now time.Ti
 		if inc.ID != id {
 			continue
 		}
+		if !isIncidentActiveStatus(inc.Status) {
+			return Incident{}, fmt.Errorf("incident %q is already %s and cannot be reopened", id, inc.Status)
+		}
 		if st := strings.ToLower(strings.TrimSpace(in.Status)); st != "" {
 			switch st {
 			case "open", "triaging", "escalated", "verifying":
 				inc.Status = st
+				delete(b.clearStreaks, inc.Fingerprint)
 			default:
 				return Incident{}, fmt.Errorf("invalid status %q (use homelab_incident_resolve to resolve/dismiss)", st)
 			}
@@ -466,6 +498,11 @@ func (b *IncidentBus) Resolve(dataDir string, in IncidentResolveInput, liveItems
 		if inc.ID != id {
 			continue
 		}
+		if !isIncidentActiveStatus(inc.Status) {
+			delete(b.clearStreaks, inc.Fingerprint)
+			return *inc, true, "already_" + inc.Status, nil
+		}
+		delete(b.clearStreaks, inc.Fingerprint)
 		if in.Dismiss {
 			inc.Status = "dismissed"
 			inc.ResolvedAt = nowSec

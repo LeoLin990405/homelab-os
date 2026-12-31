@@ -92,7 +92,8 @@ func (s *Store) load() (State, error) {
 		return st, err
 	}
 	if len(b) > 64<<10 || json.Unmarshal(b, &st) != nil || len(st.Entries) > MaxEntries ||
-		journal && st.Previous == nil || st.Previous != nil && len(*st.Previous) > MaxEntries || st.Attempts < 0 {
+		journal && st.Previous == nil || st.Previous != nil && len(*st.Previous) > MaxEntries || st.Attempts < 0 ||
+		validatePersistedEntries(st.Entries) != nil || (st.Previous != nil && validatePersistedEntries(*st.Previous) != nil) {
 		return State{}, errors.New("本地解析记录损坏")
 	}
 	return st, nil
@@ -169,7 +170,7 @@ func (s *Store) LoadVerifyFrom() ([]DNSRewrite, error) {
 	if err := json.Unmarshal(b, &from); err != nil {
 		return nil, err
 	}
-	if from == nil {
+	if from == nil || len(from) > MaxEntries || validatePersistedEntries(from) != nil {
 		return nil, errors.New("校验依据无效")
 	}
 	return from, nil

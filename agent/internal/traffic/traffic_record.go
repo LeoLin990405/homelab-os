@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"math"
 	"net/netip"
 	"strings"
 	"time"
@@ -11,8 +12,19 @@ import (
 	"homelab-agent/internal/sysx"
 )
 
-func round3(v float64) float64 { return float64(int(v*1000+0.5)) / 1000 }
-func round4(v float64) float64 { return float64(int(v*10000+0.5)) / 10000 }
+func round3(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return math.Round(v*1000) / 1000
+}
+
+func round4(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return math.Round(v*10000) / 10000
+}
 
 type trafficTickState struct {
 	clientDown     map[string]uint64
@@ -72,7 +84,7 @@ func (tc *Collector) RecordConnections(deps PollDeps, now time.Time, payload Con
 	if !tc.LastPoll.IsZero() {
 		rawDt = now.Sub(tc.LastPoll).Seconds()
 	}
-	gapDetected := rawDt > 15
+	gapDetected := !tc.LastPoll.IsZero() && (rawDt < 0 || rawDt > 15)
 	dtSec := rawDt
 	if tc.LastPoll.IsZero() || dtSec <= 0.2 {
 		dtSec = 2.0

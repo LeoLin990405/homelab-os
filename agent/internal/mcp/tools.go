@@ -192,6 +192,9 @@ func deviceDetailWithinBudget(reqID json.RawMessage, res DeviceDetailResult, mod
 }
 
 func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.TokenInfo, modern bool) rpcResponse {
+	if tok == nil {
+		return toolTextResult(req.ID, map[string]any{"error": "unauthorized"}, true, modern)
+	}
 	var params struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -200,7 +203,7 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: errCodeInvalidArg, Message: "invalid tools/call params"}}
 	}
 	args := params.Arguments
-	if len(args) == 0 {
+	if trimmedArgs := strings.TrimSpace(string(args)); trimmedArgs == "" || trimmedArgs == "null" {
 		args = json.RawMessage("{}")
 	}
 	actor := tokenActor(tok)
