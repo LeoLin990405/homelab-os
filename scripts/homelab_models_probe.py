@@ -872,6 +872,12 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
     gpu_budget = collect_gpu_budget(node_id, loaded_models)
     cooling = collect_tempmonitor_cooling()
     if cooling:
+        auto_res = run_cooler_auto_tick(
+            cpu_load=float(mem.get("cpuLoad1", 0.0) or 0.0),
+            active_heavy=int(gpu_budget.get("activeHeavy", 0) or 0),
+        )
+        if auto_res:
+            cooling["auto"] = auto_res
         if cooling.get("connected") and cooling.get("dewDeltaC", 0.0) >= 7.0:
             anomalies.append({
                 "code": "cooling_condensation_risk",
@@ -1028,6 +1034,50 @@ def collect_tempmonitor_cooling() -> dict[str, Any] | None:
         "dewDeltaC": dew_delta,
         "sampledAt": int(sampled_s * 1000),
     }
+
+
+def run_cooler_auto_tick(cpu_load: float, active_heavy: int) -> dict[str, Any] | None:
+    """Invoke ~/bin/homelab-cooler auto-tick to evaluate M5 load×temp auto-governor."""
+    if platform.system() != "Darwin":
+        return None
+    cooler_bin = Path.home() / "bin/homelab-cooler"
+    if not cooler_bin.is_file():
+        return None
+    try:
+        proc = subprocess.run(
+            [
+                str(cooler_bin),
+                "auto-tick",
+                "--cpu-load",
+                f"{cpu_load:.2f}",
+                "--active-heavy",
+                str(int(active_heavy)),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        raw = (proc.stdout or "").strip()
+        if not raw:
+            return None
+        doc = json.loads(raw)
+        if not isinstance(doc, dict) or not doc.get("ok"):
+            return None
+        return {
+            "enabled": bool(doc.get("enabled")),
+            "state": str(doc.get("state") or ""),
+            "reason": str(doc.get("reason") or ""),
+            "manualHoldRemainingSec": int(doc.get("manualHoldRemainingSec") or 0),
+            "accessibilityRequired": bool(doc.get("accessibilityRequired")),
+            "lastSwitchAt": int(doc.get("lastSwitchAt") or 0),
+            "lastSwitchMode": str(doc.get("lastSwitchMode") or ""),
+            "lastSwitchReason": str(doc.get("lastSwitchReason") or ""),
+            "policy": doc.get("policy") if isinstance(doc.get("policy"), dict) else None,
+            "recentEvents": doc.get("recentEvents") if isinstance(doc.get("recentEvents"), list) else [],
+        }
+    except Exception:
+        return None
 
 
 def _pid_alive(pid: int) -> bool:

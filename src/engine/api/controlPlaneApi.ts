@@ -1231,6 +1231,45 @@ export interface ModelRouteDecision {
   evaluatedAt: number;
 }
 
+export interface ModelNodeCoolingPolicy {
+  autoEnabled: boolean;
+  boostTempC: number;
+  cooldownTempC: number;
+  boostLoad1: number;
+  boostLoadMinTempC?: number;
+  boostSustainSamples?: number;
+  cooldownHoldSec?: number;
+  dewGuardDeltaC: number;
+  manualHoldSec?: number;
+  updatedAt?: number;
+}
+
+export interface ModelNodeCoolingEvent {
+  ts: number;
+  source: string;
+  fromMode?: string;
+  toMode: string;
+  label?: string;
+  reason?: string;
+  cpuPeakC?: number;
+  dewDeltaC?: number;
+  ok: boolean;
+  error?: string;
+}
+
+export interface ModelNodeCoolingAuto {
+  enabled: boolean;
+  state: string;
+  reason?: string;
+  manualHoldRemainingSec?: number;
+  accessibilityRequired?: boolean;
+  lastSwitchAt?: number;
+  lastSwitchMode?: string;
+  lastSwitchReason?: string;
+  policy?: ModelNodeCoolingPolicy;
+  recentEvents?: ModelNodeCoolingEvent[];
+}
+
 export interface ModelNodeCoolingTelemetry {
   source?: string;
   deviceName?: string;
@@ -1251,6 +1290,7 @@ export interface ModelNodeCoolingTelemetry {
   powerPct?: number;
   dewDeltaC?: number;
   sampledAt?: number;
+  auto?: ModelNodeCoolingAuto;
 }
 
 export interface ModelNodeSnapshot {
@@ -1390,15 +1430,27 @@ export interface ModelActionResult {
 }
 
 export function runModelAction(payload: {
-  action: "unload_ollama" | "set_cooler_mode" | "swap_lane_primary" | "reset_policy" | "clear_route_history";
+  action:
+    | "unload_ollama"
+    | "set_cooler_mode"
+    | "set_cooler_policy"
+    | "swap_lane_primary"
+    | "reset_policy"
+    | "clear_route_history";
   nodeId?: string;
   port?: number;
   model?: string;
   laneId?: string;
+  autoEnabled?: boolean;
+  boostTempC?: number;
+  cooldownTempC?: number;
+  boostLoad1?: number;
+  dewGuardDeltaC?: number;
+  clearHold?: boolean;
 }): Promise<ModelActionResult> {
   return httpPost<ModelActionResult>("/api/v2/models/action", payload as unknown as Record<string, unknown>, {
     credentials: "same-origin",
-    timeoutMs: payload.action === "set_cooler_mode" ? 22000 : 10000,
+    timeoutMs: payload.action === "set_cooler_mode" || payload.action === "set_cooler_policy" ? 22000 : 10000,
   });
 }
 

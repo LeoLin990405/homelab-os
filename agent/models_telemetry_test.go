@@ -304,4 +304,25 @@ func TestExecuteCoolerModelAction(t *testing.T) {
 	if err != nil || !res.OK || res.NodeID != "m5" || res.Model != "strong" {
 		t.Fatalf("expected cooler mode switch success, got %+v err=%v", res, err)
 	}
+
+	// Verify set_cooler_policy round-trip.
+	go func() {
+		job := bus.PollWithPriority(ctx, "m5", []string{"cooler"}, 20, 2*time.Second)
+		if job == nil {
+			return
+		}
+		raw, _ := json.Marshal(map[string]any{
+			"ok":      true,
+			"message": "已更新 M5 智能温控策略",
+			"policy":  map[string]any{"autoEnabled": true, "boostTempC": 70.0, "cooldownTempC": 55.0, "boostLoad1": 9.0, "dewGuardDeltaC": 7.0},
+		})
+		_ = bus.Complete(job.ID, "m5", true, raw, "")
+	}()
+	autoOn := true
+	pres, err := ExecuteCoolerPolicyAction(ctx, bus, ModelActionRequest{
+		Action: "set_cooler_policy", NodeID: "m5", AutoEnabled: &autoOn, BoostTempC: 70, CooldownTempC: 55,
+	}, "admin")
+	if err != nil || !pres.OK || pres.Action != "set_cooler_policy" {
+		t.Fatalf("expected cooler policy update success, got %+v err=%v", pres, err)
+	}
 }

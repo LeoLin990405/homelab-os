@@ -130,27 +130,70 @@ type ModelGPUBudget struct {
 	Waiters                []ModelGPUWaiter   `json:"waiters"`
 }
 
+// ModelNodeCoolingPolicy captures thresholds for M5 load×temperature auto-cooling.
+type ModelNodeCoolingPolicy struct {
+	AutoEnabled         bool    `json:"autoEnabled"`
+	BoostTempC          float64 `json:"boostTempC"`
+	CooldownTempC       float64 `json:"cooldownTempC"`
+	BoostLoad1          float64 `json:"boostLoad1"`
+	BoostLoadMinTempC   float64 `json:"boostLoadMinTempC,omitempty"`
+	BoostSustainSamples int     `json:"boostSustainSamples,omitempty"`
+	CooldownHoldSec     int     `json:"cooldownHoldSec,omitempty"`
+	DewGuardDeltaC      float64 `json:"dewGuardDeltaC"`
+	ManualHoldSec       int     `json:"manualHoldSec,omitempty"`
+	UpdatedAt           int64   `json:"updatedAt,omitempty"`
+}
+
+// ModelNodeCoolingEvent records one auto or manual cooler mode transition.
+type ModelNodeCoolingEvent struct {
+	TS        int64   `json:"ts"`
+	Source    string  `json:"source"`
+	FromMode  string  `json:"fromMode,omitempty"`
+	ToMode    string  `json:"toMode"`
+	Label     string  `json:"label,omitempty"`
+	Reason    string  `json:"reason,omitempty"`
+	CPUPeakC  float64 `json:"cpuPeakC,omitempty"`
+	DewDeltaC float64 `json:"dewDeltaC,omitempty"`
+	OK        bool    `json:"ok"`
+	Error     string  `json:"error,omitempty"`
+}
+
+// ModelNodeCoolingAuto captures live state-machine status of the M5 auto-cooling governor.
+type ModelNodeCoolingAuto struct {
+	Enabled                bool                    `json:"enabled"`
+	State                  string                  `json:"state"` // idle_conservative | load_boost | dew_guard | manual_hold | disabled | disconnected | permission_needed
+	Reason                 string                  `json:"reason,omitempty"`
+	ManualHoldRemainingSec int                     `json:"manualHoldRemainingSec,omitempty"`
+	AccessibilityRequired  bool                    `json:"accessibilityRequired,omitempty"`
+	LastSwitchAt           int64                   `json:"lastSwitchAt,omitempty"`
+	LastSwitchMode         string                  `json:"lastSwitchMode,omitempty"`
+	LastSwitchReason       string                  `json:"lastSwitchReason,omitempty"`
+	Policy                 *ModelNodeCoolingPolicy `json:"policy,omitempty"`
+	RecentEvents           []ModelNodeCoolingEvent `json:"recentEvents,omitempty"`
+}
+
 // ModelNodeCoolingTelemetry captures live chip temperatures and external water-cooler status (e.g. TempMonitor).
 type ModelNodeCoolingTelemetry struct {
-	Source      string  `json:"source,omitempty"`
-	DeviceName  string  `json:"deviceName,omitempty"`
-	Connected   bool    `json:"connected"`
-	ModeTitle   string  `json:"modeTitle,omitempty"`
-	Preset      string  `json:"preset,omitempty"`
-	PresetLabel string  `json:"presetLabel,omitempty"`
-	CPUTempC    float64 `json:"cpuTempC,omitempty"`
-	CPUHottestC float64 `json:"cpuHottestC,omitempty"`
-	GPUTempC    float64 `json:"gpuTempC,omitempty"`
-	GPUHottestC float64 `json:"gpuHottestC,omitempty"`
-	EnvTempC    float64 `json:"envTempC,omitempty"`
-	WaterTempC  float64 `json:"waterTempC,omitempty"`
-	LeftPlateC  float64 `json:"leftPlateC,omitempty"`
-	RightPlateC float64 `json:"rightPlateC,omitempty"`
-	FanPct      int     `json:"fanPct,omitempty"`
-	PumpPct     int     `json:"pumpPct,omitempty"`
-	PowerPct    int     `json:"powerPct,omitempty"`
-	DewDeltaC   float64 `json:"dewDeltaC,omitempty"`
-	SampledAt   int64   `json:"sampledAt,omitempty"`
+	Source      string                `json:"source,omitempty"`
+	DeviceName  string                `json:"deviceName,omitempty"`
+	Connected   bool                  `json:"connected"`
+	ModeTitle   string                `json:"modeTitle,omitempty"`
+	Preset      string                `json:"preset,omitempty"`
+	PresetLabel string                `json:"presetLabel,omitempty"`
+	CPUTempC    float64               `json:"cpuTempC,omitempty"`
+	CPUHottestC float64               `json:"cpuHottestC,omitempty"`
+	GPUTempC    float64               `json:"gpuTempC,omitempty"`
+	GPUHottestC float64               `json:"gpuHottestC,omitempty"`
+	EnvTempC    float64               `json:"envTempC,omitempty"`
+	WaterTempC  float64               `json:"waterTempC,omitempty"`
+	LeftPlateC  float64               `json:"leftPlateC,omitempty"`
+	RightPlateC float64               `json:"rightPlateC,omitempty"`
+	FanPct      int                   `json:"fanPct,omitempty"`
+	PumpPct     int                   `json:"pumpPct,omitempty"`
+	PowerPct    int                   `json:"powerPct,omitempty"`
+	DewDeltaC   float64               `json:"dewDeltaC,omitempty"`
+	SampledAt   int64                 `json:"sampledAt,omitempty"`
+	Auto        *ModelNodeCoolingAuto `json:"auto,omitempty"`
 }
 
 // ModelNodeSnapshot is pushed periodically by each model-capable machine (M5, M4a, etc.).
@@ -564,6 +607,33 @@ func (s *ModelMonitorStore) UpdateNodeCoolingMode(nodeID, modeTitle, preset, pre
 		}
 		if strings.TrimSpace(presetLabel) != "" {
 			n.Cooling.PresetLabel = strings.TrimSpace(presetLabel)
+		}
+	}
+}
+
+// UpdateNodeCoolingPolicy optimistically refreshes cached auto-cooling policy after update.
+func (s *ModelMonitorStore) UpdateNodeCoolingPolicy(nodeID string, pol *ModelNodeCoolingPolicy, clearHold bool) {
+	key := strings.ToLower(strings.TrimSpace(nodeID))
+	if key == "" || pol == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n, ok := s.nodes[key]; ok && n != nil && n.Cooling != nil {
+		if n.Cooling.Auto == nil {
+			n.Cooling.Auto = &ModelNodeCoolingAuto{}
+		}
+		cpPol := *pol
+		n.Cooling.Auto.Enabled = pol.AutoEnabled
+		n.Cooling.Auto.Policy = &cpPol
+		if clearHold {
+			n.Cooling.Auto.ManualHoldRemainingSec = 0
+			if n.Cooling.Auto.State == "manual_hold" {
+				n.Cooling.Auto.State = "idle_conservative"
+			}
+		}
+		if !pol.AutoEnabled {
+			n.Cooling.Auto.State = "disabled"
 		}
 	}
 }

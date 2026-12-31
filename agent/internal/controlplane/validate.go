@@ -525,7 +525,7 @@ func thermalOpsSpecs() []ActionSpec {
 		},
 		{
 			Name: "cooler.control", Tier: "L1", Scope: auth.ScopeOps, Capability: "cooler",
-			Description: "Query or switch external liquid cooler mode via TempMonitor CLI (conservative, strong, const, weak)", TimeoutSec: 25,
+			Description: "Query, switch, or configure external liquid cooler mode & auto-governor policy via TempMonitor CLI", TimeoutSec: 25,
 			validate: func(args map[string]any) error {
 				if h := strArg(args, "host"); h != "" {
 					if err := checkHostAllowed(h); err != nil {
@@ -536,8 +536,8 @@ func thermalOpsSpecs() []ActionSpec {
 				if op == "" {
 					op = "status"
 				}
-				if !slices.Contains([]string{"status", "mode", "ensure", "restart"}, op) {
-					return errors.New("op must be status, mode, ensure, or restart")
+				if !slices.Contains([]string{"status", "mode", "policy", "ensure", "restart"}, op) {
+					return errors.New("op must be status, mode, policy, ensure, or restart")
 				}
 				if op == "mode" {
 					m := strings.ToLower(strArg(args, "mode"))

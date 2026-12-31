@@ -16,11 +16,17 @@ import (
 
 // ModelActionRequest describes a whitelisted safe control action on fleet local models.
 type ModelActionRequest struct {
-	Action string `json:"action"` // unload_ollama | swap_lane_primary | reset_policy | clear_route_history | set_cooler_mode
-	NodeID string `json:"nodeId,omitempty"`
-	Port   int    `json:"port,omitempty"`
-	Model  string `json:"model,omitempty"`
-	LaneID string `json:"laneId,omitempty"`
+	Action         string  `json:"action"` // unload_ollama | swap_lane_primary | reset_policy | clear_route_history | set_cooler_mode | set_cooler_policy
+	NodeID         string  `json:"nodeId,omitempty"`
+	Port           int     `json:"port,omitempty"`
+	Model          string  `json:"model,omitempty"`
+	LaneID         string  `json:"laneId,omitempty"`
+	AutoEnabled    *bool   `json:"autoEnabled,omitempty"`
+	BoostTempC     float64 `json:"boostTempC,omitempty"`
+	CooldownTempC  float64 `json:"cooldownTempC,omitempty"`
+	BoostLoad1     float64 `json:"boostLoad1,omitempty"`
+	DewGuardDeltaC float64 `json:"dewGuardDeltaC,omitempty"`
+	ClearHold      bool    `json:"clearHold,omitempty"`
 }
 
 // ModelActionResult summarizes the outcome of a local model control action.
@@ -241,6 +247,59 @@ func ExecuteCoolerModelAction(ctx context.Context, bus *cp.ActionBus, req ModelA
 		Action:  "set_cooler_mode",
 		NodeID:  nodeKey,
 		Model:   req.Model,
+		Message: msg,
+	}, nil
+}
+
+// ExecuteCoolerPolicyAction updates M5 load×temperature auto-cooling thresholds or toggle via ActionBus.
+func ExecuteCoolerPolicyAction(ctx context.Context, bus *cp.ActionBus, req ModelActionRequest, actorLabel string) (ModelActionResult, error) {
+	if bus == nil {
+		return ModelActionResult{}, errors.New("action bus unavailable")
+	}
+	nodeKey := strings.ToLower(strings.TrimSpace(req.NodeID))
+	if nodeKey == "" {
+		nodeKey = "m5"
+	}
+	args := map[string]any{"host": nodeKey, "op": "policy"}
+	if req.AutoEnabled != nil {
+		args["autoEnabled"] = *req.AutoEnabled
+	}
+	if req.BoostTempC > 0 {
+		args["boostTempC"] = req.BoostTempC
+	}
+	if req.CooldownTempC > 0 {
+		args["cooldownTempC"] = req.CooldownTempC
+	}
+	if req.BoostLoad1 > 0 {
+		args["boostLoad1"] = req.BoostLoad1
+	}
+	if req.DewGuardDeltaC > 0 {
+		args["dewGuardDeltaC"] = req.DewGuardDeltaC
+	}
+	if req.ClearHold {
+		args["clearHold"] = true
+	}
+	rec, err := bus.Dispatch(ctx, "cooler.control", args, actorLabel)
+	if err != nil {
+		return ModelActionResult{}, fmt.Errorf("水冷智能策略更新失败: %w", err)
+	}
+	msg := "已更新 M5 负载×温度智能温控策略"
+	var payload struct {
+		Message string                  `json:"message"`
+		Policy  *ModelNodeCoolingPolicy `json:"policy"`
+	}
+	if len(rec.Result) > 0 && json.Unmarshal(rec.Result, &payload) == nil {
+		if strings.TrimSpace(payload.Message) != "" {
+			msg = payload.Message
+		}
+		if payload.Policy != nil {
+			globalModelMonitor.UpdateNodeCoolingPolicy(nodeKey, payload.Policy, req.ClearHold)
+		}
+	}
+	return ModelActionResult{
+		OK:      true,
+		Action:  "set_cooler_policy",
+		NodeID:  nodeKey,
 		Message: msg,
 	}, nil
 }

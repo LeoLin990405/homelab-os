@@ -3,6 +3,7 @@ import { tr } from "../../i18n/index.ts";
 import type { FleetNode } from "../../types/network";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { MachineStatusPage } from "./MachineStatusPage";
+import { M5WorkstationCockpit } from "./M5WorkstationCockpit";
 
 const selectLocalSlice = (s: TelemetryState) => ({
   fleetNodes: s.snap.fleetNodes,
@@ -54,34 +55,37 @@ export function LocalHostView({
   );
 
   return (
-    <MachineStatusPage
-      node={localNode}
-      hostDetail={localDetail}
-      thermal={thermal}
-      ops={ops}
-      localMode
-      onOpenTerminal={onOpenTerminal ? () => onOpenTerminal(localNode.id) : undefined}
-      headerExtra={
-        <div className="flex flex-wrap items-center gap-1.5">
-          {quickPeers.map((p) => (
+    <div className="flex flex-col gap-5">
+      <M5WorkstationCockpit />
+      <MachineStatusPage
+        node={localNode}
+        hostDetail={localDetail}
+        thermal={thermal}
+        ops={ops}
+        localMode
+        onOpenTerminal={onOpenTerminal ? () => onOpenTerminal(localNode.id) : undefined}
+        headerExtra={
+          <div className="flex flex-wrap items-center gap-1.5">
+            {quickPeers.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onOpenMachine(p.id)}
+                className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+              >
+                {p.name}
+              </button>
+            ))}
             <button
-              key={p.id}
               type="button"
-              onClick={() => onOpenMachine(p.id)}
-              className="u5-tactile u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+              onClick={onOpenMachines}
+              className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
             >
-              {p.name}
+              {list.length > 0 ? tr("查看全部 {0} 机", list.length) : tr("全部机器详情")}
             </button>
-          ))}
-          <button
-            type="button"
-            onClick={onOpenMachines}
-            className="u5-btn u5-btn-secondary h-[30px] text-[length:var(--u5-fs-xs)]"
-          >
-            {list.length > 0 ? tr("查看全部 {0} 机", list.length) : tr("全部机器详情")}
-          </button>
-        </div>
-      }
-    />
+          </div>
+        }
+      />
+    </div>
   );
 }
