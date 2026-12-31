@@ -48,6 +48,11 @@ func (c *ControlPlane) transact(ctx context.Context, op *Operator, mutate func(s
 	}
 
 	if err := c.beginApply(ctx, epoch); err != nil {
+		if adds && epoch == c.clears.Load() {
+			if restoreErr := c.noteSaved(epoch, c.save(prev)); restoreErr != nil {
+				log.Printf("control plane journal restore failed: %v", restoreErr)
+			}
+		}
 		return err
 	}
 	topo := c.Topology()
@@ -240,6 +245,9 @@ func (c *ControlPlane) Emergency(ctx context.Context, op Operator, mac string) e
 
 // EmergencyFor exempts one restricted device, or all of them, for seconds.
 func (c *ControlPlane) EmergencyFor(ctx context.Context, op Operator, mac string, seconds int64) error {
+	if seconds <= 0 || seconds > 24*3600 {
+		return errors.New("无效参数")
+	}
 	if mac != "" {
 		if mac = UpperMAC(mac); mac == "" {
 			return errors.New("无效参数")

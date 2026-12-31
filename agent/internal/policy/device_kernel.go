@@ -40,9 +40,15 @@ func DeviceTCBatch(down map[string]int, defaultID string) string {
 	b.WriteString("class add dev br-lan parent 6a10: classid 6a10:1 htb rate 2500mbit ceil 2500mbit quantum 60000\n")
 	b.WriteString("class add dev br-lan parent 6a10:1 classid 6a10:" + defaultID + " htb rate 2500mbit ceil 2500mbit quantum 60000\n")
 	b.WriteString("qdisc add dev br-lan parent 6a10:" + defaultID + " handle 6a11: fq_codel\n")
-	for i, mac := range slices.Sorted(maps.Keys(down)) {
-		id := i + 10
-		fmt.Fprintf(&b, "class add dev br-lan parent 6a10:1 classid 6a10:%d htb rate %dmbit ceil %dmbit\n", id, down[mac], down[mac])
+	idx := 0
+	for _, mac := range slices.Sorted(maps.Keys(down)) {
+		rate := down[mac]
+		if NormalizeMAC(mac) == "" || rate <= 0 || rate > 2500 {
+			continue
+		}
+		id := idx + 10
+		idx++
+		fmt.Fprintf(&b, "class add dev br-lan parent 6a10:1 classid 6a10:%d htb rate %dmbit ceil %dmbit\n", id, rate, rate)
 		fmt.Fprintf(&b, "qdisc add dev br-lan parent 6a10:%d handle %d: fq_codel\n", id, id)
 		fmt.Fprintf(&b, "filter add dev br-lan protocol all parent 6a10: prio 1 flower dst_mac %s classid 6a10:%d\n", mac, id)
 	}
@@ -88,17 +94,17 @@ func (run DeviceCommand) Download(ctx context.Context, down map[string]int, exis
 		if _, err = run(ctx, "", "tc", "qdisc", "del", "dev", "br-lan", "root", "handle", handle); err != nil {
 			return err
 		}
+		// Verify kernel deletion BEFORE forgetting the ownership stamp; otherwise
+		// an unconfirmed delete would permanently orphan our own 6a10: root.
+		out, readErr := run(ctx, "", "tc", "qdisc", "show", "dev", "br-lan")
+		if readErr != nil || strings.Contains(out, "qdisc htb "+handle+" ") {
+			return fmt.Errorf("下行队列清除未确认")
+		}
 	}
 	if err = ForgetDeviceQueue(installedRouter); err != nil {
 		return err
 	}
 	if len(down) == 0 {
-		if own {
-			out, readErr := run(ctx, "", "tc", "qdisc", "show", "dev", "br-lan")
-			if readErr != nil || strings.Contains(out, "qdisc htb "+handle+" ") {
-				return fmt.Errorf("下行队列清除未确认")
-			}
-		}
 		return nil
 	}
 	id, err := ReserveDeviceQueue(installedRouter)
@@ -150,22 +156,32 @@ func (run DeviceCommand) CheckDownload(ctx context.Context, down map[string]int)
 // Traffic to the router (including rescue), LAN, DHCP and IPv6 discovery stays local.
 func DeviceNFT(p DevicePlan, now time.Time) string {
 	head := "table inet " + PolicyTable + "\ndelete table inet " + PolicyTable + "\n"
-	if len(p.Up)+len(p.Blocked) == 0 {
-		return head
-	}
 	blocked := make([]Elem, 0, len(p.Blocked))
 	for _, mac := range p.Blocked {
 		blocked = append(blocked, Elem{MAC: mac, Timeout: min(int64(90), max(int64(1), p.Until[mac]-now.Unix()))})
 	}
+	curfewElems := Topology{}.Elems(blocked, "")
+	upRates := make(map[string]int, len(p.Up))
+	for _, mac := range slices.Sorted(maps.Keys(p.Up)) {
+		norm := UpperMAC(mac)
+		mbps := p.Up[mac]
+		if norm == "" || mbps <= 0 || mbps > 2500 {
+			continue
+		}
+		upRates[norm] = mbps
+	}
+	if len(upRates)+len(curfewElems) == 0 {
+		return head
+	}
 	var b strings.Builder
 	b.WriteString(head + "table inet " + PolicyTable + " {\n")
-	b.WriteString(renderSet("curfew", true, Topology{}.Elems(blocked, "")))
-	if len(p.Up) > 0 {
-		b.WriteString(renderSet("capped", false, slices.Sorted(maps.Keys(p.Up))))
+	b.WriteString(renderSet("curfew", true, curfewElems))
+	if len(upRates) > 0 {
+		b.WriteString(renderSet("capped", false, slices.Sorted(maps.Keys(upRates))))
 	}
 	b.WriteString(" chain uplink {\n  type filter hook prerouting priority mangle - 9; policy accept;\n")
 	b.WriteString("  iifname != \"br-lan\" return\n")
-	if len(p.Up) == 0 {
+	if len(upRates) == 0 {
 		b.WriteString("  ether saddr != @curfew return\n")
 	} else {
 		b.WriteString("  ether saddr != @capped ether saddr != @curfew return\n")
@@ -175,12 +191,22 @@ func DeviceNFT(p DevicePlan, now time.Time) string {
 	b.WriteString("  ip daddr { " + localIPv4CIDRs + " } return\n")
 	b.WriteString("  ip6 daddr { fc00::/7, fe80::/10, ff00::/8 } return\n")
 	b.WriteString("  ether saddr @curfew counter drop\n")
-	for _, mac := range slices.Sorted(maps.Keys(p.Up)) {
-		rate := int64(p.Up[mac]) * 125000
+	for _, mac := range slices.Sorted(maps.Keys(upRates)) {
+		rate := int64(upRates[mac]) * 125000
 		fmt.Fprintf(&b, "  ether saddr %s limit rate over %d bytes/second burst %d bytes counter drop\n", mac, rate, max(int64(65536), rate/20))
 	}
 	b.WriteString(" }\n}\n")
 	return b.String()
+}
+
+func policyTableListed(tables string) bool {
+	target := "table inet " + PolicyTable
+	for _, line := range strings.Split(tables, "\n") {
+		if strings.TrimSpace(line) == target {
+			return true
+		}
+	}
+	return false
 }
 
 // Uplink applies and verifies the device uplink/curfew nftables table.
@@ -193,7 +219,7 @@ func (run DeviceCommand) Uplink(ctx context.Context, p DevicePlan) error {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(tables, "table inet "+PolicyTable+"\n") {
+		if policyTableListed(tables) {
 			return fmt.Errorf("策略表清除未确认")
 		}
 		return nil
@@ -209,12 +235,12 @@ func (run DeviceCommand) CheckUplink(ctx context.Context, p DevicePlan) error {
 	}
 	table = strings.ToUpper(table)
 	for _, mac := range p.Blocked {
-		if !strings.Contains(table, mac) {
+		if !strings.Contains(table, UpperMAC(mac)) {
 			return fmt.Errorf("排期规则回读失败")
 		}
 	}
 	for mac := range p.Up {
-		if !strings.Contains(table, "ETHER SADDR "+mac+" LIMIT RATE OVER ") {
+		if !strings.Contains(table, "ETHER SADDR "+UpperMAC(mac)+" LIMIT RATE OVER ") {
 			return fmt.Errorf("上行规则回读失败")
 		}
 	}
@@ -234,19 +260,35 @@ func ApplyDevicePlan(
 		return prev, ErrUnavailable
 	}
 	var upErr, downErr error
-	if force || !maps.Equal(p.Up, prev.Up) || !slices.Equal(p.Blocked, prev.Blocked) || len(p.Blocked) > 0 {
+	if force || prev.upDirty || !maps.Equal(p.Up, prev.Up) || !slices.Equal(p.Blocked, prev.Blocked) || len(p.Blocked) > 0 {
 		upErr = run.Uplink(ctx, p)
 	} else if len(p.Up) > 0 {
 		upErr = run.CheckUplink(ctx, p)
 	}
 	// Even if one subsystem fails, rescue must attempt the other one.
-	if force || !maps.Equal(p.Down, prev.Down) {
+	if force || prev.downDirty || !maps.Equal(p.Down, prev.Down) {
 		downErr = run.Download(ctx, p.Down, existing, installedRouter)
 	} else if len(p.Down) > 0 {
 		downErr = run.CheckDownload(ctx, p.Down)
 	}
-	if err := errors.Join(upErr, downErr); err != nil {
-		return prev, err
+	next := prev
+	if upErr == nil {
+		next.Up = maps.Clone(p.Up)
+		next.Blocked = slices.Clone(p.Blocked)
+		next.Until = maps.Clone(p.Until)
+		next.upDirty = false
+	} else {
+		next.upDirty = true
 	}
-	return p, nil
+	if downErr == nil {
+		next.Down = maps.Clone(p.Down)
+		next.downDirty = false
+	} else {
+		next.downDirty = true
+	}
+	if err := errors.Join(upErr, downErr); err != nil {
+		return next, err
+	}
+	next.Status = p.Status
+	return next, nil
 }

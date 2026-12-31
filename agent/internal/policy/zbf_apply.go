@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"sort"
 	"strings"
 	"sync"
@@ -83,7 +84,11 @@ func ReconcileZBF[R any](
 		setEnforced(&(*rules)[i], enforcedMap)
 	}
 	out := append([]R{}, (*rules)...)
-	*lastKey = strings.Join(iotMACs, ",")
+	if applied || len(iotMACs) == 0 {
+		*lastKey = strings.Join(iotMACs, ",")
+	} else {
+		*lastKey = ""
+	}
 	mu.Unlock()
 	return applied, msg, out
 }
@@ -268,13 +273,46 @@ func SummarizeZoneFlags(rules []ZoneFirewallRule) ZBFRuleFlags {
 	return f
 }
 
+func sanitizeMACList(macs []string) []string {
+	seen := make(map[string]bool, len(macs))
+	out := make([]string, 0, len(macs))
+	for _, m := range macs {
+		if norm := NormalizeMAC(m); norm != "" && !seen[norm] {
+			seen[norm] = true
+			out = append(out, norm)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func validIPv4Addr(s string) string {
+	addr, err := netip.ParseAddr(strings.TrimSpace(s))
+	if err != nil || !addr.Is4() {
+		return ""
+	}
+	return addr.String()
+}
+
+func validIPv4Prefix(s string) string {
+	pfx, err := netip.ParsePrefix(strings.TrimSpace(s))
+	if err != nil || !pfx.Addr().Is4() {
+		return ""
+	}
+	return pfx.Masked().String()
+}
+
 // BuildZBFInetNFT renders the L3 inet nftables table for IoT zone enforcement.
 func BuildZBFInetNFT(site *config.SiteConfig, f ZBFRuleFlags, iotMACs []string) string {
+	cleanMACs := sanitizeMACList(iotMACs)
 	var b strings.Builder
 	b.WriteString("table inet " + ZBFTableName + "\n")
 	b.WriteString("delete table inet " + ZBFTableName + "\n")
+	if len(cleanMACs) == 0 {
+		return b.String()
+	}
 	b.WriteString("table inet " + ZBFTableName + " {\n")
-	b.WriteString("\tset iot_macs {\n\t\ttype ether_addr\n\t\telements = { " + strings.Join(iotMACs, ", ") + " }\n\t}\n")
+	b.WriteString("\tset iot_macs {\n\t\ttype ether_addr\n\t\telements = { " + strings.Join(cleanMACs, ", ") + " }\n\t}\n")
 	if f.BlockIoTVPN || f.BlockIoTExternal || f.LimitIoTExternal {
 		b.WriteString("\tchain forward {\n")
 		b.WriteString("\t\ttype filter hook forward priority -5; policy accept;\n")
@@ -300,8 +338,12 @@ func BuildZBFInetNFT(site *config.SiteConfig, f ZBFRuleFlags, iotMACs []string) 
 		b.WriteString("\t\tct status dnat accept\n")
 		b.WriteString("\t\tmeta mark != 0 accept\n")
 		b.WriteString("\t\tmeta l4proto icmpv6 accept\n")
-		if site != nil && site.GatewayIP != "" {
-			b.WriteString("\t\tether saddr @iot_macs ip daddr " + site.GatewayIP + " tcp dport { 22, 80, 443, 4180, 9090 } counter drop\n")
+		gwIP := ""
+		if site != nil {
+			gwIP = validIPv4Addr(site.GatewayIP)
+		}
+		if gwIP != "" {
+			b.WriteString("\t\tether saddr @iot_macs ip daddr " + gwIP + " tcp dport { 22, 80, 443, 4180, 9090 } counter drop\n")
 		} else {
 			b.WriteString("\t\tether saddr @iot_macs fib daddr type local tcp dport { 22, 80, 443, 4180, 9090 } counter drop\n")
 		}
@@ -313,11 +355,15 @@ func BuildZBFInetNFT(site *config.SiteConfig, f ZBFRuleFlags, iotMACs []string) 
 
 // BuildZBFBridgeNFT renders the L2 bridge nftables table for br-lan IoT isolation.
 func BuildZBFBridgeNFT(site *config.SiteConfig, allowIoTHA bool, iotMACs []string) string {
+	cleanMACs := sanitizeMACList(iotMACs)
 	var b strings.Builder
 	b.WriteString("table bridge " + ZBFBridgeTable + "\n")
 	b.WriteString("delete table bridge " + ZBFBridgeTable + "\n")
+	if len(cleanMACs) == 0 {
+		return b.String()
+	}
 	b.WriteString("table bridge " + ZBFBridgeTable + " {\n")
-	b.WriteString("\tset iot_macs {\n\t\ttype ether_addr\n\t\telements = { " + strings.Join(iotMACs, ", ") + " }\n\t}\n")
+	b.WriteString("\tset iot_macs {\n\t\ttype ether_addr\n\t\telements = { " + strings.Join(cleanMACs, ", ") + " }\n\t}\n")
 	b.WriteString("\tchain forward {\n")
 	b.WriteString("\t\ttype filter hook forward priority -5; policy accept;\n")
 	b.WriteString("\t\tether type arp accept\n")
@@ -327,8 +373,10 @@ func BuildZBFBridgeNFT(site *config.SiteConfig, allowIoTHA bool, iotMACs []strin
 	}
 	// Allow established replies back from IoT devices (non-SYN TCP) while blocking unsolicited IoT->LAN scans.
 	lanDst := "{ " + rfc1918CIDRs + " }"
-	if site != nil && site.LANSubnet != "" {
-		lanDst = site.LANSubnet
+	if site != nil {
+		if sub := validIPv4Prefix(site.LANSubnet); sub != "" {
+			lanDst = sub
+		}
 	}
 	b.WriteString("\t\tether saddr @iot_macs tcp flags & (syn|ack) == syn ip daddr " + lanDst + " counter drop\n")
 	b.WriteString("\t}\n}\n")

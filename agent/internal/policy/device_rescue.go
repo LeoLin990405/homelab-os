@@ -135,7 +135,7 @@ func ApplyPlanFor[D any](
 		existing = releaseOwners
 	}
 	next, err := ApplyDevicePlan(ctx, cmd, *applied, p, ConvertMap(existing, toPol), force, installedRouter)
-	if err == nil {
+	if cmd != nil {
 		*applied = next
 	}
 	return err

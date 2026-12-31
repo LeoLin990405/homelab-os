@@ -57,11 +57,13 @@ type DeviceRuntime struct {
 
 // DevicePlan is the compiled enforcement plan for tc and nftables.
 type DevicePlan struct {
-	Status  map[string]DeviceRuntime
-	Down    map[string]int
-	Up      map[string]int
-	Blocked []string
-	Until   map[string]int64
+	Status    map[string]DeviceRuntime
+	Down      map[string]int
+	Up        map[string]int
+	Blocked   []string
+	Until     map[string]int64
+	upDirty   bool
+	downDirty bool
 }
 
 // ScheduledAt reports whether d's curfew schedule is active at now.
@@ -142,11 +144,11 @@ func PlanDevices(devices map[string]DevicePolicyRecord, t Topology, now time.Tim
 			r.Down = 0
 			r.Up = 0
 			p.Blocked = append(p.Blocked, mac)
-			// A stopped agent cannot strand a terminal. Never renew beyond a schedule
-			// boundary or midnight, even when the next reconciliation is delayed.
-			end := now.Truncate(time.Hour).Add(time.Hour)
+			// A stopped agent cannot strand a terminal. Never renew beyond a local
+			// schedule boundary or local midnight, even in non-whole-hour timezones.
+			end := time.Date(now.Year(), now.Month(), now.Day(), now.Hour()+1, 0, 0, 0, now.Location())
 			if len(d.WeeklyMask) != 7 && r.State == "scheduled" {
-				end = now.Truncate(time.Minute).Add(time.Minute)
+				end = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute()+1, 0, 0, now.Location())
 			}
 			p.Until[mac] = end.Unix()
 		} else if r.State == "inactive" {

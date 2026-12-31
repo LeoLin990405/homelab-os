@@ -240,11 +240,14 @@ func (c *ControlPlane) errorLocked() string {
 // as the filesystem recovers. The rescue caller never waits for this writer.
 func (c *ControlPlane) finishWrite(epoch uint64) {
 	c.Mu.Lock()
-	if latest := c.clears.Load(); latest != epoch {
+	for latest := c.clears.Load(); latest != epoch; latest = c.clears.Load() {
+		epoch = latest
 		lifted := c.St.clone()
 		c.Mu.Unlock()
 		if err := c.noteSaved(latest, c.save(lifted)); err != nil {
 			log.Printf("control plane deferred journal save failed: %v", err)
+			c.Mu.Lock()
+			break
 		}
 		c.Mu.Lock()
 	}

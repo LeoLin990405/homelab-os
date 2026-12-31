@@ -475,7 +475,8 @@ func Left(deadline, now int64) int64 {
 	if deadline <= now {
 		return 0
 	}
-	return 1 + (deadline-now-1)/int64(time.Second)
+	diff := uint64(deadline) - uint64(now)
+	return int64(1 + (diff-1)/uint64(time.Second))
 }
 
 // Prune drops expired entries at now and reports whether anything changed.

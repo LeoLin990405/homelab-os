@@ -180,6 +180,21 @@ func (t Topology) Elems(list []Elem, skip string) []string {
 	return out
 }
 
+func isSafeIfaceName(name string) bool {
+	if len(name) == 0 || len(name) > 15 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == ':' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // BuildCtlScript renders the whole table for `nft -f -`. The first two lines
 // make the replacement atomic whether or not the table already exists.
 func BuildCtlScript(t Topology, r Ruleset) string {
@@ -203,16 +218,31 @@ func BuildCtlScript(t Topology, r Ruleset) string {
 	sort.Strings(immune)
 	exempt := "\t\tether saddr @immune return\n"
 	for _, pair := range t.ImmuneMasks {
-		exempt += fmt.Sprintf("\t\tether saddr & %s == %s return\n", pair[0], pair[1])
+		mask, want := NormalizeMAC(pair[0]), NormalizeMAC(pair[1])
+		if mask == "" || want == "" {
+			continue
+		}
+		exempt += fmt.Sprintf("\t\tether saddr & %s == %s return\n", mask, want)
 	}
 	// Exemptions are by hardware address only. A source IP on the LAN can be
 	// taken over by a restricted device; Tailscale never enters through the LAN bridge.
-	ports := make([]string, len(t.MgmtPorts))
-	for i, p := range t.MgmtPorts {
-		ports[i] = fmt.Sprint(p)
+	ports := make([]string, 0, len(t.MgmtPorts))
+	seenPort := map[int]bool{}
+	for _, p := range t.MgmtPorts {
+		if p >= 1 && p <= 65535 && !seenPort[p] {
+			seenPort[p] = true
+			ports = append(ports, fmt.Sprint(p))
+		}
 	}
-	entry := fmt.Sprintf("\t\tiifname != %q return\n", t.LAN)
-	if t.Escape != "" {
+	if len(ports) == 0 {
+		ports = []string{"80", "443", "4180"}
+	}
+	lanIf := t.LAN
+	if !isSafeIfaceName(lanIf) {
+		lanIf = "br-lan"
+	}
+	entry := fmt.Sprintf("\t\tiifname != %q return\n", lanIf)
+	if isSafeIfaceName(t.Escape) {
 		entry = fmt.Sprintf("\t\tiifname %q return\n", t.Escape) + entry
 	}
 
