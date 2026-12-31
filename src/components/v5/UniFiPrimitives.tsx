@@ -37,4 +37,16 @@ export {
   InsetKeyValueRow,
 } from "./primitives/FormPrimitives";
 
+export {
+  InstrumentPanel,
+  KpiMetricTile,
+  PrecisionGauge,
+  SegmentedCapacityBar,
+  MiniSparkline,
+  InstrumentSkeleton,
+  ActionEmptyState,
+  type TelemetryTone,
+  type CapacitySegment,
+} from "./primitives/TelemetryKit";
+
 export { fmtMbps, fmtCompactRate, fmtGb, fmtUptimeZh } from "../../lib/format";
