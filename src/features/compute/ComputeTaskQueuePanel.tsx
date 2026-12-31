@@ -7,6 +7,17 @@ import {
 } from "../../engine/api/controlPlaneApi";
 
 type QueueViewFilter = "all" | "active" | "recent";
+type RecentReceiptFilter = "latest" | "all" | "failed";
+
+function receiptGroupKey(t: ScheduledTask): string {
+  const repo = (t.repo || "").trim().toLowerCase();
+  if (!repo) return t.id;
+  const title = t.title || "";
+  const m = title.match(/\[(linux|windows|macos)\]/i);
+  const rawOs = (m ? m[1] : t.needOs || "").trim().toLowerCase();
+  const os = rawOs === "windows" || rawOs === "macos" ? rawOs : "linux";
+  return `${repo}::${os}`;
+}
 
 function taskWeightLabel(weight: string): string {
   switch (weight) {
@@ -191,6 +202,7 @@ export function ComputeTaskQueuePanel({
   onTasksChanged?: () => void;
 }) {
   const [view, setView] = useState<QueueViewFilter>("all");
+  const [recentFilter, setRecentFilter] = useState<RecentReceiptFilter>("latest");
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [cancelErr, setCancelErr] = useState("");
 
@@ -198,6 +210,22 @@ export function ComputeTaskQueuePanel({
   const active = [...(scheduler.activeLeases ?? []), ...(scheduler.readyTasks ?? [])];
   const queued = scheduler.queuedTasks ?? [];
   const recent = scheduler.recentTasks ?? [];
+  const latestByGroup: ScheduledTask[] = [];
+  const seenGroups = new Set<string>();
+  for (const t of recent) {
+    const k = receiptGroupKey(t);
+    if (!seenGroups.has(k)) {
+      seenGroups.add(k);
+      latestByGroup.push(t);
+    }
+  }
+  const unresolvedLatestCount = latestByGroup.filter((t) => t.status !== "done").length;
+  const filteredRecent =
+    recentFilter === "latest"
+      ? latestByGroup
+      : recentFilter === "failed"
+        ? recent.filter((t) => t.status !== "done")
+        : recent;
   const wakeableNames = (scheduler.wakeableNodes ?? []).map((n) => n.name).slice(0, 4);
 
   const handleCancel = async (taskId: string) => {
@@ -311,16 +339,57 @@ export function ComputeTaskQueuePanel({
               view === "all" ? "lg:border-l lg:border-[var(--u5-hairline)] lg:pl-7" : ""
             }`}
           >
-            <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
-              {tr("近期调度结单与测试留证")} ({recent.length})
-            </span>
-            {recent.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">
+                  {tr("近期调度结单与测试留证")} ({filteredRecent.length}/{recent.length})
+                </span>
+                {latestByGroup.length > 0 && (
+                  <span
+                    className={`u5-badge ${
+                      unresolvedLatestCount === 0
+                        ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                        : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
+                    }`}
+                  >
+                    {unresolvedLatestCount === 0
+                      ? tr("各仓最新全绿")
+                      : tr("未修复 {0}", unresolvedLatestCount)}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1 text-[length:var(--u5-fs-xs)]">
+                {(
+                  [
+                    { id: "latest", label: tr("按仓库最新") },
+                    { id: "all", label: tr("全部历史") },
+                    { id: "failed", label: tr("仅看异常") },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRecentFilter(opt.id)}
+                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-1.5 py-0.5 ${
+                      recentFilter === opt.id
+                        ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
+                        : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {filteredRecent.length === 0 ? (
               <div className="border-y border-[var(--u5-hairline)] py-3.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                {tr("暂无历史调度结单，任务完成后将自动释放槽位并沉淀结构化测试证据。")}
+                {recentFilter === "failed"
+                  ? tr("近期留证无异常记录。")
+                  : tr("暂无历史调度结单，任务完成后将自动释放槽位并沉淀结构化测试证据。")}
               </div>
             ) : (
               <div className="divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)]">
-                {recent.slice(0, view === "recent" ? 20 : 8).map((t) => (
+                {filteredRecent.slice(0, view === "recent" ? 25 : 8).map((t) => (
                   <TaskRow
                     key={t.id}
                     task={t}

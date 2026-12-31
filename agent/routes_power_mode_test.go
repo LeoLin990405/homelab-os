@@ -33,10 +33,15 @@ func TestPowerModeStatusAndAlertSuppression(t *testing.T) {
 		},
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	a := &Agent{}
+	a.life.ctx = ctx
 	a.life.cfg.DataDir = dir
 	a.life.site = site
-	t.Cleanup(func() { a.life.workers.Wait() })
+	t.Cleanup(func() {
+		cancel()
+		a.life.workers.Wait()
+	})
 	a.cache.fleetNodes = []FleetNodeTelemetry{
 		{ID: "flash", Name: "All-Flash NAS", Online: true, Tags: []string{"nas", "all-flash"}},
 		{ID: "ha500", Name: "HA500", Online: true, Tags: []string{"nas"}},
