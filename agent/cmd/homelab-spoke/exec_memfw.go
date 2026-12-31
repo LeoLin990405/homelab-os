@@ -627,12 +627,13 @@ type remoteDecideResp struct {
 
 func execRemoteFleetDecide(ctx context.Context, sshHost, remoteCandDir, vaultDir, decision string, relPaths []string) (*remoteDecideResp, error) {
 	type reqItem struct {
-		Rel  string `json:"rel"`
-		Base string `json:"base"`
+		Rel        string `json:"rel"`
+		Base       string `json:"base"`
+		ContentB64 string `json:"content_b64,omitempty"`
 	}
 	items := make([]reqItem, 0, len(relPaths))
 	for _, rp := range relPaths {
-		_, rel, err := resolveCandidatePath(vaultDir, rp)
+		abs, rel, err := resolveCandidatePath(vaultDir, rp)
 		if err != nil {
 			return nil, err
 		}
@@ -640,7 +641,16 @@ func execRemoteFleetDecide(ctx context.Context, sshHost, remoteCandDir, vaultDir
 		if !safeCandidateBaseRe.MatchString(base) {
 			return nil, fmt.Errorf("unsafe candidate filename: %s", base)
 		}
-		items = append(items, reqItem{Rel: rel, Base: base})
+		item := reqItem{Rel: rel, Base: base}
+		// Include local bytes for newly-created remember candidates that have not yet
+		// been forwarded by the 30-minute fleet-vault-sync job, so approval never fails
+		// with "no candidates" on the authority.
+		if strings.HasPrefix(rel, "_candidates/remember/") {
+			if raw, rerr := os.ReadFile(abs); rerr == nil && len(raw) > 0 && len(raw) <= 256*1024 {
+				item.ContentB64 = base64.StdEncoding.EncodeToString(raw)
+			}
+		}
+		items = append(items, item)
 	}
 	payload, err := json.Marshal(map[string]any{
 		"cand_dir": remoteCandDir,
@@ -657,6 +667,7 @@ cand_dir = req["cand_dir"]
 decision = req["decision"]
 root_dir = os.path.dirname(cand_dir)
 cli = os.path.join(root_dir, "bin", "fleet-candidates")
+remember_dir = os.path.join(cand_dir, "remember")
 approved_dir = os.path.join(cand_dir, "approved")
 rejected_dir = os.path.join(cand_dir, "rejected")
 out = {"applied": [], "already": [], "failed": []}
@@ -665,6 +676,18 @@ for it in req["items"]:
     rel = it["rel"]
     base = it["base"]
     if rel.startswith("_candidates/remember/") and os.path.isfile(cli):
+        target_dir = approved_dir if decision == "approve" else rejected_dir
+        rem_path = os.path.join(remember_dir, base)
+        if not os.path.exists(rem_path):
+            if os.path.exists(os.path.join(target_dir, base)):
+                out["already"].append({"file": rel})
+                continue
+            if it.get("content_b64") and not os.path.exists(os.path.join(approved_dir, base)) and not os.path.exists(os.path.join(rejected_dir, base)):
+                os.makedirs(remember_dir, exist_ok=True)
+                tmp_path = rem_path + ".stage.tmp"
+                with open(tmp_path, "wb") as wf:
+                    wf.write(base64.b64decode(it["content_b64"]))
+                os.replace(tmp_path, rem_path)
         p = subprocess.run([cli, "decide", base, decision, "--reason", "Homelab OS 网页工作台人工确认"], capture_output=True, text=True)
         if p.returncode == 0:
             to_path = ""
@@ -674,7 +697,6 @@ for it in req["items"]:
                 pass
             out["applied"].append({"file": rel, "to": to_path})
             continue
-        target_dir = approved_dir if decision == "approve" else rejected_dir
         if os.path.exists(os.path.join(target_dir, base)):
             out["already"].append({"file": rel})
             continue
