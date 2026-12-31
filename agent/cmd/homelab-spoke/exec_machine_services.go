@@ -335,9 +335,9 @@ else:
                     out["diskIo"][p[2]] = [int(p[5]) * 512, int(p[9]) * 512]
     except: pass
 out["services"] = out["services"][:32]
-extra_paths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/local/go/bin", os.path.expanduser("~/.local/bin"), os.path.expanduser("~/.cargo/bin")]
+extra_paths = ["/opt/homebrew/bin", "/opt/rust/cargo/bin", "/usr/local/bin", "/usr/local/go/bin", os.path.expanduser("~/.local/bin"), os.path.expanduser("~/.cargo/bin")]
 search_path = os.pathsep.join([p for p in extra_paths if os.path.isdir(p)] + [os.environ.get("PATH", "")])
-out["tools"] = [b for b in ("git","python3","uv","pytest","go","node","npm","cargo","rustc","docker") if shutil.which(b, path=search_path)]
+out["tools"] = [b for b in ("git","python3","uv","pytest","go","node","npm","pnpm","cargo","rustc","cmake","ninja","ccache","gcc","docker") if shutil.which(b, path=search_path)]
 print(json.dumps(out))
 PY`
 

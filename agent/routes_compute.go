@@ -504,14 +504,16 @@ func buildComputeNodeItem(
 		powerMode = "on-demand"
 	}
 	hasHDDs := false
-	for _, d := range hd.Disks {
-		if strings.EqualFold(strings.TrimSpace(d.Kind), "hdd") {
-			hasHDDs = true
-			break
-		}
-	}
-	if !hasHDDs && (nodeHasTag(fn.Tags, "cold-backup") || (nodeHasTag(fn.Tags, "nas") && !nodeHasTag(fn.Tags, "all-flash"))) {
+	isNAS := nodeHasTag(fn.Tags, "cold-backup") || nodeHasTag(fn.Tags, "nas")
+	if isNAS && !nodeHasTag(fn.Tags, "all-flash") {
 		hasHDDs = true
+	} else if !nodeHasTag(fn.Tags, "k3s") {
+		for _, d := range hd.Disks {
+			if strings.EqualFold(strings.TrimSpace(d.Kind), "hdd") {
+				hasHDDs = true
+				break
+			}
+		}
 	}
 	item := computeNodeCapacity{
 		ID: id, Name: name, Role: strings.TrimSpace(fn.Role), Group: strings.TrimSpace(fn.Group),

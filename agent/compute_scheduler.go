@@ -537,9 +537,21 @@ func pickBestNodeForTaskGuarded(
 			continue
 		}
 		// Rank favors idle score, free slots, remaining memory, and non-battery all-flash/server hosts.
+		// Dedicated K3s Linux compile nodes (leo-03 i5-12500T > leo-01/02 i7-8700T) take priority for heavy builds
+		// so M5 stays cool and free for local AI models.
 		rank := n.IdleScore*10 + hr.FreeSlots*25 + int(hr.RemainingMemGB)
-		if n.BatteryPct != nil {
-			rank -= 120
+		if t.Weight == "heavy" || t.NeedSlots >= 2 {
+			switch id {
+			case "leo-03":
+				rank += 130
+			case "leo-01", "leo-02":
+				rank += 95
+			case "nucbox":
+				rank -= 60
+			}
+		}
+		if n.BatteryPct != nil || id == "m5" {
+			rank -= 220
 		}
 		if n.SpinningHDDs {
 			rank -= 150
@@ -626,6 +638,23 @@ func (s *ComputeScheduler) promoteQueueLocked(now int64, nodes []computeNodeCapa
 	return changed
 }
 
+func wakeableNodePriority(id string) int {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "leo-03":
+		return 10
+	case "leo-01":
+		return 20
+	case "leo-02":
+		return 30
+	case "nucbox":
+		return 40
+	case "n305":
+		return 50
+	default:
+		return 90
+	}
+}
+
 func (s *ComputeScheduler) EnrichNodesAndSnapshot(dataDir string, nodes []computeNodeCapacity) ([]computeNodeCapacity, map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -697,6 +726,10 @@ func (s *ComputeScheduler) EnrichNodesAndSnapshot(dataDir string, nodes []comput
 			return queuedTasks[i].QueuePos < queuedTasks[j].QueuePos
 		}
 		return queuedTasks[i].CreatedAt < queuedTasks[j].CreatedAt
+	})
+
+	sort.SliceStable(wakeable, func(i, j int) bool {
+		return wakeableNodePriority(fmt.Sprint(wakeable[i]["id"])) < wakeableNodePriority(fmt.Sprint(wakeable[j]["id"]))
 	})
 
 	schedSnap := map[string]any{

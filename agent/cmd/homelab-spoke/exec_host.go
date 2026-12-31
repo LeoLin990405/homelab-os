@@ -70,8 +70,8 @@ func collectLocalHost(ctx context.Context, spokeID string) *model.SpokeHostDetai
 }
 
 func detectLocalToolchain() []string {
-	candidates := []string{"git", "python3", "uv", "pytest", "go", "node", "npm", "cargo", "rustc", "docker"}
-	extraDirs := []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/local/go/bin"}
+	candidates := []string{"git", "python3", "uv", "pytest", "go", "node", "npm", "pnpm", "cargo", "rustc", "cmake", "ninja", "ccache", "gcc", "docker"}
+	extraDirs := []string{"/opt/homebrew/bin", "/opt/rust/cargo/bin", "/usr/local/bin", "/usr/local/go/bin"}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		extraDirs = append(extraDirs, home+"/.local/bin", home+"/.cargo/bin")
 	}
