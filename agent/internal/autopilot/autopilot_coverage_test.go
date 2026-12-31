@@ -640,8 +640,9 @@ func TestWanISPClassificationAndCachePaths(t *testing.T) {
 
 func TestStateControlAPIsAndPersistence(t *testing.T) {
 	dir := t.TempDir()
-	now := time.Date(2026, 12, 20, 15, 0, 0, 0, cstZone)
-	curMonth := now.In(cstZone).Format("2006-01")
+	realNow := time.Now().In(cstZone)
+	now := time.Date(realNow.Year(), realNow.Month(), 20, 15, 0, 0, 0, cstZone)
+	curMonth := realNow.Format("2006-01")
 
 	// Seed autopilot.json with >80 events, monthlyBytes, laneLocks, hostProtoOverride.
 	var evs []DecisionEvent
