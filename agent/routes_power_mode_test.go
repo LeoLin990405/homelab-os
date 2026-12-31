@@ -36,6 +36,7 @@ func TestPowerModeStatusAndAlertSuppression(t *testing.T) {
 	a := &Agent{}
 	a.life.cfg.DataDir = dir
 	a.life.site = site
+	t.Cleanup(func() { a.life.workers.Wait() })
 	a.cache.fleetNodes = []FleetNodeTelemetry{
 		{ID: "flash", Name: "All-Flash NAS", Online: true, Tags: []string{"nas", "all-flash"}},
 		{ID: "ha500", Name: "HA500", Online: true, Tags: []string{"nas"}},
