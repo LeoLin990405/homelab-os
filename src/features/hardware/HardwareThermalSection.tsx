@@ -4,7 +4,13 @@ import { useDeferPageUpdate } from "../../engine/pageUpdate.ts";
 import { controlFan } from "../../engine/liveAdapter";
 import type { FanCommand, FanTelemetry, NetworkSnapshot, StorageDrive } from "../../types/network";
 import { CpuFreqRow } from "../../components/control/CpuFreqRow";
-import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
+import {
+  CapsuleSeg,
+  InstrumentPanel,
+  OutlineSeg,
+  PrecisionGauge,
+  type TelemetryTone,
+} from "../../components/v5/UniFiPrimitives";
 
 export function PwmFanCurveSvg({ fan, cpuTemp, compact = false }: { fan?: FanTelemetry; cpuTemp?: number; compact?: boolean }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -235,10 +241,32 @@ export function HardwareThermalSection({
     }
   };
 
+  const cpuTemp = typeof snap.router.tempC === "number" ? snap.router.tempC : undefined;
+  const nvmeTemp = nvmeDrive?.tempC && nvmeDrive.tempC > 0 ? nvmeDrive.tempC : undefined;
+  const powerW = snap.router.cpuPowerW ?? snap.router.powerWatts;
+  const fanRpm = fan?.rpm ?? snap.router.fanRpm;
+
+  const cpuTone: TelemetryTone =
+    cpuTemp == null ? "offline" : cpuTemp >= 82 ? "bad" : cpuTemp >= 70 ? "warn" : "ok";
+  const nvmeTone: TelemetryTone =
+    nvmeTemp == null ? "offline" : nvmeTemp >= 68 ? "bad" : nvmeTemp >= 55 ? "warn" : "ok";
+  const fanTone: TelemetryTone =
+    typeof fanRpm !== "number" ? "offline" : fanRpm > 0 ? "blue" : "ok";
+
+  const fanBadge =
+    typeof fanRpm === "number"
+      ? fanRpm === 0
+        ? tr("智能停转")
+        : `${fanRpm} RPM`
+      : undefined;
+
   return (
-    <section className="u5-m-card flex flex-col gap-3 p-4 lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:p-0 lg:!shadow-none">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="u5-sec-title">{tr("散热与风扇")}</span>
+    <InstrumentPanel
+      title={tr("散热与风扇")}
+      tone={cpuTone}
+      badge={fanBadge}
+      badgeTone={fanTone}
+      actions={
         <div className="flex flex-wrap items-center gap-2.5">
           {!compact && (
             <div className="[&>div]:!space-y-0 [&>div]:!border-t-0 [&>div]:!pt-0 [&>div]:border-r [&>div]:border-[var(--u5-hairline)] [&>div]:pr-2.5 [&_.u5-capsule-seg>button]:!px-2.5">
@@ -270,65 +298,70 @@ export function HardwareThermalSection({
             />
           )}
         </div>
+      }
+    >
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <PrecisionGauge
+          label="CPU"
+          value={cpuTemp ?? 0}
+          max={100}
+          unit="°C"
+          displayValue={cpuTemp != null ? String(cpuTemp) : "—"}
+          warnAt={70}
+          badAt={82}
+          tone={cpuTone}
+          sublabel={
+            typeof fan?.cpuPeciC === "number" && fan.cpuPeciC > 0
+              ? `PECI ${fan.cpuPeciC}°C`
+              : tr("处理器温度")
+          }
+        />
+        <PrecisionGauge
+          label="NVMe"
+          value={nvmeTemp ?? 0}
+          max={85}
+          unit="°C"
+          displayValue={nvmeTemp != null ? String(nvmeTemp) : "—"}
+          warnAt={55}
+          badAt={68}
+          tone={nvmeTone}
+          sublabel={nvmeDrive?.name || tr("固态硬盘")}
+        />
+        <PrecisionGauge
+          label={tr("功耗")}
+          value={typeof powerW === "number" ? powerW : 0}
+          max={25}
+          unit="W"
+          displayValue={typeof powerW === "number" ? powerW.toFixed(1) : "—"}
+          tone={typeof powerW === "number" ? "blue" : "offline"}
+          sublabel={
+            typeof snap.router.cpuLoadPct === "number"
+              ? tr("CPU 负载 {0}%", Math.round(snap.router.cpuLoadPct))
+              : tr("实时整机")
+          }
+        />
+        <PrecisionGauge
+          label={tr("风扇")}
+          value={typeof fanRpm === "number" ? fanRpm : 0}
+          max={3500}
+          unit="RPM"
+          displayValue={typeof fanRpm === "number" ? String(fanRpm) : "—"}
+          tone={fanTone}
+          sublabel={
+            typeof fanRpm !== "number"
+              ? tr("未接入")
+              : fanRpm === 0
+                ? tr("智能停转")
+                : typeof fan?.dutyPct === "number" && fan.dutyPct > 0
+                  ? `PWM ${Math.round(fan.dutyPct)}%`
+                  : tr("自动温控")
+          }
+        />
       </div>
 
-      <div className="grid grid-cols-4 divide-x divide-[var(--u5-border)] py-1 text-center">
-        <div className="px-1">
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">CPU</div>
-          <div
-            className={`u5-mono mt-0.5 whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold sm:text-[length:var(--u5-fs-lg)] ${
-              typeof snap.router.tempC !== "number"
-                ? "text-[var(--u5-ink-3)]"
-                : snap.router.tempC >= 82
-                  ? "text-[var(--u5-bad)]"
-                  : snap.router.tempC >= 70
-                    ? "text-[var(--u5-warn)]"
-                    : "text-[var(--u5-ok)]"
-            }`}
-          >
-            {typeof snap.router.tempC === "number" ? `${snap.router.tempC}°C` : "—"}
-          </div>
-        </div>
-        <div className="px-1">
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">NVMe</div>
-          <div
-            className={`u5-mono mt-0.5 whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold sm:text-[length:var(--u5-fs-lg)] ${
-              !nvmeDrive?.tempC
-                ? "text-[var(--u5-ink-3)]"
-                : nvmeDrive.tempC >= 68
-                  ? "text-[var(--u5-bad)]"
-                  : nvmeDrive.tempC >= 55
-                    ? "text-[var(--u5-warn)]"
-                    : "text-[var(--u5-ok)]"
-            }`}
-          >
-            {nvmeDrive?.tempC ? `${nvmeDrive.tempC}°C` : "—"}
-          </div>
-        </div>
-        <div className="px-1">
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("功耗")}</div>
-          <div className="u5-mono mt-0.5 whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)] sm:text-[length:var(--u5-fs-lg)]">
-            {typeof (snap.router.cpuPowerW ?? snap.router.powerWatts) === "number"
-              ? `${(snap.router.cpuPowerW ?? snap.router.powerWatts)!.toFixed(1)}W`
-              : "—"}
-          </div>
-        </div>
-        <div className="px-1">
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("风扇")}</div>
-          <div className="u5-mono mt-0.5 whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-blue)] sm:text-[length:var(--u5-fs-lg)]">
-            {typeof (fan?.rpm ?? snap.router.fanRpm) === "number" ? (
-              <>
-                {fan?.rpm ?? snap.router.fanRpm}
-                <span className="ml-0.5 text-[length:var(--u5-fs-xs)] font-medium opacity-80 sm:text-[length:var(--u5-fs-sm)]">RPM</span>
-              </>
-            ) : (
-              "—"
-            )}
-          </div>
-        </div>
+      <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/35 px-2.5 py-2">
+        <PwmFanCurveSvg fan={fan} cpuTemp={snap.router.tempC} compact={compact} />
       </div>
-
-      <PwmFanCurveSvg fan={fan} cpuTemp={snap.router.tempC} compact={compact} />
       {fanMsg && <div className="text-[length:var(--u5-fs-sm)] text-[var(--u5-blue)]">{fanMsg}</div>}
 
       {compact && (
@@ -336,6 +369,6 @@ export function HardwareThermalSection({
           <CpuFreqRow />
         </div>
       )}
-    </section>
+    </InstrumentPanel>
   );
 }

@@ -1,4 +1,10 @@
 import { tr } from "../../i18n/index.ts";
+import {
+  ActionEmptyState,
+  InstrumentPanel,
+  InstrumentSkeleton,
+  SegmentedCapacityBar,
+} from "../../components/v5/UniFiPrimitives";
 import type { IncidentItem, IncidentSummaryStats } from "../../engine/api/controlPlaneApi";
 import { resolveMachineLabel } from "./aiHumanize";
 
@@ -34,7 +40,6 @@ function humanSeverity(sev: string): { label: string; dot: string } {
 
 function fmtRelativeTime(ts?: number): string {
   if (!ts || ts <= 0) return "—";
-  // Backend stores Unix seconds (~1.8e9); tolerate milliseconds (~1.8e12) too.
   const ms = ts < 1e12 ? ts * 1000 : ts;
   const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   if (diffSec < 60) return tr("刚刚");
@@ -78,53 +83,65 @@ export function AIIncidentsPanel({
   const activeCount = summary?.activeTotal ?? 0;
   const recent = incidents.slice(0, 6);
 
-  return (
-    <section className="u5-precision-card flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2.5">
-          <h2 className="u5-sec-title">{tr("自动巡检与安全事件总线")}</h2>
-          {typeof healthScore === "number" && (
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {tr("全网健康评分 {0}/100", healthScore)}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {summary?.stormPaused && (
-            <span className="u5-badge bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]">
-              {tr("告警风暴熔断中")}
-            </span>
-          )}
-          <span
-            className={`u5-badge ${
-              activeCount > 0
-                ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                : "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-            }`}
-          >
-            {activeCount > 0
-              ? tr("活跃待处理 {0} 项", activeCount)
-              : tr("当前零活跃事故")}
-          </span>
-        </div>
-      </div>
+  const counts = incidents.reduce(
+    (acc, inc) => {
+      const st = (inc.status || "").toLowerCase();
+      if (st === "resolved" || st === "dismissed") {
+        acc.resolved += 1;
+      } else if ((inc.severity || "").toLowerCase() === "critical") {
+        acc.critical += 1;
+      } else if ((inc.severity || "").toLowerCase() === "warn") {
+        acc.warn += 1;
+      } else {
+        acc.info += 1;
+      }
+      return acc;
+    },
+    { critical: 0, warn: 0, info: 0, resolved: 0 },
+  );
 
+  return (
+    <InstrumentPanel
+      title={tr("自动巡检与安全事件总线")}
+      subtitle={typeof healthScore === "number" ? tr("全网健康评分 {0}/100", healthScore) : undefined}
+      tone={summary?.stormPaused ? "bad" : activeCount > 0 ? "warn" : "ok"}
+      badge={activeCount > 0 ? tr("活跃待处理 {0} 项", activeCount) : tr("当前零活跃事故")}
+      badgeTone={activeCount > 0 ? "warn" : "ok"}
+      actions={
+        summary?.stormPaused ? (
+          <span className="u5-badge bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]">
+            {tr("告警风暴熔断中")}
+          </span>
+        ) : undefined
+      }
+    >
       {summary?.stormPaused && summary.stormReason && (
         <div className="rounded-[var(--u5-r-sm)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
           {tr("已触发熔断保护，暂停自动认领以防级联变更：{0}", summary.stormReason)}
         </div>
       )}
 
+      {incidents.length > 0 && (
+        <SegmentedCapacityBar
+          total={incidents.length}
+          unit=""
+          heightClass="h-2"
+          segments={[
+            { id: "critical", label: tr("严重"), value: counts.critical, tone: "bad", displayValue: `${counts.critical}` },
+            { id: "warn", label: tr("关注"), value: counts.warn, tone: "warn", displayValue: `${counts.warn}` },
+            { id: "info", label: tr("提示"), value: counts.info, tone: "blue", displayValue: `${counts.info}` },
+            { id: "resolved", label: tr("已恢复/归档"), value: counts.resolved, tone: "ok", displayValue: `${counts.resolved}` },
+          ]}
+        />
+      )}
+
       {loading && recent.length === 0 ? (
-        <div className="flex flex-col gap-2 py-2">
-          <span className="u5-skel-line w-48" />
-          <span className="u5-skel-line w-72" />
-        </div>
+        <InstrumentSkeleton lines={3} minHeightClass="min-h-[96px]" />
       ) : recent.length === 0 ? (
-        <div className="flex items-center justify-between rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 px-3.5 py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-          <span>{tr("安全基线巡检（4 路由器 + 7 VPS）、弹性 CI 与全网设备监控均无异常记录")}</span>
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ok)]">{tr("全部正常")}</span>
-        </div>
+        <ActionEmptyState
+          title={tr("全部正常")}
+          detail={tr("安全基线巡检（4 路由器 + 7 VPS）、弹性 CI 与全网设备监控均无异常记录")}
+        />
       ) : (
         <div className="divide-y divide-[var(--u5-hairline)]">
           {recent.map((inc) => {
@@ -166,6 +183,6 @@ export function AIIncidentsPanel({
           })}
         </div>
       )}
-    </section>
+    </InstrumentPanel>
   );
 }

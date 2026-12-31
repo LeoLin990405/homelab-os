@@ -1,6 +1,7 @@
 import { tr } from "../../i18n/index.ts";
 import type { FleetNode, SpokeHostDetail, SpokeNASSnapshot, SpokeThermalHost } from "../../types/network";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
+import { ActionEmptyState, InstrumentPanel } from "../../components/v5/UniFiPrimitives";
 
 export type MachineSortKey = "load" | "mem" | "disk" | "temp" | "latency" | "services";
 
@@ -85,11 +86,11 @@ export function MachinesRankTable({
   ];
 
   return (
-    <section className="u5-precision-card flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          {tr("按实时指标全局排序，点击任意行进入该机专属状态页")}
-        </span>
+    <InstrumentPanel
+      title={tr("全网节点实时排行")}
+      subtitle={tr("点击任意行进入该机专属状态页")}
+      badge={tr("{0} 台", rows.length)}
+      actions={
         <div className="flex flex-wrap items-center gap-1 text-[length:var(--u5-fs-xs)]">
           {sortOptions.map((opt) => (
             <button
@@ -106,128 +107,151 @@ export function MachinesRankTable({
             </button>
           ))}
         </div>
-      </div>
-
-      <div className="overflow-x-auto border-t border-[var(--u5-hairline)]">
-        <table className="u5-table">
-          <thead>
-            <tr>
-              <th>{tr("节点")}</th>
-              <th>{tr("分组")}</th>
-              <th>{tr("延迟")}</th>
-              <th>{tr("负载")}</th>
-              <th>{tr("内存")}</th>
-              <th>{tr("磁盘")}</th>
-              <th>{tr("温度")}</th>
-              <th className="text-right">{tr("服务")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ node, load, memPct, memUsed, memTotal, diskPct, diskUsed, diskTotal, temp, latency, svcCount }) => {
-              const isStandby = !node.online && node.powerMode === "on-demand";
-              const lowId = node.id.toLowerCase();
-              const isMac = lowId === "m5" || lowId === "m4a";
-              const tempWarn = isMac ? temp >= 82 : temp >= 72;
-              return (
-                <tr
-                  key={node.id}
-                  onClick={() => onSelectMachine(node.id)}
-                  className="cursor-pointer border-b border-[var(--u5-hairline)] hover:bg-[var(--u5-hover)]"
-                >
-                  <td className="px-2.5 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          node.online ? (tempWarn ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]") : isStandby ? "bg-[var(--u5-offline)]" : "bg-[var(--u5-bad)]"
-                        }`}
-                      />
-                      <div className="min-w-0">
-                        <div className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{node.name}</div>
-                        <div className="truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{node.host}</div>
+      }
+    >
+      {rows.length === 0 ? (
+        <ActionEmptyState
+          title={tr("当前筛选条件下暂无节点")}
+          detail={tr("请清空搜索关键词或切换全部分组以查看全部设备。")}
+        />
+      ) : (
+        <div className="overflow-x-auto border-t border-[var(--u5-hairline)]">
+          <table className="u5-table">
+            <thead>
+              <tr>
+                <th>{tr("节点")}</th>
+                <th>{tr("分组")}</th>
+                <th>{tr("延迟")}</th>
+                <th>{tr("负载")}</th>
+                <th>{tr("内存")}</th>
+                <th>{tr("磁盘")}</th>
+                <th>{tr("温度")}</th>
+                <th className="text-right">{tr("服务")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ node, load, memPct, memUsed, memTotal, diskPct, diskUsed, diskTotal, temp, latency, svcCount }) => {
+                const isStandby = !node.online && node.powerMode === "on-demand";
+                const lowId = node.id.toLowerCase();
+                const isMac = lowId === "m5" || lowId === "m4a";
+                const tempWarn = isMac ? temp >= 82 : temp >= 72;
+                return (
+                  <tr
+                    key={node.id}
+                    onClick={() => onSelectMachine(node.id)}
+                    className="cursor-pointer border-b border-[var(--u5-hairline)] hover:bg-[var(--u5-hover)]"
+                  >
+                    <td className="px-2.5 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            node.online ? (tempWarn ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]") : isStandby ? "bg-[var(--u5-offline)]" : "bg-[var(--u5-bad)]"
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="truncate text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{node.name}</div>
+                          <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{node.host}</div>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                    {node.group || "-"}
-                  </td>
-                  <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)]">
-                    <ModernTooltip
-                      content={
-                        node.online
-                          ? tr("探活往返延迟；供电策略：{0}", node.powerMode === "on-demand" ? tr("按需唤醒") : tr("常驻在线"))
-                          : isStandby
-                            ? tr("按需休眠节点：当前低功耗待机，可由 AI 随时唤醒")
-                            : tr("常驻节点离线：探活未响应")
-                      }
-                    >
-                      <span className={`cursor-help ${node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"}`}>
-                        {node.online ? (latency >= 0 ? `${Math.round(latency)}ms` : tr("在线")) : isStandby ? tr("按需休眠") : tr("离线")}
-                      </span>
-                    </ModernTooltip>
-                  </td>
-                  <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
-                    {load >= 0 ? load.toFixed(2) : "-"}
-                  </td>
-                  <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                    {memPct >= 0 ? (
+                    </td>
+                    <td className="whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                      {node.group || "-"}
+                    </td>
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)]">
                       <ModernTooltip
                         content={
-                          memPct >= 85
-                            ? tr("内存占用已达 {0}%，接近高水位，重型任务会自动避让该节点", memPct)
-                            : tr("内存占用率 {0}%，余量充足", memPct)
+                          node.online
+                            ? tr("探活往返延迟；供电策略：{0}", node.powerMode === "on-demand" ? tr("按需唤醒") : tr("常驻在线"))
+                            : isStandby
+                              ? tr("按需休眠节点：当前低功耗待机，可由 AI 随时唤醒")
+                              : tr("常驻节点离线：探活未响应")
                         }
                       >
-                        <span className={memPct >= 85 ? "cursor-help text-[var(--u5-warn)]" : "cursor-help"}>
-                          {memPct}%{memUsed != null && memTotal != null ? ` (${memUsed.toFixed(1)}/${memTotal.toFixed(0)}G)` : ""}
+                        <span className={`cursor-help ${node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"}`}>
+                          {node.online ? (latency >= 0 ? `${Math.round(latency)}ms` : tr("在线")) : isStandby ? tr("按需休眠") : tr("离线")}
                         </span>
                       </ModernTooltip>
-                    ) : (
-                      "-"
-                    )}
-                  </td>
-                  <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                    {diskPct >= 0 ? (
-                      <ModernTooltip
-                        content={
-                          diskPct >= 85
-                            ? tr("主磁盘已用 {0}%，建议及时清理日志或迁移冷数据至归档层", diskPct)
-                            : tr("主磁盘已用 {0}%，空间处于安全区间", diskPct)
-                        }
-                      >
-                        <span className={diskPct >= 85 ? "cursor-help text-[var(--u5-warn)]" : "cursor-help"}>
-                          {diskPct}%{diskUsed != null && diskTotal != null ? ` (${formatDiskCompact(diskUsed)}/${formatDiskCompact(diskTotal)})` : ""}
-                        </span>
-                      </ModernTooltip>
-                    ) : (
-                      "-"
-                    )}
-                  </td>
-                  <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)]">
-                    {temp >= 0 ? (
-                      <ModernTooltip
-                        content={
-                          isMac
-                            ? tr("Apple Silicon 处理器平均温度（82°C 及以上触发温控预警）")
-                            : tr("设备核心传感器温度（72°C 及以上触发温控预警）")
-                        }
-                      >
-                        <span className={`cursor-help ${tempWarn ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}`}>
-                          {Math.round(temp)}°C
-                        </span>
-                      </ModernTooltip>
-                    ) : (
-                      <span className="text-[var(--u5-ink-3)]">-</span>
-                    )}
-                  </td>
-                  <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-right text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                    {svcCount > 0 ? svcCount : "-"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
+                    </td>
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">
+                      {load >= 0 ? load.toFixed(2) : "-"}
+                    </td>
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                      {memPct >= 0 ? (
+                        <ModernTooltip
+                          content={
+                            memPct >= 85
+                              ? tr("内存占用已达 {0}%，接近高水位，重型任务会自动避让该节点", memPct)
+                              : tr("内存占用率 {0}%，余量充足", memPct)
+                          }
+                        >
+                          <div className="flex min-w-[104px] cursor-help flex-col gap-1">
+                            <span className={memPct >= 85 ? "text-[var(--u5-warn)]" : ""}>
+                              {memPct}%{memUsed != null && memTotal != null ? ` (${memUsed.toFixed(1)}/${memTotal.toFixed(0)}G)` : ""}
+                            </span>
+                            <div className="u5-meter-track">
+                              <div
+                                className={`u5-meter-fill ${memPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
+                                style={{ transform: `scaleX(${Math.max(0.03, memPct / 100)})` }}
+                              />
+                            </div>
+                          </div>
+                        </ModernTooltip>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                      {diskPct >= 0 ? (
+                        <ModernTooltip
+                          content={
+                            diskPct >= 85
+                              ? tr("主磁盘已用 {0}%，建议及时清理日志或迁移冷数据至归档层", diskPct)
+                              : tr("主磁盘已用 {0}%，空间处于安全区间", diskPct)
+                          }
+                        >
+                          <div className="flex min-w-[104px] cursor-help flex-col gap-1">
+                            <span className={diskPct >= 85 ? "text-[var(--u5-warn)]" : ""}>
+                              {diskPct}%{diskUsed != null && diskTotal != null ? ` (${formatDiskCompact(diskUsed)}/${formatDiskCompact(diskTotal)})` : ""}
+                            </span>
+                            <div className="u5-meter-track">
+                              <div
+                                className={`u5-meter-fill ${diskPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]"}`}
+                                style={{ transform: `scaleX(${Math.max(0.03, diskPct / 100)})` }}
+                              />
+                            </div>
+                          </div>
+                        </ModernTooltip>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-[length:var(--u5-fs-xs)]">
+                      {temp >= 0 ? (
+                        <ModernTooltip
+                          content={
+                            isMac
+                              ? tr("Apple Silicon 处理器平均温度（82°C 及以上触发温控预警）")
+                              : tr("设备核心传感器温度（72°C 及以上触发温控预警）")
+                          }
+                        >
+                          <span className={`cursor-help ${tempWarn ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}`}>
+                            {Math.round(temp)}°C
+                          </span>
+                        </ModernTooltip>
+                      ) : (
+                        <span className="text-[var(--u5-ink-3)]">-</span>
+                      )}
+                    </td>
+                    <td className="u5-mono whitespace-nowrap px-2.5 py-2.5 text-right text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                      {svcCount > 0 ? svcCount : "-"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </InstrumentPanel>
   );
 }

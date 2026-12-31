@@ -2,91 +2,33 @@ import { useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { FleetNode, SpokeSnapshot, StorageDrive } from "../../types/network";
 import { fmtDiskRate, fmtGb, isValidNum } from "../../lib/format";
-import { DriveActivityLeds } from "../../components/v5/UniFiPrimitives";
+import {
+  ActionEmptyState,
+  DriveActivityLeds,
+  InstrumentPanel,
+  KpiMetricTile,
+  PrecisionGauge,
+  SegmentedCapacityBar,
+} from "../../components/v5/UniFiPrimitives";
 import {
   DriveIoSparkline,
   NvmeM2CadWireframe,
   Sata25HddCadWireframe,
   getDriveRootKey,
 } from "../drive/DriveOverviewSection";
-import { mergeNasNodes } from "./mergeNasNodes";
 import {
   formatPowerOnHours,
   resolveDiskHealthLabel,
-  resolveDiskPurpose,
   type DiskPurposeKey,
 } from "../../semantic/index.ts";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
-
-interface UnifiedDiskBay {
-  key: string;
-  hostId: string;
-  hostName: string;
-  purposeKey: DiskPurposeKey;
-  purposeLabel: string;
-  device: string;
-  model: string;
-  kind: "nvme" | "ssd" | "hdd";
-  sleeping: boolean;
-  tempC?: number;
-  sizeGb?: number;
-  usedGb?: number;
-  health?: string;
-  healthPct?: number;
-  powerOnHours?: number;
-  readMBs?: number;
-  writeMBs?: number;
-  gatewayDrive?: StorageDrive;
-}
-
-function classifyDiskKind(name: string, model?: string, kind?: string, powerState?: string): "nvme" | "ssd" | "hdd" {
-  const k = (kind || "").toLowerCase();
-  if (k === "nvme" || k === "ssd" || k === "hdd") return k;
-  const hay = `${name} ${model || ""} ${powerState || ""}`.toLowerCase();
-  if (hay.includes("nvme") || hay.includes("apple ssd")) return "nvme";
-  if (hay.includes("ssd") || hay.includes("solid state") || hay.includes("kingston") || hay.includes("samsung 8") || hay.includes("crucial mx")) {
-    return "ssd";
-  }
-  return "hdd";
-}
-
-function fmtCapacity(gb?: number): string {
-  if (typeof gb !== "number" || gb <= 0) return "";
-  return gb >= 1000 ? `${(gb / 1000).toFixed(1)} TB` : `${Math.round(gb)} GB`;
-}
-
-function explainDiskPurpose(key: DiskPurposeKey): string {
-  switch (key) {
-    case "ai-flash":
-      return tr("全闪存储层：承接热数据、知识库索引与向量检索，24 小时低延迟在线");
-    case "nas-archive":
-      return tr("NAS 温冷归档层：承接大容量 PDF 原件、备份与冷数据，空闲可自动休眠");
-    case "compute":
-      return tr("计算集群节点本地盘：用于容器镜像、编译缓存与弹性任务运行");
-    case "gateway":
-      return tr("主路由本机存储：用于局域网 SMBv3 共享、配置与边缘文件暂存");
-    default:
-      return tr("工作站/桌面节点本地固态硬盘");
-  }
-}
-
-function explainDiskHealth(bay: UnifiedDiskBay): string {
-  const h = (bay.health || "").trim().toUpperCase();
-  if (h === "PASSED" || h === "OK" || h === "HEALTHY") {
-    return isValidNum(bay.healthPct)
-      ? tr("SMART 自检通过，当前评估剩余健康度 {0}%", bay.healthPct)
-      : tr("SMART 硬件自检通过，未检测到坏道或临界告警");
-  }
-  if (h === "FAILED" || h === "BAD" || h === "WARN" || h === "WARNING") {
-    return isValidNum(bay.healthPct)
-      ? tr("SMART 检测到健康告警（评估剩余 {0}%），建议尽快检查盘体并备份数据", bay.healthPct)
-      : tr("SMART 检测到硬件健康告警，建议立即排查并迁移关键数据");
-  }
-  if (bay.sleeping) {
-    return tr("机械硬盘当前处于停转休眠状态，为避免唤醒盘片已跳过本轮 SMART 轮询");
-  }
-  return tr("当前设备未返回完整 SMART 指标（可能受限于桥接芯片或主机权限）");
-}
+import {
+  buildFleetDiskBays,
+  explainDiskHealth,
+  explainDiskPurpose,
+  fmtBayCapacity,
+  type UnifiedDiskBay,
+} from "./fleetDiskBayHelpers";
 
 function DiskBayCard({
   bay,
@@ -104,7 +46,7 @@ function DiskBayCard({
   const isNvmeLike = bay.kind === "nvme" || bay.kind === "ssd";
   const healthMeta = resolveDiskHealthLabel(bay.health, bay.sleeping);
   const powerTime = formatPowerOnHours(bay.powerOnHours);
-  const capLabel = fmtCapacity(bay.sizeGb);
+  const capLabel = fmtBayCapacity(bay.sizeGb);
   const gwRoot = bay.gatewayDrive ? getDriveRootKey(bay.gatewayDrive) : undefined;
   const usedPct =
     typeof bay.usedGb === "number" && typeof bay.sizeGb === "number" && bay.sizeGb > 0
@@ -156,9 +98,7 @@ function DiskBayCard({
               {bay.kind === "nvme" ? tr("NVMe 固态") : bay.kind === "ssd" ? tr("SATA 固态") : tr("机械硬盘")} · {bay.device}
             </span>
             <ModernTooltip content={bay.gatewayDrive ? tr("{0} · 单击切换空间分析，双击进入文件浏览", bay.model) : bay.model}>
-              <span className="cursor-help truncate u5-mono text-[var(--u5-ink-3)]">
-                {bay.model}
-              </span>
+              <span className="u5-mono cursor-help truncate text-[var(--u5-ink-3)]">{bay.model}</span>
             </ModernTooltip>
           </div>
         </div>
@@ -178,7 +118,7 @@ function DiskBayCard({
 
       {usedPct !== null && bay.usedGb !== undefined && bay.sizeGb !== undefined && (
         <div className="flex flex-col gap-1">
-          <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+          <div className="u5-mono flex justify-between text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             <span>{tr("已用 {0} / {1}", fmtGb(bay.usedGb), fmtGb(bay.sizeGb))}</span>
             <span className="text-[var(--u5-blue)]">{usedPct}%</span>
           </div>
@@ -205,7 +145,15 @@ function DiskBayCard({
             </span>
           )}
           <ModernTooltip content={tempTip}>
-            <span className={`u5-mono cursor-help font-medium ${bay.sleeping ? "text-[var(--u5-ink-3)]" : typeof bay.tempC === "number" && bay.tempC >= 55 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}`}>
+            <span
+              className={`u5-mono cursor-help font-medium ${
+                bay.sleeping
+                  ? "text-[var(--u5-ink-3)]"
+                  : typeof bay.tempC === "number" && bay.tempC >= 55
+                    ? "text-[var(--u5-warn)]"
+                    : "text-[var(--u5-ink-2)]"
+              }`}
+            >
               {bay.sleeping ? tr("停转待机") : typeof bay.tempC === "number" && bay.tempC > 0 ? `${Math.round(bay.tempC)}°C` : "—"}
             </span>
           </ModernTooltip>
@@ -214,7 +162,7 @@ function DiskBayCard({
         <div className="flex items-center gap-2 whitespace-nowrap">
           {powerTime && (
             <ModernTooltip content={tr("SMART 累计通电时长：{0} 小时", Math.round(bay.powerOnHours ?? 0))}>
-              <span className="cursor-help text-[var(--u5-ink-3)]">{powerTime}</span>
+              <span className="u5-mono cursor-help text-[var(--u5-ink-3)]">{powerTime}</span>
             </ModernTooltip>
           )}
           <ModernTooltip content={explainDiskHealth(bay)}>
@@ -251,122 +199,10 @@ export function FleetDiskBayMatrix({
     Record<string, { r: Array<number | undefined>; w: Array<number | undefined> }>
   >({});
 
-  const bays = useMemo<UnifiedDiskBay[]>(() => {
-    const out: UnifiedDiskBay[] = [];
-    const seenHosts = new Set<string>();
-    const fleetById = new Map((fleetNodes ?? []).map((n) => [n.id.toLowerCase(), n]));
-
-    // 1. All NAS physical disks
-    const nasList = mergeNasNodes(spoke?.nas, fleetNodes);
-    for (const nas of nasList) {
-      const hid = nas.profile.toLowerCase();
-      seenHosts.add(hid);
-      const fn = fleetById.get(hid);
-      const hostName = fn?.name || nas.name || nas.profile.toUpperCase();
-      const purpose = resolveDiskPurpose({ hostId: hid, group: fn?.group, tags: fn?.tags });
-      const rawDisks = (nas.disks ?? []).filter(
-        (d) => !/^(md\d+|dm-\d+|loop\d+|zram\d+|mmcblk\d+)/i.test(d.name),
-      );
-      for (const d of rawDisks) {
-        const kind = classifyDiskKind(d.name, d.model, undefined, d.powerState);
-        const sleeping = !nas.online || d.powerState === "standby" || d.powerState === "sleeping";
-        out.push({
-          key: `nas:${hid}:${d.name}`,
-          hostId: hid,
-          hostName,
-          purposeKey: purpose.key,
-          purposeLabel: purpose.label,
-          device: d.name,
-          model: (d.model || d.name).trim(),
-          kind,
-          sleeping,
-          tempC: d.tempC,
-          sizeGb: d.sizeGb,
-          health: d.health,
-          powerOnHours: d.powerOnHours,
-          readMBs: sleeping ? 0 : d.readMBs,
-          writeMBs: sleeping ? 0 : d.writeMBs,
-        });
-      }
-    }
-
-    // 2. Non-NAS fleet hosts' NVMe / SSD disks (MacBook Pro M5, Mac mini M4a, NucBox, K3s, etc.)
-    for (const hd of spoke?.hosts ?? []) {
-      const hid = (hd.hostId || "").toLowerCase();
-      if (!hid || seenHosts.has(hid)) continue;
-      const fn = fleetById.get(hid);
-      if (fn && !fn.online && fn.powerMode === "on-demand") continue;
-      const hostName = fn?.name || hd.hostname || hd.hostId;
-      const purpose = resolveDiskPurpose({ hostId: hid, group: fn?.group, tags: fn?.tags });
-      const hostDisks = hd.disks ?? [];
-      if (hostDisks.length > 0) {
-        for (const d of hostDisks) {
-          const kind = classifyDiskKind(d.name, d.model, d.kind, d.powerState);
-          out.push({
-            key: `host:${hid}:${d.name}`,
-            hostId: hid,
-            hostName,
-            purposeKey: purpose.key,
-            purposeLabel: purpose.label,
-            device: d.name,
-            model: (d.model || d.name).trim(),
-            kind,
-            sleeping: false,
-            tempC: d.tempC ?? fn?.tempC,
-            sizeGb: d.sizeGb ?? hd.diskTotalGb,
-            usedGb: d.usedGb ?? hd.diskUsedGb,
-            health: "PASSED",
-            readMBs: d.readMBs,
-            writeMBs: d.writeMBs,
-          });
-        }
-      } else if (typeof hd.diskTotalGb === "number" && hd.diskTotalGb >= 64) {
-        out.push({
-          key: `host:${hid}:root`,
-          hostId: hid,
-          hostName,
-          purposeKey: purpose.key,
-          purposeLabel: purpose.label,
-          device: "NVMe",
-          model: hd.cpuModel ? `${hd.cpuModel.split(" ").slice(0, 3).join(" ")} SSD` : tr("内置高速固态"),
-          kind: "nvme",
-          sleeping: false,
-          tempC: fn?.tempC,
-          sizeGb: hd.diskTotalGb,
-          usedGb: hd.diskUsedGb,
-          health: "PASSED",
-        });
-      }
-    }
-
-    // 3. Gateway local physical drives
-    const gwName = gatewayLabel || tr("主路由网关");
-    const gwPurpose = resolveDiskPurpose({ hostId: "gateway", isGateway: true });
-    for (const gd of gatewayDrives) {
-      const isNvme = gd.interface.toLowerCase().includes("nvme");
-      const sleeping = gd.state === "standby";
-      out.push({
-        key: `gw:${gd.id}`,
-        hostId: "gateway",
-        hostName: gwName,
-        purposeKey: gwPurpose.key,
-        purposeLabel: gwPurpose.label,
-        device: isNvme ? "NVMe M.2" : 'SATA 2.5"',
-        model: gd.model || gd.name,
-        kind: isNvme ? "nvme" : "hdd",
-        sleeping,
-        tempC: isValidNum(gd.tempC) && gd.tempC > 0 ? gd.tempC : undefined,
-        sizeGb: gd.totalGb,
-        usedGb: gd.usedGb,
-        health: isValidNum(gd.healthPct) && gd.healthPct >= 80 ? "PASSED" : isValidNum(gd.healthPct) ? "WARN" : undefined,
-        healthPct: gd.healthPct,
-        readMBs: sleeping ? 0 : gd.readMBs,
-        writeMBs: sleeping ? 0 : gd.writeMBs,
-        gatewayDrive: gd,
-      });
-    }
-    return out;
-  }, [spoke?.nas, spoke?.hosts, fleetNodes, gatewayDrives, gatewayLabel]);
+  const bays = useMemo(
+    () => buildFleetDiskBays({ spoke, fleetNodes, gatewayDrives, gatewayLabel }),
+    [spoke, fleetNodes, gatewayDrives, gatewayLabel],
+  );
 
   useEffect(() => {
     setFleetIoHistory((prev) => {
@@ -420,55 +256,75 @@ export function FleetDiskBayMatrix({
     let active = 0;
     let sleeping = 0;
     let nvme = 0;
+    let activeHdd = 0;
     let maxTemp = 0;
     for (const b of bays) {
       if (b.sleeping) sleeping += 1;
       else active += 1;
-      if (b.kind === "nvme") nvme += 1;
+      if (b.kind === "nvme" || b.kind === "ssd") nvme += 1;
+      else if (!b.sleeping) activeHdd += 1;
       if (!b.sleeping && typeof b.tempC === "number" && b.tempC > maxTemp) {
         maxTemp = b.tempC;
       }
     }
-    return { total: bays.length, active, sleeping, nvme, maxTemp };
+    return { total: bays.length, active, sleeping, nvme, activeHdd, maxTemp };
   }, [bays]);
 
   if (bays.length === 0) return null;
 
   return (
-    <section className="u5-precision-card flex flex-col gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-2.5">
-          <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">
-            {tr("全网物理硬盘实时监控墙")} ({stats.total})
-          </span>
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)]">
-            {tr("固态 {0} 块", stats.nvme)}
-          </span>
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ok)]">
-            {tr("运行 {0} 块", stats.active)}
-          </span>
-          {stats.sleeping > 0 && (
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {tr("休眠停转 {0} 块", stats.sleeping)}
-            </span>
-          )}
-          {stats.maxTemp > 0 && (
-            <ModernTooltip
-              content={
-                stats.maxTemp >= 55
-                  ? tr("当前在线硬盘最高盘温 {0}°C，超过 55°C 警戒线，请关注机箱散热", Math.round(stats.maxTemp))
-                  : tr("当前在线硬盘最高盘温 {0}°C，处于 55°C 安全阈值以内", Math.round(stats.maxTemp))
-              }
-            >
-              <span className={`u5-mono cursor-help text-[length:var(--u5-fs-xs)] font-medium ${stats.maxTemp >= 55 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-3)]"}`}>
-                {tr("最高盘温 {0}°C", Math.round(stats.maxTemp))}
-              </span>
-            </ModernTooltip>
-          )}
-        </div>
+    <InstrumentPanel
+      title={tr("全网物理硬盘实时监控墙")}
+      badge={tr("{0} 块物理盘", stats.total)}
+      badgeTone="blue"
+      tone={stats.maxTemp >= 55 ? "warn" : "ok"}
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiMetricTile
+          label={tr("固态介质 (NVMe / SSD)")}
+          value={stats.nvme}
+          unit={tr("块")}
+          tone="blue"
+          detail={tr("全闪常驻高吞吐通道")}
+        />
+        <KpiMetricTile
+          label={tr("在线运行盘")}
+          value={stats.active}
+          unit={`/ ${stats.total}`}
+          tone="ok"
+          detail={tr("实时 SMART 与 I/O 遥测")}
+        />
+        <KpiMetricTile
+          label={tr("休眠停转机械盘")}
+          value={stats.sleeping}
+          unit={tr("块")}
+          tone={stats.sleeping > 0 ? "ok" : "offline"}
+          detail={stats.sleeping > 0 ? tr("跳过轮询避免唤醒马达") : tr("当前无停转休眠盘")}
+        />
+        <PrecisionGauge
+          label={tr("在线最高盘温")}
+          value={Math.round(stats.maxTemp)}
+          max={75}
+          unit="°C"
+          displayValue={stats.maxTemp > 0 ? `${Math.round(stats.maxTemp)}` : "—"}
+          sublabel={stats.maxTemp >= 55 ? tr("超过 55°C 警戒线") : tr("处于 55°C 安全阈值内")}
+          warnAt={50}
+          badAt={58}
+          tone={stats.maxTemp <= 0 ? "offline" : undefined}
+        />
       </div>
 
-      <div className="flex flex-col gap-2">
+      <SegmentedCapacityBar
+        total={stats.total}
+        heightClass="h-2"
+        segments={[
+          { id: "nvme", label: tr("固态介质"), value: stats.nvme, tone: "blue", displayValue: tr("{0} 块", stats.nvme) },
+          { id: "hdd-active", label: tr("活跃机械盘"), value: stats.activeHdd, tone: "ok", displayValue: tr("{0} 块", stats.activeHdd) },
+          { id: "hdd-sleep", label: tr("休眠停转"), value: stats.sleeping, tone: "warn", displayValue: tr("{0} 块", stats.sleeping) },
+        ]}
+      />
+
+      <div className="flex flex-col gap-2 border-t border-[var(--u5-hairline)] pt-3">
         <div className="flex flex-wrap items-center gap-1 text-[length:var(--u5-fs-xs)]">
           <span className="mr-1 text-[var(--u5-ink-3)]">{tr("按用途")}</span>
           <button
@@ -534,22 +390,34 @@ export function FleetDiskBayMatrix({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {visibleBays.map((b) => {
-          const gwRoot = b.gatewayDrive ? getDriveRootKey(b.gatewayDrive) : undefined;
-          const history = b.gatewayDrive ? diskIoHistory?.[b.gatewayDrive.id] : fleetIoHistory[b.key];
-          return (
-            <DiskBayCard
-              key={b.key}
-              bay={b}
-              history={history}
-              isGwSelected={Boolean(gwRoot && activeGatewayRoot === gwRoot)}
-              onSelectGatewayRoot={onSelectGatewayRoot}
-              onOpenGatewayFiles={onOpenGatewayFiles}
-            />
-          );
-        })}
-      </div>
-    </section>
+      {visibleBays.length === 0 ? (
+        <ActionEmptyState
+          title={tr("当前筛选条件下暂无硬盘")}
+          detail={tr("可重置用途与机型筛选以查看全网全部物理盘位")}
+          actionLabel={tr("重置筛选")}
+          onAction={() => {
+            setPurposeFilter("all");
+            setHostFilter("all");
+          }}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {visibleBays.map((b) => {
+            const gwRoot = b.gatewayDrive ? getDriveRootKey(b.gatewayDrive) : undefined;
+            const history = b.gatewayDrive ? diskIoHistory?.[b.gatewayDrive.id] : fleetIoHistory[b.key];
+            return (
+              <DiskBayCard
+                key={b.key}
+                bay={b}
+                history={history}
+                isGwSelected={Boolean(gwRoot && activeGatewayRoot === gwRoot)}
+                onSelectGatewayRoot={onSelectGatewayRoot}
+                onOpenGatewayFiles={onOpenGatewayFiles}
+              />
+            );
+          })}
+        </div>
+      )}
+    </InstrumentPanel>
   );
 }

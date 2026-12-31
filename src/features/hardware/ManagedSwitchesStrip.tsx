@@ -7,6 +7,14 @@ import {
   type ManagedSwitchPort,
 } from "../../engine/api/controlPlaneApi";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
+import {
+  ActionEmptyState,
+  InstrumentPanel,
+  InstrumentSkeleton,
+  SegmentedCapacityBar,
+  type CapacitySegment,
+  type TelemetryTone,
+} from "../../components/v5/UniFiPrimitives";
 
 function humanSwitchBadge(sw: ManagedSwitchItem): { label: string; cls: string } {
   if (!sw.online) {
@@ -65,6 +73,25 @@ function fmtCompactPkts(n: number): string {
   return String(Math.round(n));
 }
 
+function buildSwitchPortSegments(ports: ManagedSwitchPort[]): CapacitySegment[] {
+  let multiG = 0;
+  let gigabit = 0;
+  let fastEth = 0;
+  let idle = 0;
+  for (const p of ports) {
+    if (!p.enabled || !p.linkUp || p.speedMbps <= 0) idle += 1;
+    else if (p.speedMbps >= 2500) multiG += 1;
+    else if (p.speedMbps >= 1000) gigabit += 1;
+    else fastEth += 1;
+  }
+  const segs: CapacitySegment[] = [];
+  if (multiG > 0) segs.push({ id: "2.5g", label: "2.5G+", value: multiG, tone: "blue", displayValue: tr("{0} 口", multiG) });
+  if (gigabit > 0) segs.push({ id: "1g", label: "1G", value: gigabit, tone: "ok", displayValue: tr("{0} 口", gigabit) });
+  if (fastEth > 0) segs.push({ id: "100m", label: "100M", value: fastEth, tone: "warn", displayValue: tr("{0} 口", fastEth) });
+  if (idle > 0) segs.push({ id: "idle", label: tr("未连"), value: idle, tone: "offline", displayValue: tr("{0} 口", idle) });
+  return segs;
+}
+
 export function ManagedSwitchesStrip() {
   const [switches, setSwitches] = useState<ManagedSwitchItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,57 +121,58 @@ export function ManagedSwitchesStrip() {
   if (!loading && switches.length === 0 && !loadErr) return null;
 
   const onlineCount = switches.filter((s) => s.online).length;
+  const panelTone: TelemetryTone =
+    switches.length === 0 ? (loadErr ? "bad" : "offline") : onlineCount === switches.length ? "ok" : onlineCount > 0 ? "warn" : "bad";
 
   return (
-    <section className="u5-precision-card">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2">
-          <span className="u5-sec-title">{tr("局域网网管交换机实时状态")}</span>
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("{0}/{1} 台在线", onlineCount, switches.length)}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] sm:inline">
-            {tr("已接入本地 HTTP API 与系统工作台反向代理")}
-          </span>
-          <button
-            type="button"
-            onClick={() => void load(true)}
-            disabled={refreshing}
-            className="u5-btn u5-btn-ghost u5-btn-sm inline-flex items-center gap-1"
-            aria-label={tr("刷新交换机状态")}
-          >
-            <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
-            <span>{tr("刷新")}</span>
-          </button>
-        </div>
-      </div>
-
+    <InstrumentPanel
+      title={tr("局域网网管交换机实时状态")}
+      tone={panelTone}
+      badge={switches.length > 0 ? tr("{0}/{1} 台在线", onlineCount, switches.length) : undefined}
+      badgeTone={panelTone}
+      subtitle={tr("已接入本地 HTTP API 与系统工作台反向代理")}
+      actions={
+        <button
+          type="button"
+          onClick={() => void load(true)}
+          disabled={refreshing}
+          className="u5-btn u5-btn-ghost u5-btn-sm inline-flex items-center gap-1"
+          aria-label={tr("刷新交换机状态")}
+        >
+          <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
+          <span>{tr("刷新")}</span>
+        </button>
+      }
+    >
       {loadErr && switches.length === 0 ? (
-        <div className="py-3 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{loadErr}</div>
+        <ActionEmptyState
+          title={tr("交换机实况读取失败")}
+          detail={loadErr}
+          actionLabel={tr("重试")}
+          onAction={() => void load(true)}
+        />
       ) : loading && switches.length === 0 ? (
-        <div className="grid grid-cols-1 gap-4 py-2 lg:grid-cols-2 lg:gap-6">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {[0, 1].map((i) => (
-            <div key={i} className="flex flex-col gap-2">
-              <span className="u5-skel-line w-40" />
-              <span className="u5-skel-line h-14 w-full rounded-[var(--u5-r-sm)]" />
-            </div>
+            <InstrumentSkeleton key={i} lines={3} minHeightClass="min-h-[136px]" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-[var(--u5-hairline)]">
-          {switches.map((sw, idx) => {
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {switches.map((sw) => {
             const badge = humanSwitchBadge(sw);
-            const padCls = idx === 0 ? "lg:pr-5" : "lg:pl-5";
             const totalBadPkts = (sw.ports || []).reduce(
               (acc, p) => acc + (p.rxBadPkt || 0) + (p.txBadPkt || 0),
               0,
             );
             const openHref = sw.portalPath || sw.webUrl || `http://${sw.ip}/`;
+            const portSegments = sw.ports && sw.ports.length > 0 ? buildSwitchPortSegments(sw.ports) : [];
 
             return (
-              <div key={sw.id} className={`flex min-w-0 flex-col gap-2.5 ${padCls}`}>
+              <div
+                key={sw.id}
+                className="flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/40 p-3"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -186,42 +214,45 @@ export function ManagedSwitchesStrip() {
                 </div>
 
                 {sw.ports && sw.ports.length > 0 ? (
-                  <div className="grid grid-cols-4 gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 p-2 sm:grid-cols-8">
-                    {sw.ports.map((p) => {
-                      const tag = shortSpeedTag(p);
-                      const hasErr = p.rxBadPkt > 0 || p.txBadPkt > 0;
-                      const tip = (
-                        <div className="u5-mono flex flex-col gap-0.5 text-[length:var(--u5-fs-xs)]">
-                          <div className="font-semibold">
-                            {tr("端口 {0}", p.port)} · {p.speedActual}
-                          </div>
-                          <div>
-                            TX {fmtCompactPkts(p.txGoodPkt)} / RX {fmtCompactPkts(p.rxGoodPkt)} pkts
-                          </div>
-                          {hasErr && (
-                            <div className="text-[var(--u5-warn)]">
-                              {tr("错包")}: TX {p.txBadPkt} / RX {p.rxBadPkt}
+                  <>
+                    <div className="grid grid-cols-4 gap-1.5 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-2 sm:grid-cols-8">
+                      {sw.ports.map((p) => {
+                        const tag = shortSpeedTag(p);
+                        const hasErr = p.rxBadPkt > 0 || p.txBadPkt > 0;
+                        const tip = (
+                          <div className="u5-mono flex flex-col gap-0.5 text-[length:var(--u5-fs-xs)]">
+                            <div className="font-semibold">
+                              {tr("端口 {0}", p.port)} · {p.speedActual}
                             </div>
-                          )}
-                        </div>
-                      );
-                      return (
-                        <ModernTooltip key={p.port} content={tip}>
-                          <div
-                            className={`flex flex-col items-center justify-center gap-0.5 rounded-[var(--u5-r-xs)] border px-1 py-1.5 text-center ${tag.toneCls}`}
-                          >
-                            <span className="u5-mono flex items-center gap-1 text-[length:var(--u5-fs-xs)] font-semibold leading-none">
-                              <span className={`h-1.5 w-1.5 rounded-full ${tag.dotCls}`} />
-                              P{p.port}
-                            </span>
-                            <span className="u5-mono text-[length:var(--u5-fs-xs)] leading-none">{tag.label}</span>
+                            <div>
+                              TX {fmtCompactPkts(p.txGoodPkt)} / RX {fmtCompactPkts(p.rxGoodPkt)} pkts
+                            </div>
+                            {hasErr && (
+                              <div className="text-[var(--u5-warn)]">
+                                {tr("错包")}: TX {p.txBadPkt} / RX {p.rxBadPkt}
+                              </div>
+                            )}
                           </div>
-                        </ModernTooltip>
-                      );
-                    })}
-                  </div>
+                        );
+                        return (
+                          <ModernTooltip key={p.port} content={tip}>
+                            <div
+                              className={`flex flex-col items-center justify-center gap-0.5 rounded-[var(--u5-r-xs)] border px-1 py-1.5 text-center ${tag.toneCls}`}
+                            >
+                              <span className="u5-mono flex items-center gap-1 text-[length:var(--u5-fs-xs)] font-semibold leading-none">
+                                <span className={`h-1.5 w-1.5 rounded-full ${tag.dotCls}`} />
+                                P{p.port}
+                              </span>
+                              <span className="u5-mono text-[length:var(--u5-fs-xs)] leading-none">{tag.label}</span>
+                            </div>
+                          </ModernTooltip>
+                        );
+                      })}
+                    </div>
+                    <SegmentedCapacityBar total={sw.ports.length} segments={portSegments} heightClass="h-1.5" />
+                  </>
                 ) : (
-                  <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/65 px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                  <div className="rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)]/80 px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                     {sw.authStatus === "credentials_required"
                       ? tr("交换机 Web 接口在线，在主路由写入 0600 权限的 mercury.pass 后即可展示每口速率与错包统计")
                       : sw.error || tr("暂未获取到交换机端口明细")}
@@ -244,6 +275,6 @@ export function ManagedSwitchesStrip() {
           })}
         </div>
       )}
-    </section>
+    </InstrumentPanel>
   );
 }

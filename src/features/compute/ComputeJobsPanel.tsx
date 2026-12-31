@@ -12,6 +12,7 @@ import {
   resolveServiceOrProcess,
   resolveWorkloadCategory,
 } from "../../semantic/index.ts";
+import { ActionEmptyState, InstrumentPanel } from "../../components/v5/UniFiPrimitives";
 
 export function ComputeJobsPanel({
   activeJobs,
@@ -54,15 +55,19 @@ export function ComputeJobsPanel({
   };
 
   return (
-    <section className="grid grid-cols-1 gap-8 border-t border-[var(--u5-hairline)] pt-5 lg:grid-cols-12">
-      <div className="flex flex-col gap-3 lg:col-span-5">
-        <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-          {tr("活跃重型任务观测")} ({activeJobs.length})
-        </span>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <InstrumentPanel
+        title={tr("活跃重型任务观测")}
+        tone={activeJobs.length > 0 ? "blue" : "ok"}
+        badge={String(activeJobs.length)}
+        badgeTone={activeJobs.length > 0 ? "blue" : "ok"}
+        className="lg:col-span-5"
+      >
         {activeJobs.length === 0 ? (
-          <div className="border-y border-[var(--u5-hairline)] py-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("当前集群未检测到高负载编译或模型推理进程，算力充裕。")}
-          </div>
+          <ActionEmptyState
+            title={tr("当前算力充裕")}
+            detail={tr("当前集群未检测到高负载编译或模型推理进程，算力充裕。")}
+          />
         ) : (
           <div className="divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
             {activeJobs.slice(0, 15).map((p, idx) => {
@@ -82,7 +87,7 @@ export function ComputeJobsPanel({
                       </div>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2.5 u5-mono whitespace-nowrap">
+                  <div className="u5-mono flex shrink-0 items-center gap-2.5 whitespace-nowrap">
                     <span className={p.cpuPct >= 50 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-2)]"}>
                       {tr("处理器")} {p.cpuPct.toFixed(0)}%
                     </span>
@@ -98,28 +103,37 @@ export function ComputeJobsPanel({
             })}
           </div>
         )}
-      </div>
+      </InstrumentPanel>
 
-      <div className="flex flex-col gap-3 lg:col-span-7 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-7">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-            {tr("远程作业执行记录")} ({jobs.length})
-          </span>
+      <InstrumentPanel
+        title={tr("远程作业执行记录")}
+        tone={jobs.some((j) => j.status === "running") ? "blue" : "default"}
+        badge={String(jobs.length)}
+        badgeTone={jobs.some((j) => j.status === "running") ? "blue" : "default"}
+        actions={
           <button
             type="button"
             onClick={handleCopyDispatch}
-            className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
+            className="u5-tactile text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline"
           >
             {copiedDispatch ? tr("已复制派发指令") : tr("复制给 AI 派发")}
           </button>
-        </div>
-
-        {jobErr && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{jobErr}</div>}
+        }
+        className="lg:col-span-7"
+      >
+        {jobErr && (
+          <div className="rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
+            {jobErr}
+          </div>
+        )}
 
         {jobs.length === 0 ? (
-          <div className="border-y border-[var(--u5-hairline)] py-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("暂无远程作业记录，可由 AI 通过 CLI 或 MCP 发起受控任务。")}
-          </div>
+          <ActionEmptyState
+            title={tr("远程作业执行记录")}
+            detail={tr("暂无远程作业记录，可由 AI 通过 CLI 或 MCP 发起受控任务。")}
+            actionLabel={copiedDispatch ? tr("已复制派发指令") : tr("复制给 AI 派发")}
+            onAction={handleCopyDispatch}
+          />
         ) : (
           <div className="divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
             {jobs.slice(0, 20).map((job) => {
@@ -162,10 +176,10 @@ export function ComputeJobsPanel({
                   </div>
                   {expanded && (
                     <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5">
-                      <div className="truncate u5-mono text-[var(--u5-ink-3)]">
+                      <div className="u5-mono truncate text-[var(--u5-ink-3)]">
                         {tr("执行命令：{0}", summary.technical)}
                       </div>
-                      <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-all u5-mono text-[var(--u5-ink)]">
+                      <pre className="u5-mono max-h-[220px] overflow-auto whitespace-pre-wrap break-all text-[var(--u5-ink)]">
                         {[job.stdout, job.stderr, job.error].filter(Boolean).join("\n") ||
                           (isRunning ? tr("作业正在运行中…") : tr("无输出"))}
                       </pre>
@@ -176,7 +190,7 @@ export function ComputeJobsPanel({
             })}
           </div>
         )}
-      </div>
-    </section>
+      </InstrumentPanel>
+    </div>
   );
 }

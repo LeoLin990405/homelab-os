@@ -22,14 +22,19 @@ import { TrafficRegions } from "../../components/TrafficRegions";
 import { RegionDetailsGrid } from "../../components/v5/RegionDetailsGrid";
 import { fmtBytes, fmtCount, regionFlag, regionLabel } from "../../engine/regionTraffic";
 import {
+  ActionEmptyState,
   CapsuleSeg,
   DualAreaChart,
+  InstrumentPanel,
+  InstrumentSkeleton,
   MobileGlassHeader,
   OutlineSeg,
   SafeModePicker,
+  SegmentedCapacityBar,
   fmtGb,
   fmtMbps,
   rateSpanLabel,
+  type TelemetryTone,
 } from "../../components/v5/UniFiPrimitives";
 import {
   computeProtocolBreakdown,
@@ -173,27 +178,26 @@ function ProxyOverviewRail({
           </span>
         </div>
 
-        <div className="flex h-[6px] w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
-          <div className="h-full bg-[var(--u5-blue)]" style={{ width: `${proxySharePct == null ? 0 : proxySharePct}%` }} />
-          <div className="h-full bg-[var(--u5-ok)]" style={{ width: `${proxySharePct == null ? 0 : 100 - proxySharePct}%` }} />
-        </div>
-
-        <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
-          <div className="flex items-center justify-between py-0.5">
-            <span className="inline-flex items-center gap-1.5 text-[var(--u5-ink-2)]">
-              <span className="h-2 w-2 rounded-full bg-[var(--u5-blue)]" />
-              {tr("代理累计")}
-            </span>
-            <span className="u5-mono font-semibold text-[var(--u5-blue)]">{proxyTotal}</span>
-          </div>
-          <div className="flex items-center justify-between py-0.5">
-            <span className="inline-flex items-center gap-1.5 text-[var(--u5-ink-2)]">
-              <span className="h-2 w-2 rounded-full bg-[var(--u5-ok)]" />
-              {tr("直连累计")}
-            </span>
-            <span className="u5-mono font-semibold text-[var(--u5-ok)]">{directTotal}</span>
-          </div>
-        </div>
+        <SegmentedCapacityBar
+          total={100}
+          heightClass="h-1.5"
+          segments={[
+            {
+              id: "proxy",
+              label: tr("代理累计"),
+              value: proxySharePct ?? 0,
+              tone: "blue",
+              displayValue: proxyTotal,
+            },
+            {
+              id: "direct",
+              label: tr("直连累计"),
+              value: proxySharePct == null ? 0 : Math.max(0, 100 - proxySharePct),
+              tone: "ok",
+              displayValue: directTotal,
+            },
+          ]}
+        />
       </section>
 
       <section className="flex flex-col gap-1 border-t border-[var(--u5-hairline)] pt-3">
@@ -243,19 +247,27 @@ function ProxyOverviewRail({
         <div className="flex items-center justify-between">
           <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("实时连接协议")}</span>
         </div>
-        <div className="flex h-[6px] w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
-          {protocolBreakdown.map((p) => (
-            <div key={p.label} style={{ width: `${p.pct}%`, background: p.color }} title={`${p.label} ${p.pct}%`} />
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-          {protocolBreakdown.map((p) => (
-            <span key={p.label} className="inline-flex items-center gap-1 whitespace-nowrap">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: p.color }} />
-              {p.label} {p.pct}%
-            </span>
-          ))}
-        </div>
+        <SegmentedCapacityBar
+          total={100}
+          heightClass="h-1.5"
+          segments={protocolBreakdown.map((p) => {
+            const tone: TelemetryTone =
+              p.color === "var(--u5-blue)"
+                ? "blue"
+                : p.color === "var(--u5-ok)"
+                  ? "ok"
+                  : p.color === "var(--u5-warn)"
+                    ? "warn"
+                    : "offline";
+            return {
+              id: p.label,
+              label: p.label,
+              value: p.pct,
+              tone,
+              displayValue: `${p.pct}%`,
+            };
+          })}
+        />
       </section>
 
       <section className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-3">
@@ -309,32 +321,37 @@ function ProxyRankTable({
   onInspectFlows: (query: string) => void;
 }) {
   return (
-    <section className="flex flex-col gap-3 border-t border-[var(--u5-hairline)] pt-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <CapsuleSeg
-          className="[&>button]:!px-3.5"
-          value={rankTab}
-          onChange={(next) => {
-            setRankTab(next);
-            setRankQuery("");
-          }}
-          options={[
-            { id: "domains", label: tr("热门域名") },
-            { id: "rules", label: tr("规则命中") },
-            { id: "proxies", label: tr("出口节点") },
-            { id: "clients", label: tr("活跃终端") },
-          ]}
-        />
-        <div className="u5-search w-[220px]">
-          <Search size={13} className="shrink-0 text-[var(--u5-ink-3)]" />
-          <input
-            value={rankQuery}
-            onChange={(e) => setRankQuery(e.target.value)}
-            placeholder={tr("筛选当前排行")}
-            aria-label={tr("筛选流量排行")}
+    <InstrumentPanel
+      title={tr("周期流量排行")}
+      badge={analyticsWin.toUpperCase()}
+      actions={
+        <div className="flex flex-wrap items-center gap-2.5">
+          <CapsuleSeg
+            className="[&>button]:!px-3.5"
+            value={rankTab}
+            onChange={(next) => {
+              setRankTab(next);
+              setRankQuery("");
+            }}
+            options={[
+              { id: "domains", label: tr("热门域名") },
+              { id: "rules", label: tr("规则命中") },
+              { id: "proxies", label: tr("出口节点") },
+              { id: "clients", label: tr("活跃终端") },
+            ]}
           />
+          <div className="u5-search w-[220px]">
+            <Search size={13} className="shrink-0 text-[var(--u5-ink-3)]" />
+            <input
+              value={rankQuery}
+              onChange={(e) => setRankQuery(e.target.value)}
+              placeholder={tr("筛选当前排行")}
+              aria-label={tr("筛选流量排行")}
+            />
+          </div>
         </div>
-      </div>
+      }
+    >
 
       <div aria-busy={refreshing} className="u5-swap overflow-x-auto">
         <table className="u5-table u5-ranks w-full table-fixed">
@@ -369,8 +386,13 @@ function ProxyRankTable({
           <tbody>
             {activeRankRows.length === 0 ? (
               <tr>
-                <td colSpan={rankTab === "domains" ? 7 : 6} className="py-8 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-                  {tr("暂无当前周期排行数据")}
+                <td colSpan={rankTab === "domains" ? 7 : 6} className="py-4">
+                  <ActionEmptyState
+                    title={tr("暂无当前周期排行数据")}
+                    detail={rankQuery ? tr("未找到匹配「{0}」的流量记录", rankQuery) : tr("当前统计周期内尚无流量排行条目")}
+                    actionLabel={rankQuery ? tr("清除筛选") : undefined}
+                    onAction={rankQuery ? () => setRankQuery("") : undefined}
+                  />
                 </td>
               </tr>
             ) : (
@@ -445,7 +467,7 @@ function ProxyRankTable({
           </tbody>
         </table>
       </div>
-    </section>
+    </InstrumentPanel>
   );
 }
 
@@ -844,25 +866,22 @@ export function ProxyOverviewTab({
         onRunDelayTest={onRunDelayTest}
       />
 
-      <main className="u5-pane-scroll flex min-h-0 min-w-0 flex-col gap-6 bg-[var(--u5-canvas)] px-4 py-6 lg:px-8">
-        <section className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("代理实时吞吐")}</span>
-              <span className="u5-badge u5-mono bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
-                {liveSpanLabel}
-              </span>
-              <span className="u5-mono text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)]">
-                {tr("实时 {0}", fmtMbps(snap.mihomo.proxyRateMbps))}
-              </span>
-            </div>
+      <main className="u5-pane-scroll flex min-h-0 min-w-0 flex-col gap-5 bg-[var(--u5-canvas)] px-4 py-5 lg:px-8">
+        <InstrumentPanel
+          title={tr("代理实时吞吐")}
+          tone={snap.mihomo.online ? "blue" : "offline"}
+          badge={liveSpanLabel}
+          badgeTone="default"
+          subtitle={tr("实时 {0}", fmtMbps(snap.mihomo.proxyRateMbps))}
+          actions={
             <div className="u5-mono flex flex-wrap items-center gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
               <span className="text-[var(--u5-ink-3)]">{tr("峰值")}</span>
               <span className="text-[var(--rate-up)]">↑ {formatPeakMbpsLabel(peakUpMbps)}</span>
               <span className="text-[var(--u5-ink-3)]">/</span>
               <span className="text-[var(--rate-down)]">↓ {formatPeakMbpsLabel(peakDownMbps)}</span>
             </div>
-          </div>
+          }
+        >
           <div className="[&>div>div:nth-child(2)]:hidden">
             <DualAreaChart
               downSeries={proxyDownSeries}
@@ -875,9 +894,9 @@ export function ProxyOverviewTab({
             <span>{chartStartClock}</span>
             <span>{tr("现在")}</span>
           </div>
-        </section>
+        </InstrumentPanel>
 
-        <section className="flex flex-col gap-4 border-t border-[var(--u5-hairline)] pt-5">
+        <section className="flex flex-col gap-4 rounded-[var(--u5-r-panel)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4 shadow-[var(--u5-shadow-card)]">
           {analytics ? (
             <>
               <TrafficRegions
@@ -902,9 +921,14 @@ export function ProxyOverviewTab({
                 <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("访问地区")}</span>
                 {periodSwitcher}
               </div>
-              <div className="flex h-[200px] items-center justify-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-                {reportState.failed ? tr("该时段统计暂不可用") : tr("正在加载…")}
-              </div>
+              {reportState.failed ? (
+                <ActionEmptyState
+                  title={tr("该时段统计暂不可用")}
+                  detail={tr("网关尚未完成该周期的区域归因汇总，可切换其他时间窗口查看")}
+                />
+              ) : (
+                <InstrumentSkeleton lines={4} minHeightClass="min-h-[180px]" />
+              )}
             </div>
           )}
         </section>

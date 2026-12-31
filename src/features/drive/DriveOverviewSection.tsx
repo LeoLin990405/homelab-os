@@ -3,7 +3,12 @@ import type { StorageDrive } from "../../types/network";
 import { fmtBytes, fmtDiskRate, fmtGb, isValidNum } from "../../lib/format";
 export { fmtDiskRate };
 import { IconFolderOpen as FolderOpen } from "../../components/v5/KubaiIcons";
-import { DriveActivityLeds } from "../../components/v5/UniFiPrimitives";
+import {
+  ActionEmptyState,
+  DriveActivityLeds,
+  PrecisionGauge,
+  SegmentedCapacityBar,
+} from "../../components/v5/UniFiPrimitives";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
 
 export interface HdIdleSummary {
@@ -270,6 +275,16 @@ export function MobileDriveSelector({
   onSelect: (root: "nvme" | "sata") => void;
   onDoubleOpen?: (d: StorageDrive) => void;
 }) {
+  if (drives.length === 0) {
+    return (
+      <div className="md:hidden">
+        <ActionEmptyState
+          title={tr("暂未发现主路由本地磁盘")}
+          detail={tr("等待主路由上报 NVMe / SATA 挂载点遥测")}
+        />
+      </div>
+    );
+  }
   return (
     <div className="grid grid-cols-2 gap-2.5 md:hidden">
       {drives.map((d, idx) => {
@@ -289,9 +304,7 @@ export function MobileDriveSelector({
             onDoubleClick={onDoubleOpen ? () => onDoubleOpen(d) : undefined}
             aria-pressed={isSelected}
             className={`flex min-w-0 flex-col gap-2 rounded-[var(--u5-r-panel)] border bg-[var(--u5-surface)] p-3 text-left shadow-[var(--u5-shadow-card)] transition-colors duration-150 ${
-              isSelected
-                ? "border-[var(--u5-blue)]"
-                : "border-[var(--u5-border)]"
+              isSelected ? "border-[var(--u5-blue)]" : "border-[var(--u5-border)]"
             }`}
           >
             <div className="flex h-[24px] items-center justify-between gap-1.5">
@@ -376,26 +389,36 @@ export function DesktopDriveBayGrid({
   onSelectUsageRoot: (root: "nvme" | "sata") => void;
   onOpenDriveFiles: (d: StorageDrive) => void;
 }) {
+  if (drives.length === 0) {
+    return (
+      <div className="hidden md:block">
+        <ActionEmptyState
+          title={tr("暂未发现主路由本地磁盘")}
+          detail={tr("等待主路由上报 NVMe / SATA 槽位遥测")}
+        />
+      </div>
+    );
+  }
   return (
     <div className="hidden grid-cols-2 gap-4 md:grid">
       {drives.map((d, idx) => {
         const pct = d.totalGb > 0 ? Math.min(100, +((d.usedGb / d.totalGb) * 100).toFixed(1)) : 0;
+        const freeGb = Math.max(0, d.totalGb - d.usedGb);
         const isStandby = d.state === "standby";
         const hist = diskIoHistory[d.id] ?? { r: [], w: [] };
         const rootKey = getDriveRootKey(d);
         const isActiveUsage = usageRoot === rootKey;
         const isNvme = d.interface.toLowerCase().includes("nvme") || idx === 0;
-        const slotLabel = isNvme ? tr("槽位 {0} / NVMe M.2", idx + 1) : tr("槽位 {0} / SATA 2.5\"", idx + 1);
+        const slotLabel = isNvme ? tr("槽位 {0} / NVMe M.2", idx + 1) : tr('槽位 {0} / SATA 2.5"', idx + 1);
+        const hasTemp = !isStandby && isValidNum(d.tempC) && d.tempC > 0;
         return (
           <div
             key={d.id}
             onClick={() => onSelectUsageRoot(rootKey)}
             onDoubleClick={() => onOpenDriveFiles(d)}
             title={tr("单击切换空间分析，双击进入文件浏览")}
-            className={`u5-precision-card flex cursor-pointer select-none flex-col gap-2 transition-colors duration-150 ${
-              isActiveUsage
-                ? "!border-[var(--u5-blue)]"
-                : "hover:!border-[var(--u5-border-strong)]"
+            className={`u5-precision-card flex cursor-pointer select-none flex-col gap-3 transition-colors duration-150 ${
+              isActiveUsage ? "!border-[var(--u5-blue)]" : "hover:!border-[var(--u5-border-strong)]"
             }`}
           >
             <div className="flex min-h-[44px] items-center justify-between gap-3">
@@ -405,29 +428,6 @@ export function DesktopDriveBayGrid({
                     {slotLabel}
                   </span>
                   <DriveActivityLeds readMBs={d.readMBs} writeMBs={d.writeMBs} sleeping={isStandby} />
-                  <ModernTooltip
-                    content={
-                      isStandby
-                        ? tr("机械盘已停转休眠，为避免唤醒盘片暂不轮询盘温")
-                        : isValidNum(d.tempC) && d.tempC > 0
-                          ? d.tempC >= 55
-                            ? tr("盘体温度 {0}°C 偏高（建议低于 55°C）", Math.round(d.tempC))
-                            : tr("盘体温度 {0}°C，散热状态正常", Math.round(d.tempC))
-                          : tr("暂未采集到该槽位硬盘温度")
-                    }
-                  >
-                    <span
-                      className={`u5-mono cursor-help text-[length:var(--u5-fs-sm)] font-semibold ${
-                        isStandby || !isValidNum(d.tempC) || d.tempC <= 0
-                          ? "text-[var(--u5-ink-3)]"
-                          : d.tempC >= 55
-                            ? "text-[var(--u5-warn)]"
-                            : "text-[var(--u5-ok)]"
-                      }`}
-                    >
-                      {isStandby ? tr("休眠中") : isValidNum(d.tempC) && d.tempC > 0 ? `${Math.round(d.tempC)}°C` : "—"}
-                    </span>
-                  </ModernTooltip>
                 </div>
                 <div className="u5-mono flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                   <span className="truncate">{d.model || d.name}</span>
@@ -454,20 +454,56 @@ export function DesktopDriveBayGrid({
               </div>
             </div>
 
-            <div>
-              <div className="mb-1 flex items-baseline justify-between text-[length:var(--u5-fs-sm)]">
-                <span className="u5-mono font-medium text-[var(--u5-ink)]">
-                  {tr("已用 {0} / {1}", fmtGb(d.usedGb), fmtGb(d.totalGb))}
-                </span>
-                <span className="u5-mono font-medium text-[var(--u5-blue)]">{pct}%</span>
-              </div>
-              <div className="h-[4px] w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
-                <div
-                  className={`h-full rounded-full transition-[width] duration-300 ease-out ${pct > 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
-                  style={{ width: `${Math.max(2, pct)}%` }}
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <PrecisionGauge
+                label={tr("空间占用")}
+                value={pct}
+                max={100}
+                unit="%"
+                displayValue={pct.toFixed(1)}
+                sublabel={`${fmtGb(d.usedGb)} / ${fmtGb(d.totalGb)}`}
+                warnAt={85}
+                badAt={92}
+              />
+              <PrecisionGauge
+                label={tr("盘体温度")}
+                value={hasTemp ? Math.round(d.tempC!) : 0}
+                max={75}
+                unit="°C"
+                displayValue={isStandby ? tr("休眠") : hasTemp ? `${Math.round(d.tempC!)}` : "—"}
+                sublabel={
+                  isStandby
+                    ? tr("停转待机免轮询")
+                    : isValidNum(d.healthPct) && d.healthPct >= 0
+                      ? `SMART ${d.healthPct}%`
+                      : tr("SMART 未读取")
+                }
+                warnAt={50}
+                badAt={58}
+                tone={isStandby || !hasTemp ? "offline" : undefined}
+              />
             </div>
+
+            <SegmentedCapacityBar
+              total={Math.max(1, d.totalGb)}
+              heightClass="h-2"
+              segments={[
+                {
+                  id: "used",
+                  label: isNvme ? tr("NVMe 已用") : tr("机械盘已用"),
+                  value: d.usedGb,
+                  tone: pct > 85 ? "warn" : isNvme ? "blue" : "ok",
+                  displayValue: fmtGb(d.usedGb),
+                },
+                {
+                  id: "free",
+                  label: tr("剩余可用"),
+                  value: freeGb,
+                  tone: "offline",
+                  displayValue: fmtGb(freeGb),
+                },
+              ]}
+            />
 
             <DriveIoSparkline
               readSeries={hist.r.length >= 2 ? hist.r : [undefined, isValidNum(d.readMBs) && d.readMBs >= 0 ? d.readMBs : undefined]}
@@ -477,17 +513,6 @@ export function DesktopDriveBayGrid({
 
             <div className="flex items-center justify-between gap-2 border-t border-[var(--u5-hairline)] pt-2 text-[length:var(--u5-fs-xs)]">
               <div className="u5-mono flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-[var(--u5-ink-3)]">
-                <ModernTooltip
-                  content={
-                    isValidNum(d.healthPct) && d.healthPct >= 0
-                      ? tr("SMART 硬件自检评估剩余健康度 {0}%（80% 以上为健康状态）", d.healthPct)
-                      : tr("当前未获取到该盘 SMART 健康百分比")
-                  }
-                >
-                  <span className="cursor-help">
-                    {isValidNum(d.healthPct) && d.healthPct >= 0 ? `SMART ${d.healthPct}%` : tr("SMART 未读取")}
-                  </span>
-                </ModernTooltip>
                 {isStandby ? (
                   <ModernTooltip content={tr("由主路由 hd-idle 守护进程控制：无读写超时后自动让机械盘停转省电")}>
                     <span className="cursor-help">
@@ -526,6 +551,7 @@ export function DesktopDriveSlimSwitcher({
   fileRoot: "nvme" | "sata";
   onSelectFileRoot: (root: "nvme" | "sata") => void;
 }) {
+  if (drives.length === 0) return null;
   return (
     <div className="hidden grid-cols-2 gap-3 md:grid">
       {drives.map((d, idx) => {
@@ -561,7 +587,7 @@ export function DesktopDriveSlimSwitcher({
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className={`truncate text-[length:var(--u5-fs-base)] font-semibold ${isSelected ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
-                    {isNvme ? tr("槽位 1 / NVMe M.2") : tr("槽位 2 / SATA 2.5\"")}
+                    {isNvme ? tr("槽位 1 / NVMe M.2") : tr('槽位 2 / SATA 2.5"')}
                   </span>
                   <DriveActivityLeds readMBs={d.readMBs} writeMBs={d.writeMBs} sleeping={isStandby} />
                   <ModernTooltip

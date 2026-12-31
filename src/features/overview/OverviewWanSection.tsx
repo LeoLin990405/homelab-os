@@ -13,7 +13,17 @@ import type { NetworkSnapshot, SnapshotFreshness } from "../../types/network";
 import type { PingProbeItem } from "../../engine/policy6Api";
 import { IspCarrierLogo } from "../../components/IspCarrierLogo";
 import { N150Chassis } from "../../components/N150Chassis";
-import { CapsuleSeg, DualAreaChart, VendorLatencyGrid, fmtGb, fmtMbps, fmtUptimeZh } from "../../components/v5/UniFiPrimitives";
+import {
+  CapsuleSeg,
+  DualAreaChart,
+  InstrumentPanel,
+  PrecisionGauge,
+  SegmentedCapacityBar,
+  VendorLatencyGrid,
+  fmtGb,
+  fmtMbps,
+  fmtUptimeZh,
+} from "../../components/v5/UniFiPrimitives";
 
 export interface OverviewChartSeries {
   down: number[];
@@ -157,36 +167,126 @@ export function OverviewThroughputPanel({
   const hasPeak = maxUp >= 0 || maxDown >= 0;
 
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("互联网实时吞吐")}</span>
+    <InstrumentPanel
+      title={tr("互联网实时吞吐")}
+      tone={snap.wanOnline ? "ok" : "bad"}
+      subtitle={chartSeries.span || undefined}
+      actions={
+        <div className="u5-mono flex flex-wrap items-center gap-3 text-[length:var(--u5-fs-xs)]">
           <FreshnessBadge freshness={snap.freshness} />
-          <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-            {tr("24 小时总计")}{" "}<strong className="font-medium text-[var(--u5-ink)]">{fmtGb(total24hGb)}</strong>
+          <span className="text-[var(--u5-ink-2)]">
+            {tr("24 小时总计")}{" "}<strong className="font-semibold text-[var(--u5-ink)]">{fmtGb(total24hGb)}</strong>
           </span>
-          <span className="u5-mono inline-flex items-center gap-3 text-[length:var(--u5-fs-sm)] font-medium">
+          <span className="inline-flex items-center gap-2.5 text-[length:var(--u5-fs-sm)] font-semibold">
             <span className="text-[var(--rate-up)]">↑ {fmtMbps(snap.router.wan1UpMbps)}</span>
             <span className="text-[var(--rate-down)]">↓ {fmtMbps(snap.router.wan1DownMbps)}</span>
           </span>
-        </div>
-        <div className="u5-mono flex flex-wrap items-center gap-3 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
           {hasPeak && (
-            <span className="whitespace-nowrap">
+            <span className="whitespace-nowrap text-[var(--u5-ink-3)]">
               {tr("峰值 ↑ {0} / ↓ {1}", formatPeakMbps(maxUp), formatPeakMbps(maxDown))}
             </span>
           )}
-          {chartSeries.span && <span className="whitespace-nowrap">{chartSeries.span}</span>}
         </div>
-      </div>
+      }
+    >
       <div className="[&_.u5-mono>span:last-child>span:not(:last-child)]:!hidden">
         <DualAreaChart
           downSeries={chartSeries.down}
           upSeries={chartSeries.up}
           xLabels={chartSeries.labels}
-          height={244}
+          height={236}
         />
       </div>
+    </InstrumentPanel>
+  );
+}
+
+function WanSidebarBroadband({
+  snap,
+  pings,
+  total24hGb,
+  proxySharePct,
+  usLatency,
+  onOpenSpeed,
+}: {
+  snap: NetworkSnapshot;
+  pings: PingProbeItem[] | null;
+  total24hGb: number;
+  proxySharePct: number;
+  usLatency: number | undefined;
+  onOpenSpeed: () => void;
+}) {
+  const clampedProxy = Math.max(0, Math.min(100, proxySharePct));
+  const proxyGb = (total24hGb * clampedProxy) / 100;
+  const directGb = Math.max(0, total24hGb - proxyGb);
+
+  return (
+    <section className="flex flex-col gap-2.5 border-t border-[var(--u5-hairline)] pt-3.5">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-1.5">
+          <IspCarrierLogo carrierId={snap.router.ispCarrierId} size={17} />
+          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+            {snap.router.ispDisplay || snap.router.ispName || tr("宽带接入")}
+          </span>
+        </div>
+        <button type="button" onClick={onOpenSpeed} className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)] hover:underline">
+          {tr("测速")}
+        </button>
+      </div>
+
+      <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
+        <div className="flex items-center justify-between py-0.5">
+          <span className="text-[var(--u5-ink-2)]">{tr("24 小时流量")}</span>
+          <span className="u5-mono font-medium text-[var(--u5-ink)]">
+            {fmtGb(total24hGb)} <span className="text-[var(--u5-ink-3)]">{tr("({0}% 代理)", proxySharePct)}</span>
+          </span>
+        </div>
+        <div className="flex items-center justify-between py-0.5">
+          <span className="text-[var(--u5-ink-2)]">{tr("实时速率")}</span>
+          <span className="u5-mono inline-flex items-center gap-2 font-medium">
+            <span className="text-[var(--rate-up)]">↑ {fmtMbps(snap.router.wan1UpMbps)}</span>{" "}
+            <span className="text-[var(--rate-down)]">↓ {fmtMbps(snap.router.wan1DownMbps)}</span>
+          </span>
+        </div>
+        <div className="flex items-center justify-between py-0.5">
+          <span className="text-[var(--u5-ink-2)]">{tr("峰值带宽")}</span>
+          <span className="u5-mono text-[var(--u5-ink-2)]">
+            {snap.router.ispPeakMbps > 0 ? `↓ ${Math.round(snap.router.ispPeakMbps)}M` : "-"}
+          </span>
+        </div>
+      </div>
+
+      {total24hGb > 0 && (
+        <SegmentedCapacityBar
+          total={total24hGb}
+          heightClass="h-1.5"
+          segments={[
+            { id: "proxy", label: tr("代理"), value: proxyGb, tone: "blue", displayValue: fmtGb(proxyGb) },
+            { id: "direct", label: tr("直连"), value: directGb, tone: "ok", displayValue: fmtGb(directGb) },
+          ]}
+        />
+      )}
+
+      <div className="flex flex-col gap-1.5 pt-0.5">
+        <div className="flex items-center justify-between text-[length:var(--u5-fs-xs)]">
+          <span className="text-[var(--u5-ink-2)]">
+            {tr("24h 线路健康")}{" "}
+            <span className="u5-mono font-semibold text-[var(--u5-ok)]">
+              {snap.wanUptime !== null ? `${snap.wanUptime.toFixed(2)}%` : snap.wanOnline ? "100%" : tr("离线")}
+            </span>
+          </span>
+          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            {tr("重拨 {0}", typeof snap.router.wanAddress?.redials === "number" ? tr("{0} 次", snap.router.wanAddress.redials) : "—")}
+          </span>
+        </div>
+        <IspHealthBar timeline={snap.ispTimeline} />
+      </div>
+
+      <VendorLatencyGrid
+        pings={pings}
+        fallbackDirectMs={snap.router.wan1LatencyMs}
+        fallbackProxyMs={usLatency}
+      />
     </section>
   );
 }
@@ -247,6 +347,8 @@ export function OverviewWanSection({
           color: "var(--u5-blue)",
           conns: a.connections,
         }));
+  const cpuVal = typeof snap.router.cpuLoadPct === "number" ? snap.router.cpuLoadPct : 0;
+  const tempVal = typeof snap.router.tempC === "number" && snap.router.tempC > 0 ? snap.router.tempC : 0;
 
   return (
     <aside className="u5-sticky-rail u5-pane-scroll flex min-h-0 flex-col justify-start gap-4 border-r border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-5 py-4">
@@ -265,7 +367,7 @@ export function OverviewWanSection({
           </span>
         </button>
 
-        <div className="u5-mono grid grid-cols-4 gap-1 rounded-[var(--u5-r-sm)] bg-[var(--u5-subtle)] px-2 py-1.5 text-center text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+        <div className="u5-mono grid grid-cols-4 gap-1 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/70 px-2 py-1.5 text-center text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
           <button type="button" onClick={onOpenHardware} className="hover:text-[var(--u5-blue)]">
             <span className="font-semibold text-[var(--u5-ink)]">{upPorts}/{snap.ports.length}</span>{" "}{tr("口")}
           </button>
@@ -278,6 +380,33 @@ export function OverviewWanSection({
           <button type="button" onClick={onOpenDocker} className="hover:text-[var(--u5-blue)]">
             <span className="font-semibold text-[var(--u5-ink)]">{runningDocker}</span>{" "}{tr("容器##个数")}
           </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <PrecisionGauge
+            label={tr("处理器负载")}
+            value={cpuVal}
+            max={100}
+            unit="%"
+            displayValue={typeof snap.router.cpuLoadPct === "number" ? snap.router.cpuLoadPct.toFixed(0) : "—"}
+            warnAt={65}
+            badAt={85}
+            sublabel={
+              typeof snap.router.memUsedGb === "number" && typeof snap.router.memTotalGb === "number"
+                ? `${snap.router.memUsedGb.toFixed(1)}/${snap.router.memTotalGb.toFixed(1)}G`
+                : undefined
+            }
+          />
+          <PrecisionGauge
+            label={tr("网关温度")}
+            value={tempVal}
+            max={100}
+            unit="°C"
+            displayValue={tempVal > 0 ? String(Math.round(tempVal)) : "—"}
+            warnAt={68}
+            badAt={80}
+            sublabel={typeof snap.router.cpuPowerW === "number" ? `${snap.router.cpuPowerW.toFixed(1)} W` : undefined}
+          />
         </div>
 
         <CapsuleSeg
@@ -300,22 +429,6 @@ export function OverviewWanSection({
               <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("IPv6 前缀")}</span>
               <span className="u5-mono truncate text-right text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">
                 {snap.router.wanAddress?.ipv6Prefix || "-"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-[3px]">
-              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("CPU / 内存")}</span>
-              <span className="u5-mono whitespace-nowrap font-medium text-[var(--u5-ink)]">
-                {typeof snap.router.cpuLoadPct === "number" ? `${snap.router.cpuLoadPct.toFixed(1)}%` : "—"}{" "}
-                {typeof snap.router.memUsedGb === "number" && typeof snap.router.memTotalGb === "number"
-                  ? `${snap.router.memUsedGb.toFixed(1)} / ${snap.router.memTotalGb.toFixed(1)} GB`
-                  : "—"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-3 py-[3px]">
-              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("温度 / 功耗")}</span>
-              <span className="u5-mono whitespace-nowrap font-medium text-[var(--u5-ink)]">
-                {typeof snap.router.tempC === "number" && snap.router.tempC > 0 ? `${Math.round(snap.router.tempC)}°C` : "—"}{" "}
-                {typeof snap.router.cpuPowerW === "number" ? `${snap.router.cpuPowerW.toFixed(1)} W` : ""}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3 py-[3px]">
@@ -355,62 +468,14 @@ export function OverviewWanSection({
         )}
       </section>
 
-      <section className="flex flex-col gap-2 border-t border-[var(--u5-hairline)] pt-3.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <IspCarrierLogo carrierId={snap.router.ispCarrierId} size={17} />
-            <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-              {snap.router.ispDisplay || snap.router.ispName || tr("宽带接入")}
-            </span>
-          </div>
-          <button type="button" onClick={onOpenSpeed} className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)] hover:underline">
-            {tr("测速")}
-          </button>
-        </div>
-
-        <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
-          <div className="flex items-center justify-between py-0.5">
-            <span className="text-[var(--u5-ink-2)]">{tr("24 小时流量")}</span>
-            <span className="u5-mono font-medium text-[var(--u5-ink)]">
-              {fmtGb(total24hGb)} <span className="text-[var(--u5-ink-3)]">{tr("({0}% 代理)", proxySharePct)}</span>
-            </span>
-          </div>
-          <div className="flex items-center justify-between py-0.5">
-            <span className="text-[var(--u5-ink-2)]">{tr("实时速率")}</span>
-            <span className="u5-mono inline-flex items-center gap-2 font-medium">
-              <span className="text-[var(--rate-up)]">↑ {fmtMbps(snap.router.wan1UpMbps)}</span>{" "}
-              <span className="text-[var(--rate-down)]">↓ {fmtMbps(snap.router.wan1DownMbps)}</span>
-            </span>
-          </div>
-          <div className="flex items-center justify-between py-0.5">
-            <span className="text-[var(--u5-ink-2)]">{tr("峰值带宽")}</span>
-            <span className="u5-mono text-[var(--u5-ink-2)]">
-              {snap.router.ispPeakMbps > 0 ? `↓ ${Math.round(snap.router.ispPeakMbps)}M` : "-"}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-1.5 pt-0.5">
-          <div className="flex items-center justify-between text-[length:var(--u5-fs-xs)]">
-            <span className="text-[var(--u5-ink-2)]">
-              {tr("24h 线路健康")}{" "}
-              <span className="u5-mono font-semibold text-[var(--u5-ok)]">
-                {snap.wanUptime !== null ? `${snap.wanUptime.toFixed(2)}%` : snap.wanOnline ? "100%" : tr("离线")}
-              </span>
-            </span>
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {tr("重拨 {0}", typeof snap.router.wanAddress?.redials === "number" ? tr("{0} 次", snap.router.wanAddress.redials) : "—")}
-            </span>
-          </div>
-          <IspHealthBar timeline={snap.ispTimeline} />
-        </div>
-
-        <VendorLatencyGrid
-          pings={pings}
-          fallbackDirectMs={snap.router.wan1LatencyMs}
-          fallbackProxyMs={usLatency}
-        />
-      </section>
+      <WanSidebarBroadband
+        snap={snap}
+        pings={pings}
+        total24hGb={total24hGb}
+        proxySharePct={proxySharePct}
+        usLatency={usLatency}
+        onOpenSpeed={onOpenSpeed}
+      />
 
       <section className="flex flex-col gap-2 border-t border-[var(--u5-hairline)] pt-3.5">
         <div className="flex items-center justify-between">
@@ -425,7 +490,7 @@ export function OverviewWanSection({
               key={app.id}
               type="button"
               onClick={onOpenProxy}
-              className="-mx-1.5 flex h-7 min-w-0 items-center gap-1.5 rounded-[var(--u5-r-xs)] px-1.5 text-left text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)] transition hover:bg-[var(--u5-hover)]"
+              className="-mx-1.5 flex h-7 min-w-0 items-center gap-1.5 rounded-[var(--u5-r-xs)] px-1.5 text-left text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)] transition-colors hover:bg-[var(--u5-hover)]"
             >
               <SmartCategoryIcon id={app.id} label={app.label} />
               <span className="truncate">{app.label}</span>

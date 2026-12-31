@@ -22,7 +22,7 @@ import { mergeNasNodes } from "../../features/nas/mergeNasNodes";
 import { GlobalSearch, type SearchTarget } from "../GlobalSearch";
 import { HomeLabBrandH } from "./UniFiPrimitives";
 import { TopbarPowerPill } from "./TopbarPowerPill";
-import { ModernTooltip } from "../ui/RadixPrimitives";
+import { AppTooltipProvider, ModernTooltip } from "../ui/RadixPrimitives";
 
 export type V5Module =
   | "overview"
@@ -151,51 +151,204 @@ function DesktopRail({
   k3sTotal: number;
   pendingCandidates: number;
 }) {
-  const railBadge = (id: V5Module): string | null => {
-    if (id === "machines" && fleetTotal > 0) return `${fleetOnline}/${fleetTotal}`;
-    if (id === "drive" && nasTotal > 0) return `${nasOnline}/${nasTotal}`;
-    if (id === "memory" && pendingCandidates > 0) return String(pendingCandidates);
-    if (id === "docker" && k3sTotal > 0) return `${k3sReady}/${k3sTotal}`;
+  const railBadge = (id: V5Module): { text: string; tone?: "warn" } | null => {
+    if (id === "machines" && fleetTotal > 0) return { text: `${fleetOnline}/${fleetTotal}` };
+    if (id === "drive" && nasTotal > 0) return { text: `${nasOnline}/${nasTotal}` };
+    if (id === "memory" && pendingCandidates > 0) return { text: String(pendingCandidates), tone: "warn" };
+    if (id === "docker" && k3sTotal > 0) return { text: `${k3sReady}/${k3sTotal}` };
     return null;
   };
   return (
-    <aside className="u5-rail hidden md:flex" aria-label={tr("主导航")}>
-      <div className="u5-rail-section">{tr("整机控制面")}</div>
-      {RAIL_DOMAINS.map((item) => {
-        const Icon = item.icon;
-        const on = item.matches(activeModule, routeTab);
-        const badge = railBadge(item.id);
-        return (
-          <ModernTooltip key={item.id} content={badge ? `${item.label} (${badge})` : item.label} side="right">
-            <button
-              type="button"
-              onClick={() => onSelectModule(item.id)}
-              aria-label={item.label}
-              aria-current={on ? "page" : undefined}
-              className={`u5-rail-btn ${on ? "on" : ""}`}
-            >
-              <Icon size={17} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
-              <span className="u5-rail-label">{item.label}</span>
-              {badge && <span className="u5-rail-badge">{badge}</span>}
-            </button>
-          </ModernTooltip>
-        );
-      })}
-      <div className="flex-1" />
-      <div className="u5-rail-sep" />
-      <ModernTooltip content={tr("网关设置")} side="right">
+    <AppTooltipProvider>
+      <aside className="u5-rail hidden md:flex" aria-label={tr("主导航")}>
+        <div className="u5-rail-section">{tr("整机控制面")}</div>
+        {RAIL_DOMAINS.map((item, idx) => {
+          const Icon = item.icon;
+          const on = item.matches(activeModule, routeTab);
+          const badge = railBadge(item.id);
+          return (
+            <React.Fragment key={item.id}>
+              {idx === 4 && <div className="u5-rail-sep" aria-hidden="true" />}
+              <ModernTooltip content={badge ? `${item.label} (${badge.text})` : item.label} side="right">
+                <button
+                  type="button"
+                  onClick={() => onSelectModule(item.id)}
+                  aria-label={item.label}
+                  aria-current={on ? "page" : undefined}
+                  className={`u5-rail-btn font-medium focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)] ${on ? "on" : ""}`}
+                >
+                  <Icon size={16} strokeWidth={1.75} variant={on ? "fill" : "outline"} className="shrink-0" />
+                  <span className="u5-rail-label">{item.label}</span>
+                  {badge && (
+                    <span
+                      className={`u5-rail-badge u5-mono ${
+                        !on && badge.tone === "warn" ? "!bg-[var(--u5-warn-soft)] !text-[var(--u5-warn)]" : ""
+                      }`}
+                    >
+                      {badge.text}
+                    </span>
+                  )}
+                </button>
+              </ModernTooltip>
+            </React.Fragment>
+          );
+        })}
+        <div className="flex-1" />
+        <div className="u5-rail-sep" aria-hidden="true" />
+        <ModernTooltip content={tr("网关设置")} side="right">
+          <button
+            type="button"
+            onClick={() => onSelectModule("settings")}
+            aria-label={tr("网关设置")}
+            aria-current={activeModule === "settings" ? "page" : undefined}
+            className={`u5-rail-btn font-medium focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)] ${activeModule === "settings" ? "on" : ""}`}
+          >
+            <IconSettings size={16} strokeWidth={1.75} variant={activeModule === "settings" ? "fill" : "outline"} className="shrink-0" />
+            <span className="u5-rail-label">{tr("网关设置")}</span>
+          </button>
+        </ModernTooltip>
+      </aside>
+    </AppTooltipProvider>
+  );
+}
+
+function DesktopTopBar({
+  snap,
+  tabs,
+  activeTab,
+  onSelectTab,
+  onSelectModule,
+  onOpenEnergy,
+  onBrandReload,
+  tempStr,
+  powerStr,
+  live,
+  liveOffline,
+  resolvedFreshness,
+  onToggleLive,
+  dark,
+  onToggleTheme,
+  onSearchGo,
+}: {
+  snap?: NetworkSnapshot;
+  tabs: TopTabItem[];
+  activeTab: string;
+  onSelectTab: (tabId: string) => void;
+  onSelectModule: (mod: V5Module) => void;
+  onOpenEnergy?: () => void;
+  onBrandReload: () => void;
+  tempStr: string;
+  powerStr: string;
+  live: boolean;
+  liveOffline: boolean;
+  resolvedFreshness: SnapshotFreshness;
+  onToggleLive?: () => void;
+  dark: boolean;
+  onToggleTheme?: () => void;
+  onSearchGo: (target: SearchTarget) => void;
+}) {
+  return (
+    <header className="u5-topbar hidden md:flex">
+      <div className="flex min-w-0 flex-1 items-center">
         <button
           type="button"
-          onClick={() => onSelectModule("settings")}
-          aria-label={tr("网关设置")}
-          aria-current={activeModule === "settings" ? "page" : undefined}
-          className={`u5-rail-btn ${activeModule === "settings" ? "on" : ""}`}
+          onClick={onBrandReload}
+          className="u5-brand-cell focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)]"
+          title={tr("点击刷新页面")}
+          aria-label={tr("刷新页面")}
         >
-          <IconSettings size={17} strokeWidth={1.75} variant={activeModule === "settings" ? "fill" : "outline"} className="shrink-0" />
-          <span className="u5-rail-label">{tr("网关设置")}</span>
+          <HomeLabBrandH size={21} />
+          <span className="hidden items-baseline gap-1.5 lg:inline-flex">
+            <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-[-0.02em] text-[var(--u5-ink)]">
+              HomeLab
+            </span>
+            <span className="u5-mono rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-1 py-px text-[length:var(--u5-fs-xs)] font-medium leading-tight text-[var(--u5-ink-3)]">
+              OS
+            </span>
+          </span>
         </button>
-      </ModernTooltip>
-    </aside>
+
+        <nav className="u5-top-nav" aria-label={tr("模块页面")}>
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onSelectTab(tab.id)}
+              className={`u5-top-tab shrink-0 font-medium focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)] ${activeTab === tab.id ? "on" : ""}`}
+              aria-current={activeTab === tab.id ? "page" : undefined}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5 pr-3.5">
+        <TopbarPowerPill onClick={onOpenEnergy} />
+
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent("homelab:open-search"))}
+          className="u5-search-pill hidden lg:inline-flex"
+          aria-label={tr("全局搜索")}
+        >
+          <IconSearch size={13} />
+          <span className="hidden xl:inline">{tr("搜索节点、服务、命令…")}</span>
+          <kbd className="u5-mono rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-1.5 py-px text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            ⌘K
+          </kbd>
+        </button>
+
+        {(tempStr || powerStr) && (
+          <button
+            type="button"
+            onClick={() => onSelectModule("hardware")}
+            className="u5-mono hidden h-7 items-center gap-2 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/70 px-2.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-2)] transition-transform duration-150 hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] active:scale-[0.97] 2xl:inline-flex"
+            title={tr("查看硬件与温控")}
+          >
+            {tempStr && <span>{tempStr}</span>}
+            {tempStr && powerStr && <span className="h-2.5 w-px bg-[var(--u5-border)]" aria-hidden="true" />}
+            {powerStr && <span>{powerStr}</span>}
+          </button>
+        )}
+
+        <span className="lg:hidden">
+          <GlobalSearch snap={snap} onGo={onSearchGo} />
+        </span>
+
+        <span className="mx-0.5 hidden h-4 w-px bg-[var(--u5-hairline)] md:inline-block" aria-hidden="true" />
+
+        <button
+          type="button"
+          onClick={onToggleLive}
+          title={live ? tr("暂停实时刷新") : tr("恢复实时刷新")}
+          aria-label={live ? tr("暂停实时刷新") : tr("恢复实时刷新")}
+          className="inline-flex h-7 items-center justify-center gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/60 px-2 text-[var(--u5-ink-2)] transition-transform duration-150 hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] active:scale-[0.96] focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)]"
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              liveOffline
+                ? "bg-[var(--u5-bad)]"
+                : !live || resolvedFreshness === "paused" || resolvedFreshness === "stale"
+                  ? "bg-[var(--u5-warn)]"
+                  : "bg-[var(--u5-ok)]"
+            }`}
+            aria-hidden="true"
+          />
+          {live ? <IconPause size={13} variant="outline" /> : <IconPlay size={13} variant="fill" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          title={dark ? tr("切换浅色模式") : tr("切换深色模式")}
+          aria-label={tr("切换明暗主题")}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/60 text-[var(--u5-ink-2)] transition-transform duration-150 hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] active:scale-[0.96] focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)]"
+        >
+          <HalfMoonIcon size={14.5} />
+        </button>
+      </div>
+    </header>
   );
 }
 
@@ -324,95 +477,31 @@ export function UniFiShell({
     >
       {/* ==================== DESKTOP TOP BAR ==================== */}
       {!compact && (
-      <header className="u5-topbar hidden md:flex">
-        <div className="flex min-w-0 flex-1 items-center">
-          <button
-            type="button"
-            onClick={handleBrandReload}
-            className="u5-brand-cell"
-            title={tr("点击刷新页面")}
-            aria-label={tr("刷新页面")}
-          >
-            <HomeLabBrandH size={22} />
-            <span className="hidden text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)] lg:inline">
-              HomeLab
-            </span>
-          </button>
-
-          <nav className="u5-top-nav" aria-label={tr("模块页面")}>
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onSelectTab(tab.id)}
-                className={`u5-top-tab shrink-0 ${activeTab === tab.id ? "on" : ""}`}
-                aria-current={activeTab === tab.id ? "page" : undefined}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2 pr-3.5">
-          <TopbarPowerPill onClick={onOpenEnergy} />
-
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent("homelab:open-search"))}
-            className="u5-search-pill hidden lg:inline-flex"
-            aria-label={tr("全局搜索")}
-          >
-            <IconSearch size={13} />
-            <span className="hidden xl:inline">{tr("搜索节点、服务、命令…")}</span>
-            <kbd className="u5-mono rounded-[4px] bg-[var(--u5-surface)] px-1.5 py-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              ⌘K
-            </kbd>
-          </button>
-
-          {(tempStr || powerStr) && (
-            <button
-              type="button"
-              onClick={() => onSelectModule("hardware")}
-              className="u5-mono hidden items-center gap-1.5 rounded-[var(--u5-r-xs)] px-2 py-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)] 2xl:inline-flex"
-              title={tr("查看硬件与温控")}
-            >
-              {tempStr && <span>{tempStr}</span>}
-              {powerStr && <span>{powerStr}</span>}
-            </button>
-          )}
-
-          <span className="lg:hidden">
-            <GlobalSearch snap={snap} onGo={onSearchGo} />
-          </span>
-
-          <button
-            type="button"
-            onClick={onToggleLive}
-            title={live ? tr("暂停实时刷新") : tr("恢复实时刷新")}
-            aria-label={live ? tr("暂停实时刷新") : tr("恢复实时刷新")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--u5-ink-2)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
-          >
-            {live ? <IconPause size={14} variant="outline" /> : <IconPlay size={14} variant="fill" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            title={dark ? tr("切换浅色模式") : tr("切换深色模式")}
-            aria-label={tr("切换明暗主题")}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--u5-ink-2)] transition-colors hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
-          >
-            <HalfMoonIcon size={15.5} />
-          </button>
-        </div>
-      </header>
+        <DesktopTopBar
+          snap={snap}
+          tabs={tabs}
+          activeTab={activeTab}
+          onSelectTab={onSelectTab}
+          onSelectModule={onSelectModule}
+          onOpenEnergy={onOpenEnergy}
+          onBrandReload={handleBrandReload}
+          tempStr={tempStr}
+          powerStr={powerStr}
+          live={live}
+          liveOffline={liveOffline}
+          resolvedFreshness={resolvedFreshness}
+          onToggleLive={onToggleLive}
+          dark={dark}
+          onToggleTheme={onToggleTheme}
+          onSearchGo={onSearchGo}
+        />
       )}
 
       {/* Offline Banner */}
       {liveOffline && (
-        <div className="shrink-0 bg-[var(--u5-warn-soft)] px-4 py-1.5 text-center text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-warn)]">
-          {tr("与主路由的实时遥测暂时中断，正在自动重连...")}
+        <div className="flex shrink-0 items-center justify-center gap-2 border-b border-[var(--u5-hairline)] bg-[var(--u5-warn-soft)] px-4 py-1.5 text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-warn)]">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--u5-warn)]" aria-hidden="true" />
+          <span>{tr("与主路由的实时遥测暂时中断，正在自动重连...")}</span>
         </div>
       )}
 
@@ -422,12 +511,13 @@ export function UniFiShell({
           role="status"
           className="flex shrink-0 items-center justify-center gap-2.5 border-b border-[var(--u5-hairline)] bg-[var(--u5-warn-soft)] px-4 py-1.5 text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-warn)]"
         >
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--u5-warn)]" aria-hidden="true" />
           <span>{freshnessBanner.text}</span>
           {freshnessBanner.canResume && (
             <button
               type="button"
               onClick={onToggleLive}
-              className="inline-flex items-center gap-1 rounded-full bg-[var(--u5-surface)] px-2.5 py-0.5 text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)] shadow-[var(--u5-shadow-seg)] transition-colors hover:bg-[var(--u5-hover)]"
+              className="inline-flex items-center gap-1 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 py-0.5 text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)] shadow-[var(--u5-shadow-seg)] transition-transform duration-150 hover:bg-[var(--u5-hover)] active:scale-[0.97]"
             >
               <IconPlay size={10} variant="fill" />
               <span>{tr("恢复")}</span>

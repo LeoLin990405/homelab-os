@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import {
+  ActionEmptyState,
+  InstrumentSkeleton,
+} from "../../components/v5/UniFiPrimitives";
+import {
   fetchManagedModels,
   runModelAction,
   type ModelNodeSnapshot,
@@ -56,13 +60,18 @@ export function M5WorkstationCockpit({
   );
 
   if (loading && !m5) {
+    return <InstrumentSkeleton lines={4} minHeightClass="min-h-[180px]" />;
+  }
+  if (!m5) {
     return (
-      <section className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-        {tr("正在加载 M5 Max 专属控温、内存与模型驾驶舱…")}
-      </section>
+      <ActionEmptyState
+        title={tr("未获取到 M5 Max 本机遥测快照")}
+        detail={feedback || tr("请确认本机控制面与模型监控探针运行正常")}
+        actionLabel={tr("重新获取")}
+        onAction={() => void load()}
+      />
     );
   }
-  if (!m5) return null;
 
   return (
     <div className="flex flex-col gap-4">

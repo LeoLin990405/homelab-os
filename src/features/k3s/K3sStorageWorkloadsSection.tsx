@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { SpokeK3sSnapshot } from "../../types/network";
+import {
+  ActionEmptyState,
+  InstrumentPanel,
+  SegmentedCapacityBar,
+} from "../../components/v5/UniFiPrimitives";
 
 function humanVolumeState(state?: string): string {
   const s = (state || "").toLowerCase();
@@ -47,6 +52,8 @@ export function K3sStorageWorkloadsSection({
   );
   const activeCount = nsWorkloads.filter((w) => w.desired > 0).length;
   const scaled0Count = nsWorkloads.filter((w) => w.desired === 0).length;
+  const healthyActiveCount = nsWorkloads.filter((w) => w.desired > 0 && w.ready >= w.desired).length;
+  const degradedActiveCount = Math.max(0, activeCount - healthyActiveCount);
   const q = wlQuery.trim().toLowerCase();
   const workloads = nsWorkloads
     .filter((w) => {
@@ -68,6 +75,9 @@ export function K3sStorageWorkloadsSection({
 
   const attachedCount = volumes.filter((v) => v.state === "attached").length;
   const degradedCount = volumes.filter((v) => v.robustness === "degraded" || v.robustness === "faulted").length;
+  const totalVolSizeGb = volumes.reduce((acc, v) => acc + (v.sizeGb ?? 0), 0);
+  const totalVolActualGb = volumes.reduce((acc, v) => acc + (v.actualGb ?? 0), 0);
+  const totalVolFreeGb = Math.max(0, totalVolSizeGb - totalVolActualGb);
 
   const copyRolloutCmd = () => {
     const cmd = `hl action run compute.k3s_rollout_restart '{"namespace":"default","deployment":"<name>"}'`;
@@ -83,25 +93,17 @@ export function K3sStorageWorkloadsSection({
   };
 
   return (
-    <div className="flex flex-col gap-6 border-t border-[var(--u5-hairline)] pt-5">
+    <div className="flex flex-col gap-4">
       {(velero || volumes.length > 0) && (
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {velero && (
-            <section className="flex flex-col gap-2.5 lg:col-span-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                  {tr("集群容灾备份")}
-                </span>
-                <span
-                  className={`u5-mono whitespace-nowrap text-[length:var(--u5-fs-xs)] ${
-                    velero.healthyBsls === velero.totalBsls && velero.totalBsls > 0
-                      ? "text-[var(--u5-ok)]"
-                      : "text-[var(--u5-warn)]"
-                  }`}
-                >
-                  {tr("存储库 {0}/{1}", velero.healthyBsls, velero.totalBsls)}
-                </span>
-              </div>
+            <InstrumentPanel
+              title={tr("集群容灾备份")}
+              tone={velero.healthyBsls === velero.totalBsls && velero.totalBsls > 0 ? "ok" : "warn"}
+              badge={tr("存储库 {0}/{1}", velero.healthyBsls, velero.totalBsls)}
+              badgeTone={velero.healthyBsls === velero.totalBsls && velero.totalBsls > 0 ? "ok" : "warn"}
+              className="lg:col-span-5"
+            >
               <div className="flex flex-col divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)]">
                 {(velero.bsls ?? []).map((b) => {
                   const ph = humanBackupPhase(b.phase);
@@ -123,7 +125,7 @@ export function K3sStorageWorkloadsSection({
                   const ph = humanBackupPhase(bk.phase);
                   return (
                     <div key={bk.name} className="flex items-center justify-between gap-2 py-2 text-[length:var(--u5-fs-xs)]">
-                      <span className="truncate u5-mono text-[var(--u5-ink-2)]">{bk.name}</span>
+                      <span className="u5-mono truncate text-[var(--u5-ink-2)]">{bk.name}</span>
                       <span className={`shrink-0 whitespace-nowrap ${ph.ok ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
                         {ph.label}
                       </span>
@@ -131,27 +133,53 @@ export function K3sStorageWorkloadsSection({
                   );
                 })}
               </div>
-            </section>
+            </InstrumentPanel>
           )}
 
           {volumes.length > 0 && (
-            <section className={`flex flex-col gap-2.5 ${velero ? "lg:col-span-7 lg:border-l lg:border-[var(--u5-hairline)] lg:pl-7" : "lg:col-span-12"}`}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                  {tr("Longhorn 分布式存储卷")} ({volumes.length})
-                </span>
-                <div className="flex shrink-0 items-center gap-3 u5-mono whitespace-nowrap text-[length:var(--u5-fs-xs)]">
+            <InstrumentPanel
+              title={tr("Longhorn 分布式存储卷")}
+              tone={degradedCount > 0 ? "warn" : "ok"}
+              badge={String(volumes.length)}
+              badgeTone={degradedCount > 0 ? "warn" : "ok"}
+              actions={
+                <div className="u5-mono flex shrink-0 items-center gap-3 whitespace-nowrap text-[length:var(--u5-fs-xs)]">
                   <span className="text-[var(--u5-ok)]">{tr("已挂载")} {attachedCount}</span>
                   {degradedCount > 0 && <span className="text-[var(--u5-warn)]">{tr("降级")} {degradedCount}</span>}
                 </div>
-              </div>
+              }
+              className={velero ? "lg:col-span-7" : "lg:col-span-12"}
+            >
+              {totalVolSizeGb > 0 && (
+                <SegmentedCapacityBar
+                  total={totalVolSizeGb}
+                  unit="GB"
+                  heightClass="h-2"
+                  segments={[
+                    {
+                      id: "actual",
+                      label: tr("已挂载"),
+                      value: totalVolActualGb,
+                      tone: degradedCount > 0 ? "warn" : "blue",
+                      displayValue: `${totalVolActualGb.toFixed(1)} GB`,
+                    },
+                    {
+                      id: "free",
+                      label: tr("空闲"),
+                      value: totalVolFreeGb,
+                      tone: "ok",
+                      displayValue: `${totalVolFreeGb.toFixed(1)} GB`,
+                    },
+                  ]}
+                />
+              )}
               <div className="max-h-[240px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)]">
                 {volumes.slice(0, 24).map((v) => {
                   const rob = humanRobustness(v.robustness);
                   return (
                     <div key={v.name} className="flex items-center justify-between gap-2 py-2 text-[length:var(--u5-fs-xs)]">
                       <div className="min-w-0">
-                        <div className="truncate u5-mono text-[var(--u5-ink)]">
+                        <div className="u5-mono truncate text-[var(--u5-ink)]">
                           {v.namespace && v.pvc ? `${v.namespace}/${v.pvc}` : v.name}
                         </div>
                         <div className="u5-mono text-[var(--u5-ink-3)]">
@@ -166,27 +194,26 @@ export function K3sStorageWorkloadsSection({
                   );
                 })}
               </div>
-            </section>
+            </InstrumentPanel>
           )}
         </div>
       )}
 
       {nsWorkloads.length > 0 && (
-        <section className="flex flex-col gap-2.5 border-t border-[var(--u5-hairline)] pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                {tr("集群工作负载状态")} ({workloads.length})
-              </span>
+        <InstrumentPanel
+          title={tr("集群工作负载状态")}
+          tone={degradedActiveCount > 0 ? "warn" : "ok"}
+          badge={String(workloads.length)}
+          badgeTone={degradedActiveCount > 0 ? "warn" : "ok"}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={copyRolloutCmd}
-                className="u5-tactile text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
+                className="u5-tactile text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline"
               >
                 {copiedCli ? tr("已复制重启指令") : tr("复制给 AI 滚动重启")}
               </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="search"
                 value={wlQuery}
@@ -206,7 +233,7 @@ export function K3sStorageWorkloadsSection({
                     key={tab.id}
                     type="button"
                     onClick={() => setWlFilter(tab.id)}
-                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 ${
+                    className={`u5-tactile rounded-[var(--u5-r-xs)] px-2 py-1 font-medium ${
                       wlFilter === tab.id
                         ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
                         : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
@@ -217,43 +244,74 @@ export function K3sStorageWorkloadsSection({
                 ))}
               </div>
             </div>
-          </div>
-          <div className="grid max-h-[320px] grid-cols-1 gap-x-8 divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)] md:grid-cols-2">
-            {workloads.slice(0, 40).map((w) => {
-              const key = `${w.kind}:${w.namespace}/${w.name}`;
-              const scaledZero = w.desired === 0;
-              const healthy = !scaledZero && w.ready >= w.desired;
-              return (
-                <div key={key} className="flex items-center justify-between gap-3 py-2 text-[length:var(--u5-fs-xs)]">
-                  <div className="min-w-0">
-                    <div className="truncate u5-mono font-medium text-[var(--u5-ink)]">
-                      {w.namespace}/{w.name}
+          }
+        >
+          <SegmentedCapacityBar
+            total={nsWorkloads.length}
+            unit=""
+            heightClass="h-2"
+            segments={[
+              { id: "healthy", label: tr("健康运行"), value: healthyActiveCount, tone: "ok", displayValue: String(healthyActiveCount) },
+              ...(degradedActiveCount > 0
+                ? [{ id: "degraded", label: tr("副本不足"), value: degradedActiveCount, tone: "warn" as const, displayValue: String(degradedActiveCount) }]
+                : []),
+              ...(scaled0Count > 0
+                ? [{ id: "scaled0", label: tr("已缩容"), value: scaled0Count, tone: "offline" as const, displayValue: String(scaled0Count) }]
+                : []),
+            ]}
+          />
+
+          {workloads.length === 0 ? (
+            <ActionEmptyState
+              title={tr("集群工作负载状态")}
+              actionLabel={wlQuery || wlFilter !== "all" ? tr("清空筛选") : undefined}
+              onAction={
+                wlQuery || wlFilter !== "all"
+                  ? () => {
+                      setWlQuery("");
+                      setWlFilter("all");
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="grid max-h-[320px] grid-cols-1 gap-x-8 divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)] md:grid-cols-2">
+              {workloads.slice(0, 40).map((w) => {
+                const key = `${w.kind}:${w.namespace}/${w.name}`;
+                const scaledZero = w.desired === 0;
+                const healthy = !scaledZero && w.ready >= w.desired;
+                return (
+                  <div key={key} className="flex items-center justify-between gap-3 py-2 text-[length:var(--u5-fs-xs)]">
+                    <div className="min-w-0">
+                      <div className="u5-mono truncate font-medium text-[var(--u5-ink)]">
+                        {w.namespace}/{w.name}
+                      </div>
+                      <div className="text-[var(--u5-ink-3)]">
+                        {w.kind === "StatefulSet" ? tr("有状态服务") : tr("无状态服务")} ·{" "}
+                        <span className={`u5-mono ${scaledZero ? "text-[var(--u5-ink-3)]" : healthy ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
+                          {scaledZero ? tr("已缩容 0/0") : tr("副本 {0}/{1}", w.ready, w.desired)}
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-[var(--u5-ink-3)]">
-                      {w.kind === "StatefulSet" ? tr("有状态服务") : tr("无状态服务")} ·{" "}
-                      <span className={`u5-mono ${scaledZero ? "text-[var(--u5-ink-3)]" : healthy ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
-                        {scaledZero ? tr("已缩容 0/0") : tr("副本 {0}/{1}", w.ready, w.desired)}
-                      </span>
-                    </div>
-                  </div>
-                  <span
-                    className={`u5-badge shrink-0 ${
-                      w.protected
-                        ? "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
-                        : scaledZero
+                    <span
+                      className={`u5-badge shrink-0 ${
+                        w.protected
                           ? "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
-                          : healthy
-                            ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                            : "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                    }`}
-                  >
-                    {w.protected ? tr("核心受保护") : scaledZero ? tr("已休眠缩容") : healthy ? tr("健康运行") : tr("副本不足")}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                          : scaledZero
+                            ? "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+                            : healthy
+                              ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
+                              : "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
+                      }`}
+                    >
+                      {w.protected ? tr("核心受保护") : scaledZero ? tr("已休眠缩容") : healthy ? tr("健康运行") : tr("副本不足")}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </InstrumentPanel>
       )}
     </div>
   );

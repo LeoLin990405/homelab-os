@@ -13,6 +13,13 @@ import {
   resolveServiceOrProcess,
 } from "../../semantic/index.ts";
 import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
+import {
+  ActionEmptyState,
+  InstrumentPanel,
+  InstrumentSkeleton,
+  SegmentedCapacityBar,
+  type CapacitySegment,
+} from "../../components/v5/UniFiPrimitives";
 import { ComputeOverviewStrip } from "./ComputeOverviewStrip";
 import { ComputeJobsPanel } from "./ComputeJobsPanel";
 import { ComputeTaskQueuePanel } from "./ComputeTaskQueuePanel";
@@ -80,15 +87,48 @@ function ComputeNodeCard({
   const st = resolveComputeNodeStatus(node.status, node.memTotalGb);
   const roleSummary = resolveComputeRoleSummary(node.role, node.os);
   const hasMem = typeof node.memTotalGb === "number" && node.memTotalGb > 0 && typeof node.memAvailGb === "number";
+  const remainingGb = hasMem ? Math.max(0, node.remainingMemGb ?? node.memAvailGb!) : 0;
+  const reservedGb = hasMem ? Math.max(0, node.reservedMemGb ?? 0) : 0;
+  const usedGb = hasMem ? Math.max(0, node.memTotalGb! - remainingGb - reservedGb) : 0;
   const availPct = hasMem
     ? Math.max(0, Math.min(100, Math.round((node.memAvailGb! / node.memTotalGb!) * 100)))
     : null;
+
+  const memSegments: CapacitySegment[] = hasMem
+    ? [
+        {
+          id: "used",
+          label: tr("内存占用"),
+          value: usedGb,
+          tone: availPct !== null && availPct < 20 ? "warn" : "blue",
+          displayValue: `${usedGb.toFixed(1)}G`,
+        },
+        ...(reservedGb > 0
+          ? [
+              {
+                id: "reserved",
+                label: tr("剩余可分配内存（已预留 {0}G）", reservedGb.toFixed(0)),
+                value: reservedGb,
+                tone: "warn" as const,
+                displayValue: `${reservedGb.toFixed(0)}G`,
+              },
+            ]
+          : []),
+        {
+          id: "free",
+          label: tr("空闲"),
+          value: remainingGb,
+          tone: "ok",
+          displayValue: `${remainingGb.toFixed(1)}G`,
+        },
+      ]
+    : [];
 
   return (
     <button
       type="button"
       onClick={() => onSelectMachine?.(node.id)}
-      className="u5-tactile flex w-full flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4 text-left transition-colors hover:border-[var(--u5-border-strong)] hover:bg-[var(--u5-hover)]"
+      className="u5-tactile flex w-full flex-col gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/35 p-4 text-left transition-colors hover:border-[var(--u5-border-strong)] hover:bg-[var(--u5-hover)]"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -132,7 +172,7 @@ function ComputeNodeCard({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+          <div className="u5-mono flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
             <span>
               {tr("负载")} {typeof node.load1 === "number" ? node.load1.toFixed(2) : "—"} / {tr("{0} 核", node.cores)}
             </span>
@@ -179,48 +219,52 @@ function ComputeNodeCard({
 
           {availPct !== null && (
             <div className="flex flex-col gap-1">
-              <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              <div className="u5-mono flex justify-between text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                <span>{tr("可用内存")}</span>
                 <span>
-                  {node.reservedMemGb && node.reservedMemGb > 0
-                    ? tr("剩余可分配内存（已预留 {0}G）", node.reservedMemGb.toFixed(0))
-                    : tr("可用内存")}
-                </span>
-                <span>
-                  {(node.remainingMemGb ?? node.memAvailGb!).toFixed(1)} / {node.memTotalGb!.toFixed(1)} GB ({availPct}%)
+                  {remainingGb.toFixed(1)} / {node.memTotalGb!.toFixed(1)} GB ({availPct}%)
                 </span>
               </div>
-              <div className="u5-meter-track">
-                <div
-                  className={`u5-meter-fill ${availPct < 20 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-ok)]"}`}
-                  style={{ transform: `scaleX(${Math.max(0.03, availPct / 100)})` }}
-                />
-              </div>
+              <SegmentedCapacityBar total={node.memTotalGb!} segments={memSegments} unit="GB" heightClass="h-2" />
             </div>
           )}
 
           {typeof node.maxSlots === "number" && node.maxSlots > 0 && (
             <div className="flex flex-col gap-1">
-              <div className="flex justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              <div className="u5-mono flex justify-between text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                 <span>{tr("并发槽位余量")}</span>
                 <span className={(node.freeSlots ?? 0) > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}>
                   {tr("空闲 {0} / 共 {1} 槽", node.freeSlots ?? 0, node.maxSlots)}
                 </span>
               </div>
-              <div className="u5-meter-track">
-                <div
-                  className={`u5-meter-fill ${(node.usedSlots ?? 0) >= node.maxSlots ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
-                  style={{
-                    transform: `scaleX(${Math.max(0.03, Math.min(1, (node.usedSlots ?? 0) / node.maxSlots))})`,
-                  }}
-                />
-              </div>
+              <SegmentedCapacityBar
+                total={node.maxSlots}
+                unit=""
+                heightClass="h-1.5"
+                segments={[
+                  {
+                    id: "used",
+                    label: tr("运行中"),
+                    value: node.usedSlots ?? 0,
+                    tone: (node.usedSlots ?? 0) >= node.maxSlots ? "warn" : "blue",
+                    displayValue: tr("{0} 槽", node.usedSlots ?? 0),
+                  },
+                  {
+                    id: "free",
+                    label: tr("空闲"),
+                    value: node.freeSlots ?? 0,
+                    tone: "ok",
+                    displayValue: tr("{0} 槽", node.freeSlots ?? 0),
+                  },
+                ]}
+              />
             </div>
           )}
 
           {(node.tools?.length ?? 0) > 0 && (
             <div className="flex flex-wrap gap-1">
               {node.tools!.slice(0, 6).map((tool) => (
-                <span key={`${node.id}-t-${tool}`} className="u5-mono u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">
+                <span key={`${node.id}-t-${tool}`} className="u5-mono u5-badge bg-[var(--u5-surface)] text-[var(--u5-ink-3)]">
                   {tool}
                 </span>
               ))}
@@ -251,7 +295,7 @@ function ComputeNodeCard({
                     key={`${node.id}-${p.pid}`}
                     content={tr("进程 {0}（PID {1}），处理器占用 {2}%", procTerm.technical || p.name, p.pid, Math.round(p.cpuPct))}
                   >
-                    <span className="u5-mono u5-badge cursor-help bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+                    <span className="u5-mono u5-badge cursor-help bg-[var(--u5-surface)] text-[var(--u5-ink-2)]">
                       {procTerm.label} {Math.round(p.cpuPct)}%
                     </span>
                   </ModernTooltip>
@@ -398,13 +442,11 @@ export function ComputeSchedulerView({
         <LocalModelsMonitorPanel />
 
         {capacity?.scheduler && (
-          <div className="u5-precision-card [&>section]:border-t-0 [&>section]:pt-0">
-            <ComputeTaskQueuePanel
-              scheduler={capacity.scheduler}
-              hostNameMap={hostNameMap}
-              onTasksChanged={handleTasksChanged}
-            />
-          </div>
+          <ComputeTaskQueuePanel
+            scheduler={capacity.scheduler}
+            hostNameMap={hostNameMap}
+            onTasksChanged={handleTasksChanged}
+          />
         )}
 
         {err && (
@@ -413,11 +455,12 @@ export function ComputeSchedulerView({
           </div>
         )}
 
-        <section className="u5-precision-card flex flex-col gap-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-              {tr("算力节点看板")} ({filteredNodes.length}/{nodes.length})
-            </span>
+        <InstrumentPanel
+          title={tr("算力节点看板")}
+          tone={(sum?.idle ?? 0) > 0 ? "ok" : "warn"}
+          badge={`${filteredNodes.length}/${nodes.length}`}
+          badgeTone={(sum?.idle ?? 0) > 0 ? "ok" : "default"}
+          actions={
             <div className="flex flex-wrap items-center gap-2 text-[length:var(--u5-fs-xs)]">
               <div className="flex flex-wrap items-center gap-1">
                 {[
@@ -464,24 +507,27 @@ export function ComputeSchedulerView({
                 ))}
               </div>
             </div>
-          </div>
-
+          }
+        >
           {loading && nodes.length === 0 ? (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {[0, 1, 2].map((idx) => (
-                <div
-                  key={idx}
-                  className="flex flex-col gap-3 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="u5-skel-line h-3.5 w-28" />
-                    <span className="u5-skel-line h-3.5 w-14" />
-                  </div>
-                  <span className="u5-skel-line w-44" />
-                  <span className="u5-skel-line w-full" />
-                </div>
+                <InstrumentSkeleton key={idx} lines={4} minHeightClass="min-h-[140px]" />
               ))}
             </div>
+          ) : filteredNodes.length === 0 ? (
+            <ActionEmptyState
+              title={tr("暂无高余量空闲节点")}
+              actionLabel={statusFilter !== "all" || osFilter !== "all" ? tr("清空筛选") : tr("刷新")}
+              onAction={() => {
+                if (statusFilter !== "all" || osFilter !== "all") {
+                  setStatusFilter("all");
+                  setOsFilter("all");
+                } else {
+                  loadAll(true);
+                }
+              }}
+            />
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {filteredNodes.map((n) => (
@@ -494,17 +540,15 @@ export function ComputeSchedulerView({
               ))}
             </div>
           )}
-        </section>
+        </InstrumentPanel>
 
-        <div className="u5-precision-card [&>section]:border-t-0 [&>section]:pt-0">
-          <ComputeJobsPanel
-            activeJobs={capacity?.activeJobs ?? []}
-            jobs={jobs}
-            hostNameMap={hostNameMap}
-            recommendedHostId={recommended[0]?.id || nodes.find((n) => n.online)?.id || "flash"}
-            onJobsChanged={handleJobsChanged}
-          />
-        </div>
+        <ComputeJobsPanel
+          activeJobs={capacity?.activeJobs ?? []}
+          jobs={jobs}
+          hostNameMap={hostNameMap}
+          recommendedHostId={recommended[0]?.id || nodes.find((n) => n.online)?.id || "flash"}
+          onJobsChanged={handleJobsChanged}
+        />
       </div>
     </div>
   );

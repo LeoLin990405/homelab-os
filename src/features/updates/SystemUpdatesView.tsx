@@ -2,6 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import { notify } from "../../components/ui/RadixPrimitives";
 import {
+  ActionEmptyState,
+  InstrumentPanel,
+  InstrumentSkeleton,
+  KpiMetricTile,
+  SegmentedCapacityBar,
+  type CapacitySegment,
+} from "../../components/v5/UniFiPrimitives";
+import {
   cancelManagedJob,
   fetchFleetUpdates,
   fetchManagedJobs,
@@ -74,92 +82,273 @@ function UpdatesOverviewStrip({
     }
   };
 
+  const offlineHosts = summary ? Math.max(0, summary.totalHosts - summary.onlineHosts) : 0;
+  const readinessSegments: CapacitySegment[] = summary
+    ? [
+        { id: "ready", label: tr("自动就绪"), value: summary.readyHosts, tone: "ok", displayValue: `${summary.readyHosts}` },
+        { id: "sudo", label: tr("需免密授权"), value: summary.needsSudoHosts, tone: "warn", displayValue: `${summary.needsSudoHosts}` },
+        { id: "protected", label: tr("受保护/应用中心"), value: protectedTotal, tone: "blue", displayValue: `${protectedTotal}` },
+        ...(offlineHosts > 0
+          ? [{ id: "offline", label: tr("离线"), value: offlineHosts, tone: "offline" as const, displayValue: `${offlineHosts}` }]
+          : []),
+      ]
+    : [];
+
   return (
     <section className="flex flex-col gap-3">
-      <div className="u5-kpi-strip">
-        <div className="u5-kpi-cell">
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("可更新节点")}</span>
-          <div className="flex items-baseline gap-2">
-            <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-              {summary ? `${summary.upgradableHosts}/${summary.onlineHosts}` : "—"}
-            </span>
-            <span className={`text-[length:var(--u5-fs-xs)] ${summary && summary.upgradableHosts > 0 ? "text-[var(--u5-blue)]" : "text-[var(--u5-ok)]"}`}>
-              {summary && summary.upgradableHosts > 0 ? tr("发现待升级") : tr("全部最新")}
-            </span>
-          </div>
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {summary ? tr("共 {0} 个待更新软件包", summary.totalPackages) : tr("等待扫描结果")}
-          </div>
-        </div>
-
-        <div className="u5-kpi-cell">
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("自动升级就绪")}</span>
-          <div className="flex items-baseline gap-2">
-            <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ok)]">
-              {summary ? summary.readyHosts : "—"}
-            </span>
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("台主机")}</span>
-          </div>
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {summary && summary.needsSudoHosts > 0
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiMetricTile
+          label={tr("可更新节点")}
+          value={summary ? `${summary.upgradableHosts}/${summary.onlineHosts}` : "—"}
+          unit={summary && summary.upgradableHosts > 0 ? tr("待升级") : tr("全部最新")}
+          tone={summary && summary.upgradableHosts > 0 ? "blue" : "ok"}
+          detail={summary ? tr("共 {0} 个待更新软件包", summary.totalPackages) : tr("等待扫描结果")}
+        />
+        <KpiMetricTile
+          label={tr("自动升级就绪")}
+          value={summary ? summary.readyHosts : "—"}
+          unit={tr("台主机")}
+          tone="ok"
+          detail={
+            summary && summary.needsSudoHosts > 0
               ? tr("另有 {0} 台需补充免密权限", summary.needsSudoHosts)
-              : tr("已就绪主机均支持免密安全升级")}
-          </div>
-        </div>
-
-        <div className="u5-kpi-cell">
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("安全保护分级")}</span>
-          <div className="flex items-baseline gap-2">
-            <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-              {summary ? protectedTotal : "—"}
-            </span>
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("台受保护")}</span>
-          </div>
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("主路由与只读设备禁止自动静默变更")}
-          </div>
-        </div>
-
-        <div className="u5-kpi-cell">
-          <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            <span>{tr("升级执行方式")}</span>
+              : tr("已就绪主机均支持免密安全升级")
+          }
+        />
+        <KpiMetricTile
+          label={tr("安全保护分级")}
+          value={summary ? protectedTotal : "—"}
+          unit={tr("台受保护")}
+          tone="default"
+          detail={tr("主路由与只读设备禁止自动静默变更")}
+        />
+        <KpiMetricTile
+          label={tr("升级执行方式")}
+          value={tr("AI 托管升级")}
+          tone="blue"
+          detail={
             <button
               type="button"
               onClick={() => setShowCli((v) => !v)}
-              className="u5-tactile text-[var(--u5-blue)] hover:underline"
+              className="u5-tactile font-medium text-[var(--u5-blue)] hover:underline"
             >
-              {showCli ? tr("收起命令") : tr("CLI 参考")}
+              {showCli ? tr("收起 CLI 编排参考") : tr("查看 CLI 编排参考")}
             </button>
-          </div>
-          <span className="text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-            {tr("AI 托管升级")}
-          </span>
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("升级动作交由 AI 通过 CLI 与 MCP 统一编排")}
-          </span>
-        </div>
+          }
+        />
       </div>
 
-      {showCli && (
-        <div className="grid grid-cols-1 gap-2 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-3 md:grid-cols-3">
-          {cliHints.map((item) => (
-            <div key={item.cmd} className="flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] bg-[var(--u5-surface)] px-3 py-2">
-              <div className="min-w-0">
-                <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{item.label}</div>
-                <div className="truncate u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">{item.cmd}</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => copyCmd(item.cmd)}
-                className="u5-tactile shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)] hover:underline"
-              >
-                {copiedCmd === item.cmd ? tr("已复制") : tr("复制给 AI")}
-              </button>
-            </div>
-          ))}
+      {summary && summary.totalHosts > 0 && (
+        <div className="rounded-[var(--u5-r-panel)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-3 shadow-[var(--u5-shadow-card)]">
+          <SegmentedCapacityBar total={summary.totalHosts} segments={readinessSegments} unit="" heightClass="h-2" />
         </div>
       )}
+
+      {showCli && (
+        <InstrumentPanel title={tr("AI 升级编排 CLI 参考")} tone="blue">
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+            {cliHints.map((item) => (
+              <div
+                key={item.cmd}
+                className="flex items-center justify-between gap-2 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/50 px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{item.label}</div>
+                  <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]">{item.cmd}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyCmd(item.cmd)}
+                  className="u5-tactile shrink-0 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-blue)] hover:underline"
+                >
+                  {copiedCmd === item.cmd ? tr("已复制") : tr("复制给 AI")}
+                </button>
+              </div>
+            ))}
+          </div>
+        </InstrumentPanel>
+      )}
     </section>
+  );
+}
+
+function UpdatesHostListPanel({
+  hosts,
+  filterTabs,
+  filter,
+  query,
+  loadingInitial,
+  onFilterChange,
+  onQueryChange,
+  onResetFilters,
+  onSelectMachine,
+}: {
+  hosts: HostUpdateStatus[];
+  filterTabs: Array<{ id: UpdateFilterKey; label: string }>;
+  filter: UpdateFilterKey;
+  query: string;
+  loadingInitial: boolean;
+  onFilterChange: (next: UpdateFilterKey) => void;
+  onQueryChange: (next: string) => void;
+  onResetFilters: () => void;
+  onSelectMachine?: (id: string) => void;
+}) {
+  const [expandedPkgHost, setExpandedPkgHost] = useState<string | null>(null);
+  const [copiedHostId, setCopiedHostId] = useState<string | null>(null);
+
+  const copyUpgradeForHost = (hostId: string) => {
+    const cmd = `hl action run machine.upgrade '{"host":"${hostId}"}'`;
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard
+        .writeText(cmd)
+        .then(() => {
+          setCopiedHostId(hostId);
+          notify.success(tr("已复制主机 {0} 的 AI 升级指令", hostId));
+          window.setTimeout(() => setCopiedHostId((cur) => (cur === hostId ? null : cur)), 1800);
+        })
+        .catch((err) => {
+          console.warn("Failed to copy host upgrade command", err);
+          notify.error(tr("复制升级指令失败"));
+        });
+    }
+  };
+
+  return (
+    <InstrumentPanel
+      title={tr("节点软件包状态清单")}
+      badge={String(hosts.length)}
+      actions={
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder={tr("筛选主机 / 系统 / 包管理器")}
+          className="u5-input h-[28px] w-[200px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-canvas)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]"
+        />
+      }
+    >
+      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--u5-hairline)] pb-2.5 text-[length:var(--u5-fs-xs)]">
+        {filterTabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => onFilterChange(t.id)}
+            className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 font-medium ${
+              filter === t.id
+                ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
+                : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {loadingInitial ? (
+        <InstrumentSkeleton lines={5} minHeightClass="min-h-[160px]" />
+      ) : hosts.length === 0 ? (
+        <ActionEmptyState
+          title={tr("当前筛选条件下无匹配节点")}
+          detail={tr("可切换状态分组或清空搜索词查看全网所有节点。")}
+          actionLabel={filter !== "all" || query.trim() ? tr("重置筛选") : undefined}
+          onAction={filter !== "all" || query.trim() ? onResetFilters : undefined}
+        />
+      ) : (
+        <div className="divide-y divide-[var(--u5-hairline)]">
+          {hosts.map((host) => {
+            const perm = permissionMeta(host);
+            const pkgs = host.packages ?? [];
+            const pkgOpen = expandedPkgHost === host.id;
+            const canAiUpgrade = host.online && !isReadonlyTier(host) && !isAdvisoryTier(host) && host.upgradableCount > 0;
+            return (
+              <div key={host.id} className="flex flex-col py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${perm.dotCls}`} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {onSelectMachine ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectMachine(host.id)}
+                            className="truncate text-left text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)] hover:text-[var(--u5-blue)] hover:underline"
+                          >
+                            {host.name || host.id}
+                          </button>
+                        ) : (
+                          <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                            {host.name || host.id}
+                          </span>
+                        )}
+                        <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
+                          {formatManagerLabel(host.os, host.manager)}
+                        </span>
+                        <span className={`u5-badge ${perm.cls}`}>{perm.label}</span>
+                      </div>
+                      {(host.advisoryNote || host.error) && (
+                        <div className="mt-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                          {host.error ? <span className="text-[var(--u5-bad)]">{host.error}</span> : host.advisoryNote}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-3 text-[length:var(--u5-fs-xs)]">
+                    {host.online && (
+                      <button
+                        type="button"
+                        disabled={pkgs.length === 0}
+                        onClick={() => setExpandedPkgHost(pkgOpen ? null : host.id)}
+                        className={`u5-mono u5-badge ${
+                          host.upgradableCount > 0
+                            ? "bg-[var(--u5-selected)] text-[var(--u5-blue)] hover:opacity-85"
+                            : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+                        } disabled:cursor-default`}
+                      >
+                        {host.upgradableCount > 0 ? tr("{0} 个可升级", host.upgradableCount) : tr("已是最新")}
+                        {pkgs.length > 0 ? (pkgOpen ? " ▲" : " ▼") : ""}
+                      </button>
+                    )}
+                    {canAiUpgrade && (
+                      <button
+                        type="button"
+                        onClick={() => copyUpgradeForHost(host.id)}
+                        className="u5-tactile font-medium text-[var(--u5-blue)] hover:underline"
+                      >
+                        {copiedHostId === host.id ? tr("已复制") : tr("复制给 AI 升级")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {pkgOpen && pkgs.length > 0 && (
+                  <div className="mt-2.5 overflow-x-auto rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-canvas)]">
+                    <table className="w-full border-collapse text-left text-[length:var(--u5-fs-xs)]">
+                      <thead>
+                        <tr className="border-b border-[var(--u5-hairline)] text-[var(--u5-ink-3)]">
+                          <th className="px-3 py-1.5 font-medium">{tr("软件包")}</th>
+                          <th className="px-3 py-1.5 font-medium">{tr("当前版本")}</th>
+                          <th className="px-3 py-1.5 font-medium">{tr("最新版本")}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="u5-mono divide-y divide-[var(--u5-hairline)]">
+                        {pkgs.slice(0, 60).map((p) => (
+                          <tr key={`${host.id}-${p.name}`}>
+                            <td className="px-3 py-1.5 text-[var(--u5-ink)]">{p.name}</td>
+                            <td className="px-3 py-1.5 text-[var(--u5-ink-3)]">{p.current || "—"}</td>
+                            <td className="px-3 py-1.5 text-[var(--u5-ok)]">→ {p.target || "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </InstrumentPanel>
   );
 }
 
@@ -176,11 +365,8 @@ function RecentUpgradeJobsSection({
   if (jobs.length === 0) return null;
 
   return (
-    <section className="u5-precision-card flex flex-col gap-2.5">
-      <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-        {tr("近期升级执行记录")} ({jobs.length})
-      </span>
-      <div className="divide-y divide-[var(--u5-hairline)] border-y border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
+    <InstrumentPanel title={tr("近期升级执行记录")} badge={String(jobs.length)}>
+      <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
         {jobs.slice(0, 10).map((job) => {
           const isRunning = job.status === "running";
           const expanded = expandedJobId === job.id;
@@ -218,7 +404,7 @@ function RecentUpgradeJobsSection({
                 </div>
               </div>
               {expanded && (
-                <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap break-all rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5 u5-mono text-[var(--u5-ink)]">
+                <pre className="u5-mono max-h-[220px] overflow-auto whitespace-pre-wrap break-all rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] p-2.5 text-[var(--u5-ink)]">
                   {[job.stdout, job.stderr, job.error].filter(Boolean).join("\n") ||
                     (isRunning ? tr("升级正在后台执行中…") : tr("无输出"))}
                 </pre>
@@ -227,7 +413,7 @@ function RecentUpgradeJobsSection({
           );
         })}
       </div>
-    </section>
+    </InstrumentPanel>
   );
 }
 
@@ -243,8 +429,6 @@ export function SystemUpdatesView({
   const [filter, setFilter] = useState<UpdateFilterKey>("all");
   const [query, setQuery] = useState("");
   const [errMsg, setErrMsg] = useState("");
-  const [expandedPkgHost, setExpandedPkgHost] = useState<string | null>(null);
-  const [copiedHostId, setCopiedHostId] = useState<string | null>(null);
 
   const loadAll = useCallback((refresh = false) => {
     setLoadPhase(refresh ? "refresh" : "initial");
@@ -289,23 +473,6 @@ export function SystemUpdatesView({
     for (const h of hosts) map[h.id.toLowerCase()] = h.name || h.id;
     return map;
   }, [hosts]);
-
-  const copyUpgradeForHost = (hostId: string) => {
-    const cmd = `hl action run machine.upgrade '{"host":"${hostId}"}'`;
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard
-        .writeText(cmd)
-        .then(() => {
-          setCopiedHostId(hostId);
-          notify.success(tr("已复制主机 {0} 的 AI 升级指令", hostId));
-          window.setTimeout(() => setCopiedHostId((cur) => (cur === hostId ? null : cur)), 1800);
-        })
-        .catch((err) => {
-          console.warn("Failed to copy host upgrade command", err);
-          notify.error(tr("复制升级指令失败"));
-        });
-    }
-  };
 
   const handleCancelJob = async (id: string) => {
     try {
@@ -360,137 +527,20 @@ export function SystemUpdatesView({
           </div>
         )}
 
-        <section className="u5-precision-card flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--u5-hairline)] pb-3">
-            <div className="flex flex-wrap items-center gap-1 text-[length:var(--u5-fs-xs)]">
-              {filterTabs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setFilter(t.id)}
-                  className={`u5-tactile rounded-[var(--u5-r-xs)] px-2.5 py-1 ${
-                    filter === t.id
-                      ? "bg-[var(--u5-selected)] text-[var(--u5-blue)]"
-                      : "text-[var(--u5-ink-3)] hover:bg-[var(--u5-hover)] hover:text-[var(--u5-ink)]"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={tr("筛选主机 / 系统 / 包管理器")}
-              className="u5-input h-[28px] w-[200px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-canvas)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)]"
-            />
-          </div>
-
-          {loadPhase === "initial" && !data ? (
-            <div className="py-8 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-              {tr("正在并发扫描全网节点软件包状态…")}
-            </div>
-          ) : visibleHosts.length === 0 ? (
-            <div className="py-8 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-              {tr("当前筛选条件下无匹配节点")}
-            </div>
-          ) : (
-            <div className="divide-y divide-[var(--u5-hairline)]">
-              {visibleHosts.map((host) => {
-                const perm = permissionMeta(host);
-                const pkgs = host.packages ?? [];
-                const pkgOpen = expandedPkgHost === host.id;
-                const canAiUpgrade = host.online && !isReadonlyTier(host) && !isAdvisoryTier(host) && host.upgradableCount > 0;
-                return (
-                  <div key={host.id} className="flex flex-col py-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <span className={`h-2 w-2 shrink-0 rounded-full ${perm.dotCls}`} />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {onSelectMachine ? (
-                              <button
-                                type="button"
-                                onClick={() => onSelectMachine(host.id)}
-                                className="truncate text-left text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)] hover:text-[var(--u5-blue)] hover:underline"
-                              >
-                                {host.name || host.id}
-                              </button>
-                            ) : (
-                              <span className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                                {host.name || host.id}
-                              </span>
-                            )}
-                            <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
-                              {formatManagerLabel(host.os, host.manager)}
-                            </span>
-                            <span className={`u5-badge ${perm.cls}`}>{perm.label}</span>
-                          </div>
-                          {(host.advisoryNote || host.error) && (
-                            <div className="mt-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                              {host.error ? <span className="text-[var(--u5-bad)]">{host.error}</span> : host.advisoryNote}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-3 text-[length:var(--u5-fs-xs)]">
-                        {host.online && (
-                          <button
-                            type="button"
-                            disabled={pkgs.length === 0}
-                            onClick={() => setExpandedPkgHost(pkgOpen ? null : host.id)}
-                            className={`u5-mono u5-badge ${
-                              host.upgradableCount > 0
-                                ? "bg-[var(--u5-selected)] text-[var(--u5-blue)] hover:opacity-85"
-                                : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
-                            } disabled:cursor-default`}
-                          >
-                            {host.upgradableCount > 0 ? tr("{0} 个可升级", host.upgradableCount) : tr("已是最新")}
-                            {pkgs.length > 0 ? (pkgOpen ? " ▲" : " ▼") : ""}
-                          </button>
-                        )}
-                        {canAiUpgrade && (
-                          <button
-                            type="button"
-                            onClick={() => copyUpgradeForHost(host.id)}
-                            className="u5-tactile text-[var(--u5-blue)] hover:underline"
-                          >
-                            {copiedHostId === host.id ? tr("已复制") : tr("复制给 AI 升级")}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {pkgOpen && pkgs.length > 0 && (
-                      <div className="mt-2.5 overflow-x-auto rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-canvas)]">
-                        <table className="w-full border-collapse text-left text-[length:var(--u5-fs-xs)]">
-                          <thead>
-                            <tr className="border-b border-[var(--u5-hairline)] text-[var(--u5-ink-3)]">
-                              <th className="px-3 py-1.5 font-medium">{tr("软件包")}</th>
-                              <th className="px-3 py-1.5 font-medium">{tr("当前版本")}</th>
-                              <th className="px-3 py-1.5 font-medium">{tr("最新版本")}</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[var(--u5-hairline)] u5-mono">
-                            {pkgs.slice(0, 60).map((p) => (
-                              <tr key={`${host.id}-${p.name}`}>
-                                <td className="px-3 py-1.5 text-[var(--u5-ink)]">{p.name}</td>
-                                <td className="px-3 py-1.5 text-[var(--u5-ink-3)]">{p.current || "—"}</td>
-                                <td className="px-3 py-1.5 text-[var(--u5-ok)]">→ {p.target || "—"}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <UpdatesHostListPanel
+          hosts={visibleHosts}
+          filterTabs={filterTabs}
+          filter={filter}
+          query={query}
+          loadingInitial={loadPhase === "initial" && !data}
+          onFilterChange={setFilter}
+          onQueryChange={setQuery}
+          onResetFilters={() => {
+            setFilter("all");
+            setQuery("");
+          }}
+          onSelectMachine={onSelectMachine}
+        />
 
         <RecentUpgradeJobsSection
           jobs={jobs}

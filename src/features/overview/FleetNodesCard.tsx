@@ -1,7 +1,17 @@
 import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { FleetNode, SpokeSnapshot } from "../../types/network";
-import { CapsuleSeg, OutlineSeg, fmtUptimeZh } from "../../components/v5/UniFiPrimitives";
+import {
+  ActionEmptyState,
+  CapsuleSeg,
+  InstrumentPanel,
+  KpiMetricTile,
+  OutlineSeg,
+  SegmentedCapacityBar,
+  fmtUptimeZh,
+  type CapacitySegment,
+  type TelemetryTone,
+} from "../../components/v5/UniFiPrimitives";
 import { SpokeHealthStrip } from "./SpokeHealthStrip";
 
 interface NodeAlert {
@@ -104,23 +114,31 @@ export function FleetNodesCard({
 }) {
   if (!nodes || nodes.length === 0) return null;
   const onlineCount = nodes.filter((n) => n.online).length;
+  const standbyCount = nodes.filter((n) => !n.online && n.powerMode === "on-demand").length;
+  const offlineCount = Math.max(0, nodes.length - onlineCount - standbyCount);
+  const warnCount = nodes.filter((n) => n.online && collectNodeAlerts(n).length > 0).length;
+  const healthyCount = Math.max(0, onlineCount - warnCount);
   const groups = groupNodes(nodes);
   const showGroupHeadings = groups.length > 1;
+  const panelTone: TelemetryTone = offlineCount > 0 ? "bad" : warnCount > 0 ? "warn" : "ok";
+
+  const segments: CapacitySegment[] = [
+    ...(healthyCount > 0 ? [{ id: "ok", label: tr("在线"), value: healthyCount, tone: "ok" as TelemetryTone, displayValue: String(healthyCount) }] : []),
+    ...(warnCount > 0 ? [{ id: "warn", label: tr("告警"), value: warnCount, tone: "warn" as TelemetryTone, displayValue: String(warnCount) }] : []),
+    ...(standbyCount > 0 ? [{ id: "standby", label: tr("按需休眠"), value: standbyCount, tone: "offline" as TelemetryTone, displayValue: String(standbyCount) }] : []),
+    ...(offlineCount > 0 ? [{ id: "offline", label: tr("离线"), value: offlineCount, tone: "bad" as TelemetryTone, displayValue: String(offlineCount) }] : []),
+  ];
 
   return (
-    <section
-      className={
-        compact
-          ? "u5-m-card flex flex-col gap-3.5 p-4"
-          : "u5-m-card flex flex-col gap-4 p-4 lg:!rounded-none lg:!border-0 lg:!border-t lg:!border-[var(--u5-hairline)] lg:!bg-transparent lg:px-0 lg:pb-0 lg:pt-5 lg:!shadow-none"
-      }
+    <InstrumentPanel
+      title={tr("全网 Homelab 节点")}
+      tone={panelTone}
+      badge={tr("{0}/{1} 在线", onlineCount, nodes.length)}
+      badgeTone={panelTone}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="u5-sec-title">{tr("全网 Homelab 节点")}</span>
-        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          {tr("{0}/{1} 在线", onlineCount, nodes.length)}
-        </span>
-      </div>
+      {segments.length > 0 && (
+        <SegmentedCapacityBar total={nodes.length} segments={segments} unit="" heightClass="h-2" />
+      )}
 
       <div className="flex flex-col gap-3.5">
         {groups.map((grp) => (
@@ -148,14 +166,14 @@ export function FleetNodesCard({
                     ? tr("按需休眠")
                     : tr("离线");
                 const body = (
-                  <div className="flex flex-col gap-1 rounded-[var(--u5-r-ctrl)] bg-[var(--u5-subtle)] px-3 py-2 transition hover:bg-[var(--u5-hover)]">
+                  <div className="flex flex-col gap-1 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 px-3 py-2 transition-colors hover:bg-[var(--u5-hover)]">
                     <div className="flex items-center justify-between gap-2.5">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full ${
                             !node.online
                               ? isStandby
-                                ? "bg-[var(--u5-ink-3)]"
+                                ? "bg-[var(--u5-offline)]"
                                 : "bg-[var(--u5-bad)]"
                               : hasWarn
                                 ? "bg-[var(--u5-warn)]"
@@ -199,7 +217,151 @@ export function FleetNodesCard({
           </div>
         ))}
       </div>
-    </section>
+    </InstrumentPanel>
+  );
+}
+
+function FleetNodeDetailCard({ node }: { node: FleetNode }) {
+  const href = safeWebUrl(node.webUrl);
+  const isStandby = !node.online && node.powerMode === "on-demand";
+  const nodeAlerts = collectNodeAlerts(node);
+  const hasMem =
+    typeof node.memUsedGb === "number" && typeof node.memTotalGb === "number" && node.memTotalGb > 0;
+  const memPct = hasMem ? Math.min(100, (node.memUsedGb! / node.memTotalGb!) * 100) : undefined;
+  const hotTemp = node.maxTempC ?? node.tempC;
+
+  const card = (
+    <div className="flex h-full flex-col gap-2.5 rounded-[var(--u5-r-panel)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-3.5 shadow-[var(--u5-shadow-card)] transition-colors hover:bg-[var(--u5-hover)]">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full ${
+              !node.online
+                ? isStandby
+                  ? "bg-[var(--u5-offline)]"
+                  : "bg-[var(--u5-bad)]"
+                : nodeAlerts.length > 0
+                  ? "bg-[var(--u5-warn)]"
+                  : "bg-[var(--u5-ok)]"
+            }`}
+          />
+          <div className="min-w-0">
+            <div className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+              {node.name}
+            </div>
+            <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+              {[node.role, node.host].filter(Boolean).join(" / ")}
+            </div>
+          </div>
+        </div>
+        <span
+          className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] font-medium ${
+            node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
+          }`}
+        >
+          {node.online
+            ? typeof node.latencyMs === "number"
+              ? `${node.latencyMs.toFixed(node.latencyMs < 10 ? 1 : 0)} ms`
+              : tr("在线")
+            : isStandby
+              ? tr("按需休眠")
+              : tr("离线")}
+        </span>
+      </div>
+
+      {node.online && (
+        <>
+          {(typeof node.load1 === "number" || typeof hotTemp === "number" || (node.uptimeSec ?? 0) > 0) && (
+            <div className="u5-mono flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+              {typeof node.load1 === "number" && (
+                <span>
+                  {tr("负载")} <strong className="text-[var(--u5-ink)]">{node.load1.toFixed(2)}</strong>
+                </span>
+              )}
+              {typeof node.tempC === "number" && node.tempC > 0 && (
+                <span className={node.tempC >= 70 ? "text-[var(--u5-warn)]" : undefined}>
+                  {Math.round(node.tempC)}°C
+                </span>
+              )}
+              {typeof node.maxTempC === "number" &&
+                node.maxTempC >= 70 &&
+                (!node.tempC || node.maxTempC - node.tempC >= 8) && (
+                  <span className="font-medium text-[var(--u5-warn)]">
+                    {tr("热点")} {Math.round(node.maxTempC)}°C
+                  </span>
+                )}
+              {(node.uptimeSec ?? 0) > 0 && (
+                <span className="text-[var(--u5-ink-3)]">{fmtUptimeZh(node.uptimeSec)}</span>
+              )}
+              {(node.failedUnits ?? 0) > 0 && (
+                <span className="font-medium text-[var(--u5-bad)]">
+                  {tr("异常单元 {0}", node.failedUnits!)}
+                </span>
+              )}
+            </div>
+          )}
+
+          {hasMem && memPct !== undefined && (
+            <SegmentedCapacityBar
+              total={node.memTotalGb!}
+              heightClass="h-1.5"
+              segments={[
+                {
+                  id: "used",
+                  label: tr("内存"),
+                  value: node.memUsedGb!,
+                  tone: memPct >= 85 ? "warn" : "blue",
+                  displayValue: `${node.memUsedGb!.toFixed(1)}/${node.memTotalGb!.toFixed(1)}G (${Math.round(memPct)}%)`,
+                },
+              ]}
+            />
+          )}
+
+          {(node.volumes ?? []).length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              {node.volumes!.map((vol) => (
+                <div key={vol.mount} className="flex flex-col gap-0.5">
+                  <div className="u5-mono flex items-center justify-between text-[length:var(--u5-fs-xs)]">
+                    <span className="truncate text-[var(--u5-ink-3)]">{vol.mount}</span>
+                    <span
+                      className={`font-medium ${
+                        vol.usedPct >= 92
+                          ? "text-[var(--u5-bad)]"
+                          : vol.usedPct >= 85
+                            ? "text-[var(--u5-warn)]"
+                            : "text-[var(--u5-ink-2)]"
+                      }`}
+                    >
+                      {formatGbSize(vol.usedGb)} / {formatGbSize(vol.totalGb)} ({Math.round(vol.usedPct)}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-pill-track)]">
+                    <div
+                      className={`h-full rounded-full ${
+                        vol.usedPct >= 92
+                          ? "bg-[var(--u5-bad)]"
+                          : vol.usedPct >= 85
+                            ? "bg-[var(--u5-warn)]"
+                            : "bg-[var(--u5-ok)]"
+                      }`}
+                      style={{ width: `${Math.max(2, Math.min(100, vol.usedPct))}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  return href ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="block no-underline">
+      {card}
+    </a>
+  ) : (
+    <div>{card}</div>
   );
 }
 
@@ -217,6 +379,25 @@ export function FleetDashboardView({
   const allGroups = useMemo(() => groupNodes(list), [list]);
   const allAlerts = useMemo(() => list.flatMap((n) => collectNodeAlerts(n)), [list]);
   const onlineCount = useMemo(() => list.filter((n) => n.online).length, [list]);
+  const peakTemp = useMemo(() => {
+    let max = 0;
+    for (const n of list) {
+      const t = n.maxTempC ?? n.tempC ?? 0;
+      if (t > max) max = t;
+    }
+    return max;
+  }, [list]);
+  const aggMem = useMemo(() => {
+    let used = 0;
+    let total = 0;
+    for (const n of list) {
+      if (n.online && typeof n.memUsedGb === "number" && typeof n.memTotalGb === "number") {
+        used += n.memUsedGb;
+        total += n.memTotalGb;
+      }
+    }
+    return { used, total };
+  }, [list]);
 
   const filterOptions = useMemo(() => {
     const opts = [{ id: "all", label: tr("全部") }];
@@ -235,8 +416,8 @@ export function FleetDashboardView({
 
   if (list.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center p-8 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-        {tr("暂无已配置的集群节点")}
+      <div className="p-6">
+        <ActionEmptyState title={tr("暂无已配置的集群节点")} detail={tr("等待全网节点遥测上报")} />
       </div>
     );
   }
@@ -249,15 +430,6 @@ export function FleetDashboardView({
           <span className="u5-mono u5-badge bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]">
             {tr("{0}/{1} 在线", onlineCount, list.length)}
           </span>
-          <span
-            className={`u5-mono u5-badge ${
-              allAlerts.length > 0
-                ? "bg-[var(--u5-warn-soft)] text-[var(--u5-warn)]"
-                : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
-            }`}
-          >
-            {allAlerts.length > 0 ? `${tr("健康告警")} ${allAlerts.length}` : tr("正常")}
-          </span>
         </div>
         <div className="max-w-full overflow-x-auto">
           {compact ? (
@@ -268,9 +440,41 @@ export function FleetDashboardView({
         </div>
       </div>
 
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <KpiMetricTile
+          className="bg-[var(--u5-surface)] shadow-[var(--u5-shadow-card)]"
+          label={tr("在线节点")}
+          value={`${onlineCount}/${list.length}`}
+          tone={onlineCount === list.length ? "ok" : "blue"}
+          detail={tr("共 {0} 个分组", allGroups.length)}
+        />
+        <KpiMetricTile
+          className="bg-[var(--u5-surface)] shadow-[var(--u5-shadow-card)]"
+          label={tr("最高温度")}
+          value={peakTemp > 0 ? Math.round(peakTemp) : "—"}
+          unit={peakTemp > 0 ? "°C" : undefined}
+          tone={peakTemp >= 80 ? "bad" : peakTemp >= 70 ? "warn" : "ok"}
+          detail={tr("全网实时热点")}
+        />
+        <KpiMetricTile
+          className="bg-[var(--u5-surface)] shadow-[var(--u5-shadow-card)]"
+          label={tr("聚合内存")}
+          value={aggMem.total > 0 ? `${Math.round((aggMem.used / aggMem.total) * 100)}` : "—"}
+          unit={aggMem.total > 0 ? "%" : undefined}
+          tone="blue"
+          detail={aggMem.total > 0 ? `${aggMem.used.toFixed(0)} / ${aggMem.total.toFixed(0)} GB` : "—"}
+        />
+        <KpiMetricTile
+          className="bg-[var(--u5-surface)] shadow-[var(--u5-shadow-card)]"
+          label={tr("健康告警")}
+          value={allAlerts.length}
+          tone={allAlerts.some((a) => a.severity === "critical") ? "bad" : allAlerts.length > 0 ? "warn" : "ok"}
+          detail={allAlerts.length > 0 ? tr("点击筛选仅看异常") : tr("全部正常")}
+        />
+      </section>
+
       {allAlerts.length > 0 && (
-        <section className="u5-m-card flex flex-col gap-2 p-3.5">
-          <span className="text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-warn)]">{tr("健康告警")}</span>
+        <InstrumentPanel title={tr("健康告警")} tone="warn" badge={String(allAlerts.length)} badgeTone="warn">
           <div className="flex flex-wrap gap-2">
             {allAlerts.map((a, idx) => (
               <span
@@ -285,15 +489,17 @@ export function FleetDashboardView({
               </span>
             ))}
           </div>
-        </section>
+        </InstrumentPanel>
       )}
 
       {filter === "all" && <SpokeHealthStrip spoke={spoke} compact={compact} />}
 
       {visibleGroups.length === 0 ? (
-        <div className="py-8 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-          {tr("全部正常，无异常节点")}
-        </div>
+        <ActionEmptyState
+          title={tr("全部正常，无异常节点")}
+          actionLabel={tr("查看全部")}
+          onAction={() => setFilter("all")}
+        />
       ) : (
         visibleGroups.map((grp) => (
           <section key={grp.label} className="flex flex-col gap-2.5">
@@ -304,150 +510,9 @@ export function FleetDashboardView({
               </span>
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {grp.items.map((node) => {
-                const href = safeWebUrl(node.webUrl);
-                const isStandby = !node.online && node.powerMode === "on-demand";
-                const nodeAlerts = collectNodeAlerts(node);
-                const memPct =
-                  typeof node.memUsedGb === "number" && typeof node.memTotalGb === "number" && node.memTotalGb > 0
-                    ? Math.min(100, (node.memUsedGb / node.memTotalGb) * 100)
-                    : undefined;
-                const hotTemp = node.maxTempC ?? node.tempC;
-                const card = (
-                  <div className="u5-m-card flex h-full flex-col gap-2.5 p-3.5 transition hover:bg-[var(--u5-hover)]">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className={`mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full ${
-                            !node.online
-                              ? isStandby
-                                ? "bg-[var(--u5-ink-3)]"
-                                : "bg-[var(--u5-bad)]"
-                              : nodeAlerts.length > 0
-                                ? "bg-[var(--u5-warn)]"
-                                : "bg-[var(--u5-ok)]"
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <div className="truncate text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                            {node.name}
-                          </div>
-                          <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                            {[node.role, node.host].filter(Boolean).join(" / ")}
-                          </div>
-                        </div>
-                      </div>
-                      <span
-                        className={`u5-mono shrink-0 text-[length:var(--u5-fs-xs)] font-medium ${
-                          node.online ? "text-[var(--u5-ok)]" : isStandby ? "text-[var(--u5-ink-3)]" : "text-[var(--u5-bad)]"
-                        }`}
-                      >
-                        {node.online
-                          ? typeof node.latencyMs === "number"
-                            ? `${node.latencyMs.toFixed(node.latencyMs < 10 ? 1 : 0)} ms`
-                            : tr("在线")
-                          : isStandby
-                            ? tr("按需休眠")
-                            : tr("离线")}
-                      </span>
-                    </div>
-
-                    {node.online && (
-                      <>
-                        {(typeof node.load1 === "number" || typeof hotTemp === "number" || (node.uptimeSec ?? 0) > 0) && (
-                          <div className="u5-mono flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                            {typeof node.load1 === "number" && (
-                              <span>
-                                {tr("负载")} <strong className="text-[var(--u5-ink)]">{node.load1.toFixed(2)}</strong>
-                              </span>
-                            )}
-                            {typeof node.tempC === "number" && node.tempC > 0 && (
-                              <span className={node.tempC >= 70 ? "text-[var(--u5-warn)]" : undefined}>
-                                {Math.round(node.tempC)}°C
-                              </span>
-                            )}
-                            {typeof node.maxTempC === "number" &&
-                              node.maxTempC >= 70 &&
-                              (!node.tempC || node.maxTempC - node.tempC >= 8) && (
-                                <span className="font-medium text-[var(--u5-warn)]">
-                                  {tr("热点")} {Math.round(node.maxTempC)}°C
-                                </span>
-                              )}
-                            {(node.uptimeSec ?? 0) > 0 && (
-                              <span className="text-[var(--u5-ink-3)]">{fmtUptimeZh(node.uptimeSec)}</span>
-                            )}
-                            {(node.failedUnits ?? 0) > 0 && (
-                              <span className="font-medium text-[var(--u5-bad)]">
-                                {tr("异常单元 {0}", node.failedUnits!)}
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        {memPct !== undefined && (
-                          <div className="flex flex-col gap-1">
-                            <div className="u5-mono flex items-center justify-between text-[length:var(--u5-fs-xs)]">
-                              <span className="text-[var(--u5-ink-3)]">{tr("内存")}</span>
-                              <span className="text-[var(--u5-ink-2)]">
-                                {node.memUsedGb!.toFixed(1)} / {node.memTotalGb!.toFixed(1)}G ({Math.round(memPct)}%)
-                              </span>
-                            </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
-                              <div
-                                className={`h-full rounded-full ${memPct >= 85 ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
-                                style={{ width: `${Math.max(2, memPct)}%` }}
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        {(node.volumes ?? []).length > 0 && (
-                          <div className="flex flex-col gap-1.5">
-                            {node.volumes!.map((vol) => (
-                              <div key={vol.mount} className="flex flex-col gap-0.5">
-                                <div className="u5-mono flex items-center justify-between text-[length:var(--u5-fs-xs)]">
-                                  <span className="truncate text-[var(--u5-ink-3)]">{vol.mount}</span>
-                                  <span
-                                    className={`font-medium ${
-                                      vol.usedPct >= 92
-                                        ? "text-[var(--u5-bad)]"
-                                        : vol.usedPct >= 85
-                                          ? "text-[var(--u5-warn)]"
-                                          : "text-[var(--u5-ink-2)]"
-                                    }`}
-                                  >
-                                    {formatGbSize(vol.usedGb)} / {formatGbSize(vol.totalGb)} ({Math.round(vol.usedPct)}%)
-                                  </span>
-                                </div>
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
-                                  <div
-                                    className={`h-full rounded-full ${
-                                      vol.usedPct >= 92
-                                        ? "bg-[var(--u5-bad)]"
-                                        : vol.usedPct >= 85
-                                          ? "bg-[var(--u5-warn)]"
-                                          : "bg-[var(--u5-ok)]"
-                                    }`}
-                                    style={{ width: `${Math.max(2, Math.min(100, vol.usedPct))}%` }}
-                                  />
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                );
-
-                return href ? (
-                  <a key={node.id} href={href} target="_blank" rel="noopener noreferrer" className="block no-underline">
-                    {card}
-                  </a>
-                ) : (
-                  <div key={node.id}>{card}</div>
-                );
-              })}
+              {grp.items.map((node) => (
+                <FleetNodeDetailCard key={node.id} node={node} />
+              ))}
             </div>
           </section>
         ))

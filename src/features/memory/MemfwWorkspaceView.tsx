@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { tr } from "../../i18n/index.ts";
+import {
+  InstrumentPanel,
+  InstrumentSkeleton,
+  KpiMetricTile,
+  SegmentedCapacityBar,
+} from "../../components/v5/UniFiPrimitives";
 import { telemetryStore, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
@@ -87,6 +93,7 @@ export function MemfwWorkspaceView({
 
   const initialLoading = !overview && opState.loading;
   const cand = overview?.candidates ?? { remember: 0, nightly: 0, approved: 0, rejected: 0 };
+  const totalCandidates = cand.remember + cand.nightly + cand.approved + cand.rejected;
   const memCount =
     overview?.status?.memories ||
     overview?.stats?.memory_count ||
@@ -158,107 +165,102 @@ export function MemfwWorkspaceView({
           </div>
         </header>
 
-        <section className="u5-kpi-strip" aria-label={tr("记忆库概览指标")}>
-          <button
-            type="button"
-            onClick={() => onTabChange?.("candidates")}
-            className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]"
+        {initialLoading && memCount === 0 ? (
+          <InstrumentSkeleton lines={3} minHeightClass="min-h-[96px]" />
+        ) : (
+          <section
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            aria-label={tr("记忆库概览指标")}
           >
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("待人工审阅候选")}</span>
-            <div className="flex items-baseline gap-2">
-              {initialLoading ? (
-                <span className="u5-skel-line my-1.5 w-14" aria-hidden="true" />
-              ) : (
-                <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-                  {cand.remember}
-                </span>
-              )}
-              <span
-                className={`truncate text-[length:var(--u5-fs-xs)] ${
-                  initialLoading
-                    ? "text-[var(--u5-ink-3)]"
-                    : cand.remember > 0
-                      ? "text-[var(--u5-blue)]"
-                      : "text-[var(--u5-ok)]"
-                }`}
-              >
-                {initialLoading ? tr("读取中…") : cand.remember > 0 ? tr("条待决定") : tr("已清空")}
-              </span>
-            </div>
-            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {initialLoading ? tr("正在统计夜间摘要…") : tr("另有 {0} 份夜间整理摘要", cand.nightly)}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onTabChange?.("candidates")}
+              className="u5-tactile text-left"
+            >
+              <KpiMetricTile
+                label={tr("待人工审阅候选")}
+                value={initialLoading ? "—" : cand.remember}
+                unit={initialLoading ? tr("读取中…") : cand.remember > 0 ? tr("条待决定") : tr("已清空")}
+                tone={cand.remember > 0 ? "blue" : "ok"}
+                detail={initialLoading ? tr("正在统计夜间摘要…") : tr("另有 {0} 份夜间整理摘要", cand.nightly)}
+                className="h-full transition-colors hover:bg-[var(--u5-hover)]"
+              />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onTabChange?.("vault")}
-            className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]"
-          >
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("权威记忆总量")}</span>
-            <div className="flex items-baseline gap-2">
-              {initialLoading && memCount === 0 ? (
-                <span className="u5-skel-line my-1.5 w-16" aria-hidden="true" />
-              ) : (
-                <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-                  {memCount.toLocaleString("en-US")}
-                </span>
-              )}
-              <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ok)]">{tr("条已确认记忆")}</span>
-            </div>
-            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {initialLoading ? tr("正在统计历史审阅…") : tr("历史已采纳 {0} · 已驳回 {1}", cand.approved, cand.rejected)}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onTabChange?.("vault")}
+              className="u5-tactile text-left"
+            >
+              <KpiMetricTile
+                label={tr("权威记忆总量")}
+                value={memCount.toLocaleString("en-US")}
+                unit={tr("条已确认记忆")}
+                tone="ok"
+                detail={initialLoading ? tr("正在统计历史审阅…") : tr("历史已采纳 {0} · 已驳回 {1}", cand.approved, cand.rejected)}
+                className="h-full transition-colors hover:bg-[var(--u5-hover)]"
+              />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onTabChange?.("vault")}
-            className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]"
-          >
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("跨端会话记忆")}</span>
-            <div className="flex items-baseline gap-2">
-              {initialLoading && sessions === 0 ? (
-                <span className="u5-skel-line my-1.5 w-16" aria-hidden="true" />
-              ) : (
-                <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-                  {sessions.toLocaleString("en-US")}
-                </span>
-              )}
-              <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">{tr("段会话")}</span>
-            </div>
-            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {initialLoading && turns === 0
-                ? tr("正在统计对话轮次…")
-                : tr("累计 {0} 轮脱敏对话", turns.toLocaleString("en-US"))}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onTabChange?.("vault")}
+              className="u5-tactile text-left"
+            >
+              <KpiMetricTile
+                label={tr("跨端会话记忆")}
+                value={sessions.toLocaleString("en-US")}
+                unit={tr("段会话")}
+                tone="default"
+                detail={
+                  initialLoading && turns === 0
+                    ? tr("正在统计对话轮次…")
+                    : tr("累计 {0} 轮脱敏对话", turns.toLocaleString("en-US"))
+                }
+                className="h-full transition-colors hover:bg-[var(--u5-hover)]"
+              />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => onTabChange?.("pipeline")}
-            className="u5-kpi-cell u5-tactile text-left hover:bg-[var(--u5-hover)]"
+            <button
+              type="button"
+              onClick={() => onTabChange?.("pipeline")}
+              className="u5-tactile text-left"
+            >
+              <KpiMetricTile
+                label={tr("全闪检索服务")}
+                value={knowledge?.lancedb?.online ? tr("在线") : tr("待检")}
+                unit={
+                  knowledge?.lancedb?.chunks
+                    ? tr("已索引 {0} 段", knowledge.lancedb.chunks.toLocaleString("en-US"))
+                    : undefined
+                }
+                tone={knowledge?.lancedb?.online ? "ok" : "default"}
+                detail={tr("记忆语义索引 {0} 条", (knowledge?.qdrant?.points ?? 0).toLocaleString("en-US"))}
+                className="h-full transition-colors hover:bg-[var(--u5-hover)]"
+              />
+            </button>
+          </section>
+        )}
+
+        {totalCandidates > 0 && (
+          <InstrumentPanel
+            title={tr("候选审阅漏斗分布")}
+            subtitle={tr("跨端记忆沉淀进度")}
+            badge={`${totalCandidates}`}
+            badgeTone={cand.remember > 0 ? "blue" : "ok"}
           >
-            <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("全闪检索服务")}</span>
-            <div className="flex items-baseline gap-2">
-              <span
-                className={`text-[length:var(--u5-fs-lg)] font-semibold ${
-                  knowledge?.lancedb?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink)]"
-                }`}
-              >
-                {knowledge?.lancedb?.online ? tr("在线") : tr("待检")}
-              </span>
-              <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                {knowledge?.lancedb?.chunks
-                  ? tr("已索引 {0} 段", knowledge.lancedb.chunks.toLocaleString("en-US"))
-                  : ""}
-              </span>
-            </div>
-            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {tr("记忆语义索引 {0} 条", (knowledge?.qdrant?.points ?? 0).toLocaleString("en-US"))}
-            </span>
-          </button>
-        </section>
+            <SegmentedCapacityBar
+              total={totalCandidates}
+              unit=""
+              segments={[
+                { id: "remember", label: tr("待审候选"), value: cand.remember, tone: "blue", displayValue: `${cand.remember}` },
+                { id: "nightly", label: tr("夜间摘要"), value: cand.nightly, tone: "warn", displayValue: `${cand.nightly}` },
+                { id: "approved", label: tr("已采纳"), value: cand.approved, tone: "ok", displayValue: `${cand.approved}` },
+                { id: "rejected", label: tr("已驳回"), value: cand.rejected, tone: "offline", displayValue: `${cand.rejected}` },
+              ]}
+            />
+          </InstrumentPanel>
+        )}
 
         {opState.err && (
           <div
@@ -306,22 +308,24 @@ export function MemfwWorkspaceView({
         {activeTab === "pipeline" && (
           <div className="flex flex-col gap-4">
             <KnowledgeMemoryPanel initial={mergedKnowledge} />
-            <section className="u5-precision-card flex flex-wrap items-center justify-between gap-3 text-[length:var(--u5-fs-xs)]">
-              <div className="flex flex-col gap-0.5">
-                <span className="font-medium text-[var(--u5-ink)]">{tr("过期候选维护")}</span>
-                <span className="text-[var(--u5-ink-3)]">
-                  {tr("仅标记超过 30 天的未审阅候选，绝不删除任何原始文件")}
-                </span>
-              </div>
-              <button
-                type="button"
-                disabled={opState.busy !== ""}
-                onClick={() => void handleDream("expire")}
-                className="u5-btn u5-btn-secondary h-[28px] px-2.5 text-[length:var(--u5-fs-xs)]"
-              >
-                {opState.busy === "expire" ? tr("执行中…") : tr("标记 30 天过期候选")}
-              </button>
-            </section>
+            <InstrumentPanel
+              title={tr("过期候选维护")}
+              subtitle={tr("仅标记超过 30 天的未审阅候选，绝不删除任何原始文件")}
+              actions={
+                <button
+                  type="button"
+                  disabled={opState.busy !== ""}
+                  onClick={() => void handleDream("expire")}
+                  className="u5-btn u5-btn-secondary h-[28px] px-2.5 text-[length:var(--u5-fs-xs)]"
+                >
+                  {opState.busy === "expire" ? tr("执行中…") : tr("标记 30 天过期候选")}
+                </button>
+              }
+            >
+              <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+                {tr("安全维护操作：只更新候选状态标记，保留全部磁盘原文以供追溯与恢复。")}
+              </span>
+            </InstrumentPanel>
           </div>
         )}
       </div>

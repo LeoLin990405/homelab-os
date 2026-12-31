@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
+import { ActionEmptyState, InstrumentPanel } from "../../components/v5/UniFiPrimitives";
 import type { ActionSpecItem } from "../../engine/api/controlPlaneApi";
 import {
   AI_ACTION_CATEGORIES,
@@ -50,17 +51,15 @@ export function AICapabilityMapPanel({
     }
   };
 
+  const hasFilters = category !== "all" || tierFilter !== "all" || query.trim() !== "";
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-            {tr("AI 能力目录与权限边界")}
-          </span>
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {filtered.length}/{catalog.length}
-          </span>
-        </div>
+    <InstrumentPanel
+      title={tr("AI 能力目录与权限边界")}
+      tone="blue"
+      badge={`${filtered.length}/${catalog.length}`}
+      badgeTone="blue"
+      actions={
         <div className="flex items-center gap-1 text-[length:var(--u5-fs-xs)]">
           {(["all", "L0", "L1", "L2"] as const).map((tier) => (
             <button
@@ -77,8 +76,8 @@ export function AICapabilityMapPanel({
             </button>
           ))}
         </div>
-      </div>
-
+      }
+    >
       <input
         type="search"
         value={query}
@@ -104,13 +103,24 @@ export function AICapabilityMapPanel({
         ))}
       </div>
 
-      <div className="max-h-[470px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)]">
-        {filtered.length === 0 ? (
-          <div className="py-6 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("没有匹配的白名单能力")}
-          </div>
-        ) : (
-          filtered.map((item) => {
+      {filtered.length === 0 ? (
+        <ActionEmptyState
+          title={tr("没有匹配的白名单能力")}
+          detail={hasFilters ? tr("可重置分级、分类或关键词查看全部受控能力。") : undefined}
+          actionLabel={hasFilters ? tr("重置筛选") : undefined}
+          onAction={
+            hasFilters
+              ? () => {
+                  setCategory("all");
+                  setTierFilter("all");
+                  setQuery("");
+                }
+              : undefined
+          }
+        />
+      ) : (
+        <div className="max-h-[470px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)]">
+          {filtered.map((item) => {
             const title = getActionHumanTitle(item);
             const summary = getActionHumanSummary(item);
             const tierInfo = translateTier(item.tier);
@@ -139,7 +149,7 @@ export function AICapabilityMapPanel({
                       <span>{tr("能力归属：{0}", translateCapability(item.capability))}</span>
                       <span className="u5-mono">{tr("超时上限 {0} 秒", item.timeoutSec)}</span>
                     </div>
-                    <div className="overflow-x-auto rounded-[var(--u5-r-xs)] bg-[var(--u5-surface)] px-2 py-1.5 u5-mono text-[var(--u5-ink)]">
+                    <div className="u5-mono overflow-x-auto rounded-[var(--u5-r-xs)] bg-[var(--u5-surface)] px-2 py-1.5 text-[var(--u5-ink)]">
                       {cliCmd}
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -168,9 +178,9 @@ export function AICapabilityMapPanel({
                 )}
               </div>
             );
-          })
-        )}
-      </div>
-    </div>
+          })}
+        </div>
+      )}
+    </InstrumentPanel>
   );
 }

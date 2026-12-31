@@ -31,8 +31,8 @@ export function DiscoveryPanel() {
   const [items, setItems] = useState<DiscoveredMachineItem[]>([]);
   const [autoReg, setAutoReg] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [panelUi, setPanelUi] = useState({ expanded: false, showAll: false });
+  const { expanded, showAll } = panelUi;
   const [form, setForm] = useState<AdoptFormState | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -152,7 +152,7 @@ export function DiscoveryPanel() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => setExpanded((v) => !v)}
+          onClick={() => setPanelUi((s) => ({ ...s, expanded: !s.expanded }))}
           className="flex items-center gap-2 text-left"
         >
           <span className={`h-2 w-2 rounded-full ${recommended.length > 0 ? "bg-[var(--u5-blue)]" : "bg-[var(--u5-ink-3)]"}`} />
@@ -186,7 +186,7 @@ export function DiscoveryPanel() {
           {expanded && (
             <button
               type="button"
-              onClick={() => setShowAll((v) => !v)}
+              onClick={() => setPanelUi((s) => ({ ...s, showAll: !s.showAll }))}
               className="text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
             >
               {showAll ? tr("仅看建议纳管") : tr("显示普通终端与已忽略 ({0})", items.length)}

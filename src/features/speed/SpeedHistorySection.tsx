@@ -5,7 +5,14 @@ import {
   IconHistory as History,
 } from "../../components/v5/KubaiIcons";
 import type { LiveSpeedHistoryItem } from "../../engine/liveAdapter";
-import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
+import {
+  ActionEmptyState,
+  CapsuleSeg,
+  InstrumentSkeleton,
+  KpiMetricTile,
+  OutlineSeg,
+  type TelemetryTone,
+} from "../../components/v5/UniFiPrimitives";
 import { SpeedShareModal } from "../../components/v5/SpeedShareCard";
 import type { SpeedMode } from "./useSpeedTestRunner";
 
@@ -78,6 +85,26 @@ export function SpeedHistorySection({
     { id: "proxy", label: tr("代理") },
   ];
 
+  const recentChrono = rows.slice(0, 12).map((r) => r.item).reverse();
+  const upSeries = recentChrono
+    .map((it) => it.upMbps)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0);
+  const downSeries = recentChrono
+    .map((it) => it.downMbps)
+    .filter((v): v is number => Number.isFinite(v) && v >= 0);
+  const pingSeries = recentChrono
+    .map((it) => it.latencyMs)
+    .filter((v): v is number => Number.isFinite(v) && v > 0);
+  const latestItem = rows[0]?.item ?? latestSummary ?? null;
+  const latestPingTone: TelemetryTone =
+    !latestItem || !Number.isFinite(latestItem.latencyMs) || latestItem.latencyMs <= 0
+      ? "default"
+      : latestItem.latencyMs <= 30
+        ? "ok"
+        : latestItem.latencyMs <= 80
+          ? "blue"
+          : "warn";
+
   return (
     <section className="u5-m-card u5-speed-history md:mt-2 md:!rounded-none md:!border-0 md:!border-t md:!border-[var(--u5-hairline)] md:!bg-transparent md:pt-1 md:!shadow-none">
       <button
@@ -138,6 +165,50 @@ export function SpeedHistorySection({
             <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">{tr("{0} 条记录", filteredCount)}</span>
           </div>
 
+          {!loading && !error && rows.length >= 2 && (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <KpiMetricTile
+                label={tr("近期上传趋势")}
+                value={latestItem?.upMbps != null ? latestItem.upMbps.toFixed(1) : "—"}
+                unit="Mbps"
+                tone="blue"
+                sparkline={upSeries.length >= 2 ? upSeries : undefined}
+                className="!min-h-[76px]"
+                detail={
+                  upSeries.length > 0
+                    ? tr("峰值 ↑ {0} Mbps", Math.max(...upSeries).toFixed(1))
+                    : undefined
+                }
+              />
+              <KpiMetricTile
+                label={tr("近期下载趋势")}
+                value={latestItem ? latestItem.downMbps.toFixed(1) : "—"}
+                unit="Mbps"
+                tone="ok"
+                sparkline={downSeries.length >= 2 ? downSeries : undefined}
+                className="!min-h-[76px]"
+                detail={
+                  downSeries.length > 0
+                    ? tr("峰值 ↓ {0} Mbps", Math.max(...downSeries).toFixed(1))
+                    : undefined
+                }
+              />
+              <KpiMetricTile
+                label={tr("近期延迟趋势")}
+                value={latestItem && latestItem.latencyMs > 0 ? latestItem.latencyMs.toFixed(1) : "—"}
+                unit="ms"
+                tone={latestPingTone}
+                sparkline={pingSeries.length >= 2 ? pingSeries : undefined}
+                className="!min-h-[76px]"
+                detail={
+                  pingSeries.length > 0
+                    ? tr("最低 {0} ms", Math.min(...pingSeries).toFixed(1))
+                    : undefined
+                }
+              />
+            </div>
+          )}
+
           {deleteError && (
             <p role="alert" className="text-[length:var(--u5-fs-sm)] text-[var(--u5-bad)]">
               {tr("删除失败，请重试")}
@@ -145,19 +216,28 @@ export function SpeedHistorySection({
           )}
 
           {error && !loading ? (
-            <div className="py-6 text-center">
-              <button type="button" onClick={() => void reload()} className="min-h-10 text-[length:var(--u5-fs-base)] text-[var(--u5-blue)]">
-                {tr("重新读取")}
-              </button>
-            </div>
+            <ActionEmptyState
+              title={tr("测速历史读取失败")}
+              detail={tr("暂时无法从网关获取历史测速记录")}
+              actionLabel={tr("重新读取")}
+              onAction={() => void reload()}
+            />
+          ) : loading ? (
+            <InstrumentSkeleton lines={3} minHeightClass="min-h-[112px]" />
+          ) : rows.length === 0 ? (
+            <ActionEmptyState
+              title={tr("暂无测速记录")}
+              detail={
+                historyFilter !== "all"
+                  ? tr("当前筛选条件下暂无记录，可切换至全部查看")
+                  : tr("完成首次测速后将自动保存并绘制趋势图")
+              }
+              actionLabel={historyFilter !== "all" ? tr("查看全部") : undefined}
+              onAction={historyFilter !== "all" ? () => onFilterChange("all") : undefined}
+            />
           ) : compact ? (
             <div className="divide-y divide-[var(--u5-hairline)]">
-              {loading ? (
-                <div className="py-8 text-center text-[length:var(--u5-fs-base)] text-[var(--u5-ink-3)]">{tr("正在读取测速历史…")}</div>
-              ) : rows.length === 0 ? (
-                <div className="py-8 text-center text-[length:var(--u5-fs-base)] text-[var(--u5-ink-3)]">{tr("暂无测速记录")}</div>
-              ) : (
-                rows.map(({ item, deleteControl }) => {
+              {rows.map(({ item, deleteControl }) => {
                   const target = sanitizeTarget(item.target);
                   return (
                     <div
@@ -195,8 +275,7 @@ export function SpeedHistorySection({
                       {deleteControl}
                     </div>
                   );
-                })
-              )}
+                })}
               {filteredCount > 12 && (
                 <button
                   type="button"
@@ -231,20 +310,7 @@ export function SpeedHistorySection({
                   </tr>
                 </thead>
                 <tbody>
-                  {loading ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-[var(--u5-ink-3)]">
-                        {tr("正在读取测速历史…")}
-                      </td>
-                    </tr>
-                  ) : rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-[var(--u5-ink-3)]">
-                        {tr("暂无测速记录")}
-                      </td>
-                    </tr>
-                  ) : (
-                    rows.map(({ item, deleteControl }) => {
+                  {rows.map(({ item, deleteControl }) => {
                       const target = sanitizeTarget(item.target);
                       return (
                         <tr key={item.id} onClick={() => onSelectShare(item)} className="cursor-pointer">
@@ -272,8 +338,7 @@ export function SpeedHistorySection({
                           <td className="text-right">{deleteControl}</td>
                         </tr>
                       );
-                    })
-                  )}
+                    })}
                 </tbody>
               </table>
               {filteredCount > 12 && (

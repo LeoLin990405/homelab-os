@@ -6,7 +6,15 @@ import type { DockerContainer, NetworkSnapshot } from "../../types/network";
 import { useCompactLayout } from "../../hooks/useCompactLayout";
 import { useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
 import { IconSearch as Search } from "../../components/v5/KubaiIcons";
-import { CapsuleSeg, MobileGlassHeader, OutlineSeg } from "../../components/v5/UniFiPrimitives";
+import {
+  ActionEmptyState,
+  CapsuleSeg,
+  InstrumentPanel,
+  KpiMetricTile,
+  MobileGlassHeader,
+  OutlineSeg,
+  SegmentedCapacityBar,
+} from "../../components/v5/UniFiPrimitives";
 import { DockerContainerList } from "./DockerContainerList";
 import { DockerContainerDetail } from "./DockerContainerDetail";
 import { K3sClusterPanel } from "../k3s/K3sClusterPanel";
@@ -64,8 +72,10 @@ export function DockerV5({ snap, initialScope = "k3s", onDockerAction }: DockerV
   }, [armedStopId]);
 
   const runningCount = docker.filter((c) => c.status === "running").length;
+  const stoppedCount = Math.max(0, docker.length - runningCount);
   const totalCpu = docker.reduce((s, c) => s + (c.cpuPct || 0), 0);
   const totalMemMb = docker.reduce((s, c) => s + (c.memMb || 0), 0);
+  const memDisplay = totalMemMb >= 1024 ? `${(totalMemMb / 1024).toFixed(2)} GB` : `${Math.round(totalMemMb)} MB`;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -117,7 +127,7 @@ export function DockerV5({ snap, initialScope = "k3s", onDockerAction }: DockerV
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3.5 px-4 py-3 lg:gap-6 lg:px-8 lg:py-6">
+    <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3.5 px-4 py-3 lg:gap-5 lg:px-8 lg:py-6">
       {compact && (
         <MobileGlassHeader
           title={tr("容器服务")}
@@ -165,92 +175,151 @@ export function DockerV5({ snap, initialScope = "k3s", onDockerAction }: DockerV
               />
             )
           )}
-          {activeScope === "local" && (
-            <>
-              <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ok)]">
-                {tr("{0}/{1} 运行中", runningCount, docker.length)}
-              </span>
-              <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-                CPU {totalCpu.toFixed(1)}%
-              </span>
-              <span className="u5-mono whitespace-nowrap text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-                {tr("内存 {0}", totalMemMb >= 1024 ? `${(totalMemMb / 1024).toFixed(2)} GB` : `${Math.round(totalMemMb)} MB`)}
-              </span>
-            </>
-          )}
         </div>
-
-        {activeScope === "local" && (
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-            {compact ? (
-              <OutlineSeg
-                ariaLabel={tr("容器状态筛选")}
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { id: "all", label: tr("全部") },
-                  { id: "running", label: tr("运行中") },
-                  { id: "stopped", label: tr("已停止") },
-                ]}
-              />
-            ) : (
-              <CapsuleSeg
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { id: "all", label: tr("全部") },
-                  { id: "running", label: tr("运行中") },
-                  { id: "stopped", label: tr("已停止") },
-                ]}
-              />
-            )}
-            <div
-              className={
-                compact
-                  ? "flex h-[var(--u5-ctrl-h)] w-full items-center gap-2 rounded-[var(--u5-r-ctrl)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-3 focus-within:border-[var(--u5-blue)]/50"
-                  : "u5-search w-full sm:w-[220px]"
-              }
-            >
-              <Search size={compact ? 15 : 13.5} className="shrink-0 text-[var(--u5-ink-3)]" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={tr("搜索容器 / 镜像")}
-                aria-label={tr("搜索容器")}
-                className={
-                  compact
-                    ? "w-full bg-transparent text-[length:var(--u5-fs-lg)] text-[var(--u5-ink)] outline-none placeholder:text-[var(--u5-ink-3)]"
-                    : undefined
-                }
-              />
-            </div>
-          </div>
-        )}
       </div>
 
       {activeScope !== "local" ? (
         <K3sClusterPanel spoke={spoke} fleetNodes={fleetNodes} view={activeScope} compact={compact} />
       ) : (
         <>
-          {actionError && !active && (
-            <p role="alert" className="text-[var(--u5-bad)]">
-              {actionError}
-            </p>
-          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <KpiMetricTile
+              label={tr("网关容器")}
+              value={`${runningCount}/${docker.length}`}
+              unit={tr("运行中")}
+              tone={runningCount > 0 ? "ok" : "offline"}
+              detail={tr("{0}/{1} 运行中", runningCount, docker.length)}
+            />
+            <KpiMetricTile
+              label={tr("CPU 占用")}
+              value={totalCpu.toFixed(1)}
+              unit="%"
+              tone={totalCpu >= 80 ? "warn" : "blue"}
+              detail={`CPU ${totalCpu.toFixed(1)}%`}
+            />
+            <KpiMetricTile
+              label={tr("内存占用")}
+              value={totalMemMb >= 1024 ? (totalMemMb / 1024).toFixed(2) : Math.round(totalMemMb)}
+              unit={totalMemMb >= 1024 ? "GB" : "MB"}
+              tone="blue"
+              detail={tr("内存 {0}", memDisplay)}
+            />
+          </div>
 
-          <DockerContainerList
-            compact={compact}
-            containers={filtered}
-            busy={busy}
-            busyKey={busyKey}
-            locked={locked}
-            canStart={canStart}
-            pendingStop={pendingStop}
-            pendingRestart={pendingRestart}
-            onSelect={setSelectedId}
-            onAction={(c, act) => void runAction(c, act)}
-          />
+          <InstrumentPanel
+            title={tr("网关容器")}
+            tone={runningCount > 0 ? "ok" : "offline"}
+            badge={tr("{0}/{1} 运行中", runningCount, docker.length)}
+            badgeTone={runningCount > 0 ? "ok" : "default"}
+            actions={
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+                {compact ? (
+                  <OutlineSeg
+                    ariaLabel={tr("容器状态筛选")}
+                    value={filter}
+                    onChange={setFilter}
+                    options={[
+                      { id: "all", label: tr("全部") },
+                      { id: "running", label: tr("运行中") },
+                      { id: "stopped", label: tr("已停止") },
+                    ]}
+                  />
+                ) : (
+                  <CapsuleSeg
+                    value={filter}
+                    onChange={setFilter}
+                    options={[
+                      { id: "all", label: tr("全部") },
+                      { id: "running", label: tr("运行中") },
+                      { id: "stopped", label: tr("已停止") },
+                    ]}
+                  />
+                )}
+                <div
+                  className={
+                    compact
+                      ? "flex h-[var(--u5-ctrl-h)] w-full items-center gap-2 rounded-[var(--u5-r-ctrl)] border border-[var(--u5-border)] bg-[var(--u5-surface)] px-3 focus-within:border-[var(--u5-blue)]/50"
+                      : "u5-search w-full sm:w-[220px]"
+                  }
+                >
+                  <Search size={compact ? 15 : 13.5} className="shrink-0 text-[var(--u5-ink-3)]" />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={tr("搜索容器 / 镜像")}
+                    aria-label={tr("搜索容器")}
+                    className={
+                      compact
+                        ? "w-full bg-transparent text-[length:var(--u5-fs-lg)] text-[var(--u5-ink)] outline-none placeholder:text-[var(--u5-ink-3)]"
+                        : undefined
+                    }
+                  />
+                </div>
+              </div>
+            }
+          >
+            {docker.length > 0 && (
+              <SegmentedCapacityBar
+                total={docker.length}
+                unit=""
+                heightClass="h-2"
+                segments={[
+                  {
+                    id: "running",
+                    label: tr("运行中"),
+                    value: runningCount,
+                    tone: "ok",
+                    displayValue: String(runningCount),
+                  },
+                  {
+                    id: "stopped",
+                    label: tr("已停止"),
+                    value: stoppedCount,
+                    tone: "offline",
+                    displayValue: String(stoppedCount),
+                  },
+                ]}
+              />
+            )}
+
+            {actionError && !active && (
+              <p
+                role="alert"
+                className="rounded-[var(--u5-r-xs)] bg-[var(--u5-bad-soft)] px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]"
+              >
+                {actionError}
+              </p>
+            )}
+
+            {filtered.length === 0 ? (
+              <ActionEmptyState
+                title={tr("未找到匹配的容器")}
+                actionLabel={query || filter !== "all" ? tr("清空筛选") : undefined}
+                onAction={
+                  query || filter !== "all"
+                    ? () => {
+                        setQuery("");
+                        setFilter("all");
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <DockerContainerList
+                compact={compact}
+                containers={filtered}
+                busy={busy}
+                busyKey={busyKey}
+                locked={locked}
+                canStart={canStart}
+                pendingStop={pendingStop}
+                pendingRestart={pendingRestart}
+                onSelect={setSelectedId}
+                onAction={(c, act) => void runAction(c, act)}
+              />
+            )}
+          </InstrumentPanel>
 
           <DockerContainerDetail
             active={active}

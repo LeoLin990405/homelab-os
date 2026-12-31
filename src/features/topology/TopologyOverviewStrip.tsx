@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { tr } from "../../i18n/index.ts";
 import type { HomeTopoNode } from "../../engine/api/controlPlaneApi";
 import type { NetworkSnapshot } from "../../types/network";
-import { CapsuleSeg, fmtMbps } from "../../components/v5/UniFiPrimitives";
+import { CapsuleSeg, KpiMetricTile, fmtMbps } from "../../components/v5/UniFiPrimitives";
 import { resolveProxyMode } from "../../semantic";
 
 export type TopologyUnifiedView = "visual" | "list" | "floorplan";
@@ -48,62 +48,65 @@ export function TopologyOverviewStrip({
       null,
     [snap.proxyGroups],
   );
+  const wanSparkline = useMemo(() => {
+    const pts = (snap.throughputHistory ?? [])
+      .slice(-16)
+      .map((p) => (Number.isFinite(p.upMbps) ? p.upMbps : 0) + (Number.isFinite(p.downMbps) ? p.downMbps : 0));
+    return pts.length >= 2 ? pts : undefined;
+  }, [snap.throughputHistory]);
 
   const upText = fmtMbps(snap.router.wan1UpMbps);
   const downText = fmtMbps(snap.router.wan1DownMbps);
   const modeLabel = humanProxyMode(snap.mihomo?.mode, Boolean(snap.mihomo?.online));
   const totalNodes = topoStats.total > 0 ? topoStats.total : onlineClients;
   const onlineNodes = topoStats.total > 0 ? topoStats.online : onlineClients;
+  const nodesTone =
+    totalNodes === 0 ? "offline" : onlineNodes === totalNodes ? "ok" : onlineNodes > 0 ? "blue" : "bad";
 
   return (
-    <div className="shrink-0 border-b border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-5 py-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-[var(--u5-hairline)]">
-        {/* 1. Broadband WAN */}
-        <div className="flex flex-col gap-0.5 lg:pr-4">
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("宽带外网")}</span>
-          <div className="flex items-baseline gap-2">
-            <span className={`inline-flex items-center gap-1.5 text-[length:var(--u5-fs-sm)] font-semibold ${snap.wanOnline ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
-              <span className={`h-2 w-2 rounded-full ${snap.wanOnline ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-bad)]"}`} />
-              {snap.wanOnline ? tr("外网畅通") : tr("外网中断")}
-            </span>
-            <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-              <span className="text-[var(--rate-up)]">↑ {upText}</span>
-              {" / "}
-              <span className="text-[var(--rate-down)]">↓ {downText}</span>
-            </span>
-          </div>
-        </div>
-
-        {/* 2. Whole-Home Nodes */}
-        <div className="flex flex-col gap-0.5 lg:px-4">
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("全屋网络节点")}</span>
-          <div className="flex items-baseline gap-2">
-            <span className="u5-mono text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-              {onlineNodes}/{totalNodes}
-            </span>
-            <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-              {tr("含 {0} 台局域网在线终端", onlineClients)}
-            </span>
-          </div>
-        </div>
-
-        {/* 3. Routing Engine */}
-        <div className="flex flex-col gap-0.5 lg:px-4">
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("智能分流引擎")}</span>
-          <div className="flex items-baseline gap-2 min-w-0">
-            <span className={`shrink-0 text-[length:var(--u5-fs-sm)] font-semibold ${snap.mihomo?.online ? "text-[var(--u5-ink)]" : "text-[var(--u5-warn)]"}`}>
-              {modeLabel}
-            </span>
-            {primaryGroup && (
-              <span className="truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                {tr("当前出口：{0}", primaryGroup.selected)}
+    <div className="shrink-0 border-b border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-5 py-2.5">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="grid flex-1 grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <KpiMetricTile
+            label={tr("宽带外网")}
+            value={snap.wanOnline ? tr("外网畅通") : tr("外网中断")}
+            tone={snap.wanOnline ? "ok" : "bad"}
+            sparkline={wanSparkline}
+            className="!min-h-[68px] !px-3 !py-2"
+            detail={
+              <span className="inline-flex items-center gap-1.5">
+                <span className="text-[var(--rate-up)]">↑ {upText}</span>
+                <span>/</span>
+                <span className="text-[var(--rate-down)]">↓ {downText}</span>
               </span>
-            )}
-          </div>
+            }
+          />
+
+          <KpiMetricTile
+            label={tr("全屋网络节点")}
+            value={`${onlineNodes}/${totalNodes}`}
+            unit={tr("在线")}
+            tone={nodesTone}
+            className="!min-h-[68px] !px-3 !py-2"
+            detail={tr("含 {0} 台局域网在线终端", onlineClients)}
+          />
+
+          <KpiMetricTile
+            label={tr("智能分流引擎")}
+            value={modeLabel}
+            tone={snap.mihomo?.online ? "blue" : "warn"}
+            className="!min-h-[68px] !px-3 !py-2"
+            detail={
+              primaryGroup
+                ? tr("当前出口：{0}", primaryGroup.selected)
+                : snap.mihomo?.online
+                  ? tr("运行正常")
+                  : tr("等待连接")
+            }
+          />
         </div>
 
-        {/* 4. Unified View Switcher (replaces nested sub-bars) */}
-        <div className="flex items-center justify-between gap-2 lg:justify-end lg:pl-4">
+        <div className="flex shrink-0 items-center justify-between gap-2 lg:justify-end">
           <CapsuleSeg<TopologyUnifiedView>
             value={activeView}
             onChange={onChangeView}

@@ -2,10 +2,17 @@ import { tr } from "../../i18n/index.ts";
 import type { SpokeStorageTier } from "../../types/network";
 import { resolveStorageRoleLabel } from "../../semantic/index.ts";
 import { ModernTooltip } from "../../components/ui/RadixPrimitives";
+import {
+  InstrumentPanel,
+  PrecisionGauge,
+  SegmentedCapacityBar,
+  type CapacitySegment,
+  type TelemetryTone,
+} from "../../components/v5/UniFiPrimitives";
 
 function fmtGB(gb?: number): string {
   if (typeof gb !== "number" || gb < 0) return "-";
-  return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb} GB`;
+  return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${Math.round(gb)} GB`;
 }
 
 function tierBadge(t: SpokeStorageTier): { label: string; cls: string; tip: string } {
@@ -43,6 +50,18 @@ function tierBadge(t: SpokeStorageTier): { label: string; cls: string; tip: stri
   }
 }
 
+function classifyTierTone(t: SpokeStorageTier, idx: number): TelemetryTone {
+  const roles = (t.roles ?? []).map((r) => r.toLowerCase());
+  if (roles.some((r) => r === "hot" || r === "hot-file" || r === "ai-retrieval" || r === "vector" || r === "memfw")) {
+    return "blue";
+  }
+  if (t.state === "readonly" || roles.some((r) => r === "cold" || r === "cold-file" || r === "archive")) {
+    return "warn";
+  }
+  if (!t.online) return "offline";
+  return idx === 0 ? "blue" : "ok";
+}
+
 function explainRoles(roles?: string[]): string {
   if (!roles || roles.length === 0) return tr("未声明专用角色，按默认分级顺序承接归档");
   const desc = roles.map((raw) => {
@@ -62,23 +81,38 @@ function explainRoles(roles?: string[]): string {
 export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[] }) {
   if (!tiers || tiers.length === 0) return null;
 
+  const capTiers = tiers.filter((t) => typeof t.totalGb === "number" && t.totalGb > 0);
+  const totalPoolGb = capTiers.reduce((s, t) => s + (t.totalGb ?? 0), 0);
+  const totalUsedGb = capTiers.reduce((s, t) => s + (t.usedGb ?? 0), 0);
+  const tierSegments: CapacitySegment[] = capTiers.map((t, idx) => ({
+    id: t.id,
+    label: t.name || t.id,
+    value: Math.max(0, t.usedGb ?? 0),
+    tone: classifyTierTone(t, idx),
+    displayValue: fmtGB(t.usedGb),
+  }));
+  if (totalPoolGb > totalUsedGb) {
+    tierSegments.push({
+      id: "free-headroom",
+      label: tr("各级合计可用"),
+      value: totalPoolGb - totalUsedGb,
+      tone: "offline",
+      displayValue: fmtGB(totalPoolGb - totalUsedGb),
+    });
+  }
+
   return (
-    <section className="u5-precision-card u5-cq-pane flex flex-col gap-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[length:var(--u5-fs-md)] font-semibold tracking-tight text-[var(--u5-ink)]">
-            {tr("分级存储与溢出路线")}
-          </span>
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("按优先级与容量水位自动分流落盘，由 AI 按需调度归档，不做盲目定时同步")}
-          </span>
-        </div>
-        <ModernTooltip content={tr("来源：动态存储注册表（storage-registry.json），统一定义热/温/冷层落盘顺序与溢出阈值")}>
-          <span className="u5-badge cursor-help bg-[var(--u5-subtle)] text-[var(--u5-ink-2)]">
-            {tr("已纳管 {0} 级存储", tiers.length)}
-          </span>
-        </ModernTooltip>
-      </div>
+    <InstrumentPanel
+      title={tr("分级存储与溢出路线")}
+      subtitle={tr("按优先级与容量水位自动分流落盘，由 AI 按需调度归档，不做盲目定时同步")}
+      tone={tiers.some((t) => t.state === "overflow") ? "warn" : "ok"}
+      badge={tr("已纳管 {0} 级存储", tiers.length)}
+      badgeTone="blue"
+      className="u5-cq-pane"
+    >
+      {totalPoolGb > 0 && tierSegments.length > 0 && (
+        <SegmentedCapacityBar total={totalPoolGb} segments={tierSegments} heightClass="h-2.5" />
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {tiers.map((t, idx) => {
@@ -99,31 +133,44 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
               key={t.id}
               className="flex flex-col justify-between gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 p-3.5 text-[length:var(--u5-fs-xs)]"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <ModernTooltip content={tr("分级优先级第 {0} 顺位：优先于更低顺位层级承接对应角色的数据", idx + 1)}>
                       <span className="u5-badge cursor-help bg-[var(--u5-selected)] text-[var(--u5-blue)]">
                         {tr("第 {0} 级", idx + 1)}
                       </span>
                     </ModernTooltip>
                     <span className="truncate font-semibold text-[var(--u5-ink)]">{t.name || t.id}</span>
+                    <ModernTooltip content={badge.tip}>
+                      <span className={`u5-badge shrink-0 cursor-help whitespace-nowrap ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                    </ModernTooltip>
                   </div>
                   {roleLabels && (
                     <ModernTooltip content={explainRoles(t.roles)}>
-                      <div className="mt-1 cursor-help truncate text-[var(--u5-ink-3)]">{roleLabels}</div>
+                      <div className="cursor-help truncate text-[var(--u5-ink-3)]">{roleLabels}</div>
                     </ModernTooltip>
                   )}
                 </div>
-                <ModernTooltip content={badge.tip}>
-                  <span className={`u5-badge shrink-0 cursor-help whitespace-nowrap ${badge.cls}`}>
-                    {badge.label}
-                  </span>
-                </ModernTooltip>
+                <div className="w-[126px] shrink-0">
+                  <PrecisionGauge
+                    label={tr("水位占用")}
+                    value={t.online ? pct : 0}
+                    max={100}
+                    unit="%"
+                    displayValue={t.online ? `${Math.round(pct)}` : "—"}
+                    sublabel={t.online ? tr("剩余 {0}", fmtGB(t.availGb)) : tr("休眠/离线")}
+                    warnAt={waterline}
+                    badAt={Math.min(98, waterline + 8)}
+                    tone={!t.online ? "offline" : undefined}
+                  />
+                </div>
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between u5-mono text-[var(--u5-ink-2)]">
+                <div className="u5-mono flex items-center justify-between text-[var(--u5-ink-2)]">
                   <ModernTooltip
                     content={
                       t.online
@@ -155,6 +202,6 @@ export function StorageTierRegistryPanel({ tiers }: { tiers?: SpokeStorageTier[]
           );
         })}
       </div>
-    </section>
+    </InstrumentPanel>
   );
 }

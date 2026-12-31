@@ -2,6 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import { notify } from "../../components/ui/RadixPrimitives";
 import {
+  ActionEmptyState,
+  InstrumentPanel,
+  InstrumentSkeleton,
+  KpiMetricTile,
+  SegmentedCapacityBar,
+  type CapacitySegment,
+  type TelemetryTone,
+} from "../../components/v5/UniFiPrimitives";
+import {
   fetchFleetEnergy,
   updateEnergyConfig,
   type EnergyPlugItem,
@@ -19,43 +28,41 @@ import {
 
 let cachedEnergyData: FleetEnergyResponse | null = null;
 
-function EnergyPowerChart({
-  data,
-}: {
-  data: FleetEnergyResponse;
-}) {
+const SEGMENT_TONES: TelemetryTone[] = ["blue", "ok", "warn", "default", "offline"];
+
+function EnergyPowerChart({ data }: { data: FleetEnergyResponse }) {
   const geom = useMemo(() => buildPowerTrendGeometry(data.history ?? [], 600, 140), [data.history]);
 
   return (
-    <div className="u5-precision-card flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-          {tr("24 小时功率趋势")}
-        </span>
-        {geom.count > 0 && (
-          <div className="flex flex-wrap items-center gap-3 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+    <InstrumentPanel
+      title={tr("24 小时功率趋势")}
+      tone={geom.count > 0 ? "blue" : "offline"}
+      actions={
+        geom.count > 0 ? (
+          <div className="u5-mono flex flex-wrap items-center gap-3 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             <span>
               {tr("最低")} {formatPowerW(geom.minW)}
             </span>
             <span>
               {tr("平均")} {formatPowerW(geom.avgW)}
             </span>
-            <span className="text-[var(--u5-blue)]">
+            <span className="font-medium text-[var(--u5-blue)]">
               {tr("峰值")} {formatPowerW(geom.maxW)}
             </span>
           </div>
-        )}
-      </div>
-
+        ) : undefined
+      }
+    >
       {geom.count === 0 ? (
-        <div className="flex h-[140px] items-center justify-center rounded-[var(--u5-r-xs)] bg-[var(--u5-canvas)] text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          {tr("正在累积功率采样曲线（每分钟自动记录）…")}
-        </div>
+        <ActionEmptyState
+          title={tr("正在累积功率采样曲线")}
+          detail={tr("系统每分钟自动记录主进线实时负荷，采样达到 2 点后生成 24 小时曲线。")}
+        />
       ) : (
         <div className="flex flex-col gap-1.5">
           <svg
             viewBox="0 0 600 140"
-            className="h-[140px] w-full overflow-visible rounded-[var(--u5-r-xs)] bg-[var(--u5-canvas)]"
+            className="h-[140px] w-full overflow-visible rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-canvas)]"
             role="img"
             aria-label={tr("24h 实时功率趋势")}
           >
@@ -72,14 +79,14 @@ function EnergyPowerChart({
               strokeLinecap="round"
             />
           </svg>
-          <div className="flex items-center justify-between u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+          <div className="u5-mono flex items-center justify-between text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
             <span>{geom.startLabel || "-"}</span>
             <span>{tr("共 {0} 个采样点", geom.count)}</span>
             <span>{geom.endLabel || tr("现在")}</span>
           </div>
         </div>
       )}
-    </div>
+    </InstrumentPanel>
   );
 }
 
@@ -92,59 +99,34 @@ function PlugSharePanel({
   subPlugs: EnergyPlugItem[];
   totalPowerW: number;
 }) {
-  return (
-    <div className="u5-precision-card flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-          {subPlugs.length > 0 ? tr("主进线功耗与串联支路") : tr("各插座功耗占比")}
-        </span>
-        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-          {formatPowerW(totalPowerW)}
-        </span>
-      </div>
+  const barSegments: CapacitySegment[] = segments.map((seg, idx) => ({
+    id: seg.id,
+    label: seg.label,
+    value: Math.max(0, seg.powerW),
+    tone: SEGMENT_TONES[idx % SEGMENT_TONES.length],
+    displayValue: `${formatPowerW(seg.powerW)} (${seg.sharePct.toFixed(1)}%)`,
+  }));
+  const barTotal = Math.max(
+    totalPowerW,
+    barSegments.reduce((acc, s) => acc + s.value, 0),
+  );
 
+  return (
+    <InstrumentPanel
+      title={subPlugs.length > 0 ? tr("主进线功耗与串联支路") : tr("各插座功耗占比")}
+      badge={formatPowerW(totalPowerW)}
+      badgeTone="blue"
+    >
       {segments.length === 0 ? (
-        <div className="py-6 text-center text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          {tr("暂未检测到计量插座")}
-        </div>
+        <ActionEmptyState
+          title={tr("暂未检测到计量插座")}
+          detail={tr("请检查 Zigbee2MQTT 设备配对状态与电源采集配置。")}
+        />
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="flex h-[12px] w-full overflow-hidden rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)]">
-            {segments.map((seg) => (
-              <div
-                key={seg.id}
-                title={`${seg.label}: ${formatPowerW(seg.powerW)} (${seg.sharePct.toFixed(1)}%)`}
-                style={{
-                  width: `${Math.max(seg.sharePct > 0 ? 2 : 0, seg.sharePct)}%`,
-                  backgroundColor: seg.colorVar,
-                }}
-              />
-            ))}
-          </div>
-          <div className="flex flex-col gap-2">
-            {segments.map((seg) => (
-              <div
-                key={seg.id}
-                className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)]"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
-                    style={{ backgroundColor: seg.colorVar }}
-                  />
-                  <span className="truncate font-medium text-[var(--u5-ink)]">{seg.label}</span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2.5 u5-mono">
-                  <span className="text-[var(--u5-ink-2)]">{formatPowerW(seg.powerW)}</span>
-                  <span className="w-[44px] text-right text-[var(--u5-ink-3)]">
-                    {seg.sharePct.toFixed(1)}%
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
+          <SegmentedCapacityBar total={barTotal} segments={barSegments} unit="W" heightClass="h-3" />
           {subPlugs.length > 0 && (
-            <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-2">
+            <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-2.5">
               <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                 {tr("串联子路参考（已去重，不重复计总）")}
               </span>
@@ -153,14 +135,10 @@ function PlugSharePanel({
                   key={plug.id}
                   className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]"
                 >
-                  <span className="truncate pl-2">
-                    ↳ {plug.alias || plug.id}
-                  </span>
-                  <div className="flex shrink-0 items-center gap-2.5 u5-mono">
+                  <span className="truncate pl-2">↳ {plug.alias || plug.id}</span>
+                  <div className="u5-mono flex shrink-0 items-center gap-2.5">
                     <span>{formatPowerW(plug.powerW)}</span>
-                    <span className="w-[44px] text-right text-[var(--u5-ink-3)]">
-                      {plug.sharePct.toFixed(1)}%
-                    </span>
+                    <span className="w-[44px] text-right text-[var(--u5-ink-3)]">{plug.sharePct.toFixed(1)}%</span>
                   </div>
                 </div>
               ))}
@@ -168,7 +146,7 @@ function PlugSharePanel({
           )}
         </div>
       )}
-    </div>
+    </InstrumentPanel>
   );
 }
 
@@ -202,10 +180,7 @@ function EnergyPlugRow({
     <div className="flex flex-col gap-2 border-b border-[var(--u5-hairline)] py-3 last:border-b-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
-          <span
-            className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[3px]"
-            style={{ backgroundColor: colorVar }}
-          />
+          <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: colorVar }} />
           <div className="min-w-0 flex-1">
             {editing ? (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -248,9 +223,7 @@ function EnergyPlugRow({
                 <span
                   title={tr("仅只读展示供电状态，防止误切机房电源")}
                   className={`u5-mono u5-badge ${
-                    isOn
-                      ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                      : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
+                    isOn ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" : "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
                   }`}
                 >
                   {isOn ? "ON" : plug.state || "OFF"}
@@ -263,9 +236,7 @@ function EnergyPlugRow({
                     {tr("子路 · 归属 {0}", plug.parentAlias || plug.parentId || "-")}
                   </span>
                 ) : hasCascade ? (
-                  <span className="u5-badge bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]">
-                    {tr("主进线")}
-                  </span>
+                  <span className="u5-badge bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]">{tr("主进线")}</span>
                 ) : null}
                 <button
                   type="button"
@@ -280,11 +251,9 @@ function EnergyPlugRow({
               </div>
             )}
 
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+            <div className="u5-mono mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
               <span>{plug.id}</span>
-              {(plug.vendor || plug.model) && (
-                <span>{[plug.vendor, plug.model].filter(Boolean).join(" ")}</span>
-              )}
+              {(plug.vendor || plug.model) && <span>{[plug.vendor, plug.model].filter(Boolean).join(" ")}</span>}
               {typeof plug.outageCount === "number" && plug.outageCount > 0 && (
                 <span>{tr("历史断电 {0} 次", plug.outageCount)}</span>
               )}
@@ -292,7 +261,7 @@ function EnergyPlugRow({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 u5-mono text-[length:var(--u5-fs-xs)]">
+        <div className="u5-mono flex flex-wrap items-center gap-x-4 gap-y-1 text-[length:var(--u5-fs-xs)]">
           <div className="flex flex-col items-end">
             <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
               {formatPowerW(plug.powerW)}
@@ -311,7 +280,8 @@ function EnergyPlugRow({
             </span>
             <span className="text-[var(--u5-ink-3)]">
               {typeof plug.tempC === "number" ? `${Math.round(plug.tempC)}°C` : "-"}
-              {" · "}{tr("信号")} {typeof plug.lqi === "number" ? plug.lqi : "-"}
+              {" · "}
+              {tr("信号")} {typeof plug.lqi === "number" ? plug.lqi : "-"}
             </span>
           </div>
         </div>
@@ -368,6 +338,14 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
   const subPlugs = useMemo(() => sortedPlugs.filter((p) => p.excludedFromTotal), [sortedPlugs]);
   const segments = useMemo(() => buildPlugShareSegments(sortedPlugs), [sortedPlugs]);
   const colorByPlug = useMemo(() => new Map(segments.map((s) => [s.id, s.colorVar])), [segments]);
+  const powerSparkline = useMemo(
+    () =>
+      (data?.history ?? [])
+        .map((pt) => pt.totalPowerW)
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+        .slice(-24),
+    [data?.history],
+  );
 
   const handleSaveTariff = async () => {
     const val = Number(tariffDraft);
@@ -449,38 +427,40 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
         </header>
 
         {configOpen && (
-          <section className="u5-precision-card flex flex-wrap items-center justify-between gap-3 border-l-2 border-l-[var(--u5-blue)] text-[length:var(--u5-fs-xs)]">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-semibold text-[var(--u5-ink)]">{tr("电价单价 ({0}/kWh)", currency)}</span>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                max="20"
-                value={tariffDraft}
-                onChange={(e) => setTariffDraft(e.target.value)}
-                className="u5-input h-[28px] w-[100px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-canvas)] px-2.5 u5-mono text-[var(--u5-ink)]"
-              />
-              <span className="text-[var(--u5-ink-3)]">{tr("插座别名可直接在下方列表点击「重命名」编辑")}</span>
+          <InstrumentPanel title={tr("电价配置")} tone="blue">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-[length:var(--u5-fs-xs)]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-semibold text-[var(--u5-ink)]">{tr("电价单价 ({0}/kWh)", currency)}</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  max="20"
+                  value={tariffDraft}
+                  onChange={(e) => setTariffDraft(e.target.value)}
+                  className="u5-input u5-mono h-[28px] w-[100px] rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-canvas)] px-2.5 text-[var(--u5-ink)]"
+                />
+                <span className="text-[var(--u5-ink-3)]">{tr("插座别名可直接在下方列表点击「重命名」编辑")}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSaveTariff()}
+                  className="u5-btn u5-btn-primary h-[28px] px-3 text-[length:var(--u5-fs-xs)]"
+                >
+                  {saving ? tr("保存中…") : tr("保存电价")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfigOpen(false)}
+                  className="u5-btn u5-btn-secondary h-[28px] px-2.5 text-[length:var(--u5-fs-xs)]"
+                >
+                  {tr("取消")}
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSaveTariff()}
-                className="u5-btn u5-btn-primary h-[28px] px-3 text-[length:var(--u5-fs-xs)]"
-              >
-                {saving ? tr("保存中…") : tr("保存电价")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfigOpen(false)}
-                className="u5-btn u5-btn-secondary h-[28px] px-2.5 text-[length:var(--u5-fs-xs)]"
-              >
-                {tr("取消")}
-              </button>
-            </div>
-          </section>
+          </InstrumentPanel>
         )}
 
         {banner && (
@@ -499,69 +479,56 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
         )}
 
         {loadPhase === "initial" && !data ? (
-          <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] py-12 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-            {tr("正在连接 Zigbee2MQTT 读取实时功耗…")}
-          </div>
+          <InstrumentSkeleton lines={4} minHeightClass="min-h-[160px]" />
         ) : data && !data.configured ? (
-          <div className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-6 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-            {tr("尚未配置 Zigbee2MQTT 能源接入（site.json 的 energy.z2mWsUrl），配置后即可实时监测机房功耗。")}
-          </div>
+          <ActionEmptyState
+            title={tr("尚未配置 Zigbee2MQTT 能源接入")}
+            detail={tr("请在 site.json 中配置 energy.z2mWsUrl，配置后即可实时监测机房功耗。")}
+          />
         ) : data && !data.online ? (
-          <div className="flex flex-col items-center gap-2 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-6 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-warn)]">
-            <span>{tr("Zigbee2MQTT 网关暂时离线或连接超时")}</span>
-            {data.error && <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{data.error}</span>}
-          </div>
+          <ActionEmptyState
+            title={tr("Zigbee2MQTT 网关暂时离线或连接超时")}
+            detail={data.error || tr("请检查 Zigbee2MQTT 网关服务与 WebSocket 连接状态。")}
+            actionLabel={tr("重试连接")}
+            onAction={() => loadEnergy(true)}
+          />
         ) : data && sum ? (
           <>
-            <section className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--u5-r-panel)] border border-[var(--u5-border)] bg-[var(--u5-hairline)] shadow-[var(--u5-shadow-card)] sm:grid-cols-5">
-              <div className="flex flex-col gap-1 bg-[var(--u5-surface)] px-4 py-3">
-                <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("实时总功率")}</span>
-                <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-blue)]">
-                  {formatPowerW(sum.totalPowerW)}
-                </span>
-                <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                  {(sum.excludedPlugCount ?? 0) > 0
+            <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
+              <KpiMetricTile
+                label={tr("实时总功率")}
+                value={formatPowerW(sum.totalPowerW)}
+                tone="blue"
+                sparkline={powerSparkline}
+                detail={
+                  (sum.excludedPlugCount ?? 0) > 0
                     ? tr("{0} 主路 · 已去重 {1} 串联子路", sum.rootPlugCount ?? 1, sum.excludedPlugCount ?? 0)
-                    : tr("{0}/{1} 插座在线", sum.onlinePlugs, sum.plugCount)}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1 bg-[var(--u5-surface)] px-4 py-3">
-                <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("预估日耗 / 今日已用")}</span>
-                <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-                  {formatKwh(sum.estDailyKwh)}
-                </span>
-                <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                  {tr("今日已用")} {formatKwh(sum.todayKwh)}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1 bg-[var(--u5-surface)] px-4 py-3">
-                <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("预估月电费")}</span>
-                <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-warn)]">
-                  {formatCurrency(sum.estMonthlyCost, currency)}
-                </span>
-                <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                  {formatCurrency(sum.estDailyCost, currency)}/{tr("天")} · {currency}
-                  {(data.tariffRmbPerKwh || 0.68).toFixed(2)}
-                </span>
-              </div>
-              <div className="flex flex-col gap-1 bg-[var(--u5-surface)] px-4 py-3">
-                <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("24h 峰值功率")}</span>
-                <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">
-                  {formatPowerW(sum.peakPower24hW)}
-                </span>
-                <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                  {tr("近 24h")} {formatKwh(sum.last24hKwh)}
-                </span>
-              </div>
-              <div className="col-span-2 flex flex-col gap-1 bg-[var(--u5-surface)] px-4 py-3 sm:col-span-1">
-                <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("累计总电量")}</span>
-                <span className="u5-mono text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ok)]">
-                  {formatKwh(sum.totalEnergyKwh)}
-                </span>
-                <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                  {Math.round(sum.avgVoltageV || 0)}V / {(sum.totalCurrentA || 0).toFixed(2)}A
-                </span>
-              </div>
+                    : tr("{0}/{1} 插座在线", sum.onlinePlugs, sum.plugCount)
+                }
+              />
+              <KpiMetricTile
+                label={tr("预估日耗 / 今日已用")}
+                value={formatKwh(sum.estDailyKwh)}
+                detail={`${tr("今日已用")} ${formatKwh(sum.todayKwh)}`}
+              />
+              <KpiMetricTile
+                label={tr("预估月电费")}
+                value={formatCurrency(sum.estMonthlyCost, currency)}
+                tone="warn"
+                detail={`${formatCurrency(sum.estDailyCost, currency)}/${tr("天")} · ${currency}${(data.tariffRmbPerKwh || 0.68).toFixed(2)}`}
+              />
+              <KpiMetricTile
+                label={tr("24h 峰值功率")}
+                value={formatPowerW(sum.peakPower24hW)}
+                detail={`${tr("近 24h")} ${formatKwh(sum.last24hKwh)}`}
+              />
+              <KpiMetricTile
+                label={tr("累计总电量")}
+                value={formatKwh(sum.totalEnergyKwh)}
+                tone="ok"
+                detail={`${Math.round(sum.avgVoltageV || 0)}V / ${(sum.totalCurrentA || 0).toFixed(2)}A`}
+                className="col-span-2 lg:col-span-1"
+              />
             </section>
 
             <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -573,21 +540,20 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
               </div>
             </section>
 
-            <section className="u5-precision-card flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--u5-hairline)] pb-2.5">
-                <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                  {tr("智能计量插座明细")} ({sortedPlugs.length})
-                </span>
-                <span className="u5-badge bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]">
-                  {tr("仅只读监控，禁止网页误切机房电源")}
-                </span>
-              </div>
+            <InstrumentPanel
+              title={tr("智能计量插座明细")}
+              badge={String(sortedPlugs.length)}
+              subtitle={tr("仅只读监控，禁止网页误切机房电源")}
+            >
               {sortedPlugs.length === 0 ? (
-                <div className="py-6 text-center text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                  {tr("暂未检测到计量插座")}
-                </div>
+                <ActionEmptyState
+                  title={tr("暂未检测到计量插座")}
+                  detail={tr("当前未收到计量插座遥测数据，可稍后点击刷新重新拉取。")}
+                  actionLabel={tr("重新刷新")}
+                  onAction={() => loadEnergy(true)}
+                />
               ) : (
-                <div className="flex flex-col">
+                <div className="flex flex-col border-t border-[var(--u5-hairline)]">
                   {sortedPlugs.map((plug) => (
                     <EnergyPlugRow
                       key={plug.id}
@@ -605,7 +571,7 @@ export function EnergyView(_props: { onOpenPortal?: (appId: string) => void }) {
                   ))}
                 </div>
               )}
-            </section>
+            </InstrumentPanel>
           </>
         ) : null}
       </div>

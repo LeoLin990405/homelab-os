@@ -1,5 +1,10 @@
 import { useMemo, useState } from "react";
 import { tr } from "../../i18n/index.ts";
+import {
+  ActionEmptyState,
+  InstrumentPanel,
+  InstrumentSkeleton,
+} from "../../components/v5/UniFiPrimitives";
 import type { ActionAuditRecord } from "../../engine/api/controlPlaneApi";
 import { compileAuditRecord } from "./aiHumanize";
 
@@ -67,16 +72,12 @@ export function AIAuditFeedPanel({
   ];
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-            {tr("实时操作动态")}
-          </span>
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {filtered.length}/{records.length}
-          </span>
-        </div>
+    <InstrumentPanel
+      title={tr("实时操作动态")}
+      tone={errorCount > 0 ? "warn" : "ok"}
+      badge={`${filtered.length}/${records.length}`}
+      badgeTone={errorCount > 0 ? "warn" : "default"}
+      actions={
         <div className="flex flex-wrap items-center gap-1 text-[length:var(--u5-fs-xs)]">
           {filterTabs.map((t) => (
             <button
@@ -93,8 +94,8 @@ export function AIAuditFeedPanel({
             </button>
           ))}
         </div>
-      </div>
-
+      }
+    >
       <input
         type="search"
         value={query}
@@ -103,10 +104,22 @@ export function AIAuditFeedPanel({
         className="h-[32px] w-full rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--u5-ink-3)] focus:border-[var(--u5-blue)] focus:shadow-[var(--u5-focus-ring)]"
       />
 
-      {filtered.length === 0 ? (
-        <div className="border-t border-[var(--u5-hairline)] py-6 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          {loading ? tr("正在读取操作动态…") : records.length === 0 ? tr("近期还没有通过控制面执行的动作记录") : tr("没有符合当前筛选条件的动态")}
-        </div>
+      {loading && records.length === 0 ? (
+        <InstrumentSkeleton lines={5} minHeightClass="min-h-[200px]" />
+      ) : filtered.length === 0 ? (
+        <ActionEmptyState
+          title={records.length === 0 ? tr("近期还没有通过控制面执行的动作记录") : tr("没有符合当前筛选条件的动态")}
+          detail={records.length > 0 ? tr("可重置关键字或切换回「全部」查看近期执行流水。") : undefined}
+          actionLabel={query || filter !== "all" ? tr("清除筛选") : undefined}
+          onAction={
+            query || filter !== "all"
+              ? () => {
+                  setQuery("");
+                  setFilter("all");
+                }
+              : undefined
+          }
+        />
       ) : (
         <div className="max-h-[520px] divide-y divide-[var(--u5-hairline)] overflow-y-auto border-t border-[var(--u5-hairline)]">
           {filtered.map(({ rec, human }) => {
@@ -133,7 +146,7 @@ export function AIAuditFeedPanel({
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                         <span>{tr("由 {0} 经 {1} 执行", human.actorLabel, human.executorLabel)}</span>
-                        {human.timeLabel && <span>{human.timeLabel}</span>}
+                        {human.timeLabel && <span className="u5-mono">{human.timeLabel}</span>}
                       </div>
                       {rec.error && !expanded && (
                         <div className="mt-1 line-clamp-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">
@@ -157,9 +170,7 @@ export function AIAuditFeedPanel({
                       </span>
                       <span className="u5-mono text-[var(--u5-ink-3)]">{human.exactTime}</span>
                     </div>
-                    {rec.error && (
-                      <div className="break-all u5-mono text-[var(--u5-bad)]">{rec.error}</div>
-                    )}
+                    {rec.error && <div className="u5-mono break-all text-[var(--u5-bad)]">{rec.error}</div>}
                     <div className="flex items-center justify-end gap-3 pt-0.5">
                       <button
                         type="button"
@@ -176,6 +187,6 @@ export function AIAuditFeedPanel({
           })}
         </div>
       )}
-    </div>
+    </InstrumentPanel>
   );
 }

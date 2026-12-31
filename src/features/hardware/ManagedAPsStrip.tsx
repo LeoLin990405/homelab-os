@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
+import { IconRefresh as RefreshCw } from "../../components/v5/KubaiIcons";
 import { tr } from "../../i18n/index.ts";
 import { fetchManagedAPs, type ManagedAPItem } from "../../engine/api/controlPlaneApi";
+import {
+  ActionEmptyState,
+  InstrumentPanel,
+  InstrumentSkeleton,
+  SegmentedCapacityBar,
+  type TelemetryTone,
+} from "../../components/v5/UniFiPrimitives";
 
 function humanAuthBadge(ap: ManagedAPItem): { label: string; cls: string } {
   if (!ap.online) {
@@ -49,9 +57,11 @@ function humanUptime(sec?: number): string {
 export function ManagedAPsStrip({ refreshTrigger }: { refreshTrigger: number }) {
   const [aps, setAps] = useState<ManagedAPItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadErr, setLoadErr] = useState("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
     try {
       const res = await fetchManagedAPs();
       if (res?.ok && Array.isArray(res.aps)) {
@@ -62,48 +72,64 @@ export function ManagedAPsStrip({ refreshTrigger }: { refreshTrigger: number }) 
       setLoadErr(err instanceof Error ? err.message : tr("AP 实况读取失败"));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load, refreshTrigger]);
 
   if (!loading && aps.length === 0 && !loadErr) return null;
 
-  return (
-    <section className="u5-precision-card">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-baseline gap-2">
-          <span className="u5-sec-title">{tr("全屋无线 AP 实时状态")}</span>
-          <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("{0}/{1} 台在线", aps.filter((a) => a.online).length, aps.length)}
-          </span>
-        </div>
-        <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          {tr("信道与功率调优已交由 AI 通过官方 API 统一执行")}
-        </span>
-      </div>
+  const onlineCount = aps.filter((a) => a.online).length;
+  const panelTone: TelemetryTone =
+    aps.length === 0 ? (loadErr ? "bad" : "offline") : onlineCount === aps.length ? "ok" : onlineCount > 0 ? "warn" : "bad";
 
+  return (
+    <InstrumentPanel
+      title={tr("全屋无线 AP 实时状态")}
+      tone={panelTone}
+      badge={aps.length > 0 ? tr("{0}/{1} 台在线", onlineCount, aps.length) : undefined}
+      badgeTone={panelTone}
+      subtitle={tr("信道与功率调优已交由 AI 通过官方 API 统一执行")}
+      actions={
+        <button
+          type="button"
+          onClick={() => void load(true)}
+          disabled={refreshing}
+          className="u5-btn u5-btn-ghost u5-btn-sm inline-flex items-center gap-1"
+          aria-label={tr("刷新 AP 状态")}
+        >
+          <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
+          <span>{tr("刷新")}</span>
+        </button>
+      }
+    >
       {loadErr && aps.length === 0 ? (
-        <div className="py-3 text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{loadErr}</div>
+        <ActionEmptyState
+          title={tr("AP 实况读取失败")}
+          detail={loadErr}
+          actionLabel={tr("重试")}
+          onAction={() => void load(true)}
+        />
       ) : loading && aps.length === 0 ? (
-        <div className="grid grid-cols-1 gap-4 py-2 lg:grid-cols-3 lg:gap-6">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="flex flex-col gap-2">
-              <span className="u5-skel-line w-36" />
-              <span className="u5-skel-line h-12 w-full rounded-[var(--u5-r-sm)]" />
-            </div>
+            <InstrumentSkeleton key={i} lines={3} minHeightClass="min-h-[124px]" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-[var(--u5-hairline)]">
-          {aps.map((ap, idx) => {
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          {aps.map((ap) => {
             const badge = humanAuthBadge(ap);
-            const padCls = idx === 0 ? "lg:pr-5" : idx === aps.length - 1 ? "lg:pl-5" : "lg:px-5";
             const uptime = humanUptime(ap.uptimeSec);
+            const memPct = typeof ap.memUsagePct === "number" && ap.memUsagePct > 0 ? Math.min(100, Math.round(ap.memUsagePct)) : null;
             return (
-              <div key={ap.id} className={`flex min-w-0 flex-col gap-2.5 ${padCls}`}>
+              <div
+                key={ap.id}
+                className="flex min-w-0 flex-col justify-between gap-2.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/40 p-3"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -126,7 +152,7 @@ export function ManagedAPsStrip({ refreshTrigger }: { refreshTrigger: number }) 
                 </div>
 
                 {ap.radios && ap.radios.length > 0 ? (
-                  <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/65 px-3 py-2 text-[length:var(--u5-fs-xs)]">
+                  <div className="flex flex-col gap-1.5 rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 py-2 text-[length:var(--u5-fs-xs)]">
                     {ap.radios.map((r) => (
                       <div key={r.wifiIndex} className="flex items-center justify-between gap-2">
                         <span className="u5-mono flex items-center gap-1.5 font-medium text-[var(--u5-ink)]">
@@ -146,21 +172,43 @@ export function ManagedAPsStrip({ refreshTrigger }: { refreshTrigger: number }) 
                     ))}
                   </div>
                 ) : (
-                  <div className="rounded-[var(--u5-r-sm)] bg-[var(--u5-subtle)]/70 px-3 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+                  <div className="rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)]/80 px-2.5 py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
                     {ap.driver === "openwrt-ssh"
-                      ? tr("主 AP 射频数据已并入下方射频与频谱分析表")
+                      ? tr("网关无线射频数据已并入下方射频与频谱分析表")
                       : ap.error || tr("暂未获取到射频明细")}
                   </div>
                 )}
 
+                {memPct != null && (
+                  <SegmentedCapacityBar
+                    total={100}
+                    heightClass="h-1.5"
+                    segments={[
+                      {
+                        id: "mem",
+                        label: tr("内存"),
+                        value: memPct,
+                        tone: memPct >= 85 ? "bad" : memPct >= 70 ? "warn" : "blue",
+                        displayValue: `${memPct}%`,
+                      },
+                      {
+                        id: "free",
+                        label: tr("空闲"),
+                        value: Math.max(0, 100 - memPct),
+                        tone: "offline",
+                        displayValue: `${Math.max(0, 100 - memPct)}%`,
+                      },
+                    ]}
+                  />
+                )}
+
                 <div className="u5-mono flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                   <span>
-                    {typeof ap.memUsagePct === "number" && ap.memUsagePct > 0
-                      ? tr("内存 {0}%", Math.round(ap.memUsagePct))
-                      : ""}
                     {typeof ap.cpuLoad === "number" && ap.cpuLoad > 0
-                      ? tr(" · 负载 {0}", ap.cpuLoad.toFixed(2))
-                      : ""}
+                      ? tr("负载 {0}", ap.cpuLoad.toFixed(2))
+                      : memPct != null
+                        ? tr("内存占用 {0}%", memPct)
+                        : ""}
                   </span>
                   <span>{uptime || (ap.online ? tr("状态正常") : tr("等待重连"))}</span>
                 </div>
@@ -169,6 +217,6 @@ export function ManagedAPsStrip({ refreshTrigger }: { refreshTrigger: number }) 
           })}
         </div>
       )}
-    </section>
+    </InstrumentPanel>
   );
 }

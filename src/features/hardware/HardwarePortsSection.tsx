@@ -5,11 +5,15 @@ import { DeviceIcon } from "../../components/DeviceIcon";
 import { N150Chassis, type Perspective } from "../../components/N150Chassis";
 import { FrontInspector, FrontPorts } from "../../components/N150ChassisTwin";
 import {
+  ActionEmptyState,
   DualAreaChart,
   InsetKeyValueRow,
+  InstrumentPanel,
   PortSocketSvg,
+  SegmentedCapacityBar,
   fmtCompactRate,
   fmtUptimeZh,
+  type CapacitySegment,
 } from "../../components/v5/UniFiPrimitives";
 
 // Linux reports counters at the gateway. On a LAN port the client is the sender of RX.
@@ -68,18 +72,16 @@ export function HardwarePortsSection({
       ? activePortChart.labels
       : ["-12m", "-6m", tr("现在")];
 
+  const upPortsCount = ports.filter((p) => p.status.startsWith("up")).length;
+
   return (
-    <section className="u5-m-card flex flex-col gap-3.5 p-4 lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:p-0 lg:!shadow-none">
-      {!compact && (
-        <div className="flex flex-col gap-0.5">
-          <span className="whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-            {snap.router.model || "HomeLab"}
-          </span>
-          <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {snap.router.cpuModel} / {snap.router.osVersion}
-          </div>
-        </div>
-      )}
+    <InstrumentPanel
+      title={snap.router.model || "HomeLab"}
+      subtitle={!compact ? `${snap.router.cpuModel} / ${snap.router.osVersion}` : undefined}
+      tone={upPortsCount > 0 ? "ok" : "offline"}
+      badge={ports.length > 0 ? tr("{0}/{1} 口在线", upPortsCount, ports.length) : undefined}
+      badgeTone={upPortsCount > 0 ? "ok" : "offline"}
+    >
 
       <div className="u5-n150-stage relative flex h-[210px] w-full items-center justify-center overflow-hidden sm:h-[250px] lg:h-[260px] [&_.bk-drawing]:!my-0 [&_.bk-drawing]:shrink-0">
         <N150Chassis
@@ -234,13 +236,14 @@ export function HardwarePortsSection({
               </div>
             </>
           ) : (
-            <div className="flex h-[128px] items-center justify-center rounded-[var(--u5-r-panel)] bg-[var(--u5-subtle)] text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-              {tr("该端口暂无历史流量采样")}
-            </div>
+            <ActionEmptyState
+              title={tr("该端口暂无历史流量采样")}
+              detail={tr("网关将在下一采样周期自动补全端口吞吐趋势")}
+            />
           )}
         </div>
       )}
-    </section>
+    </InstrumentPanel>
   );
 }
 
@@ -257,6 +260,16 @@ export function PortLinkTableSection({
   compact: boolean;
   onSelectPort: (id: string) => void;
 }) {
+  const upCount = ports.filter((p) => p.status.startsWith("up")).length;
+  const count25g = ports.filter((p) => p.status === "up-2.5g").length;
+  const count1g = ports.filter((p) => p.status === "up-1g").length;
+  const countDown = Math.max(0, ports.length - count25g - count1g);
+  const linkSegments: CapacitySegment[] = [
+    ...(count25g > 0 ? [{ id: "2.5g", label: "2.5G", value: count25g, tone: "blue" as const, displayValue: tr("{0} 口", count25g) }] : []),
+    ...(count1g > 0 ? [{ id: "1g", label: "1G", value: count1g, tone: "ok" as const, displayValue: tr("{0} 口", count1g) }] : []),
+    ...(countDown > 0 ? [{ id: "down", label: tr("未连接"), value: countDown, tone: "offline" as const, displayValue: tr("{0} 口", countDown) }] : []),
+  ];
+
   return (
     <>
       {compact && (
@@ -286,13 +299,16 @@ export function PortLinkTableSection({
         </section>
       )}
 
-      <section className="hidden lg:block [container-type:inline-size]">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="u5-sec-title">{tr("物理网口链路详情")}</span>
-          <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-            {tr("{0}/{1} 口在线", ports.filter((p) => p.status.startsWith("up")).length, ports.length)}
-          </span>
-        </div>
+      <InstrumentPanel
+        title={tr("物理网口链路详情")}
+        tone={upCount > 0 ? "ok" : "offline"}
+        badge={tr("{0}/{1} 口在线", upCount, ports.length)}
+        badgeTone={upCount > 0 ? "ok" : "offline"}
+        className="hidden lg:flex [container-type:inline-size]"
+      >
+        {ports.length > 0 && (
+          <SegmentedCapacityBar total={ports.length} segments={linkSegments} heightClass="h-1.5" />
+        )}
         <table className="u5-table u5-port-links whitespace-nowrap">
           <thead>
             <tr>
@@ -343,7 +359,7 @@ export function PortLinkTableSection({
             ))}
           </tbody>
         </table>
-      </section>
+      </InstrumentPanel>
     </>
   );
 }

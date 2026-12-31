@@ -9,6 +9,12 @@ import {
   type TerminalHostItem,
 } from "../../engine/api/controlPlaneApi";
 import { safeLocalGet, safeLocalSet } from "../../lib/storage";
+import {
+  ActionEmptyState,
+  InstrumentPanel,
+  InstrumentSkeleton,
+  KpiMetricTile,
+} from "../../components/v5/UniFiPrimitives";
 import { DESKTOP_HUB_TAB_ID, PortalSidebar } from "./PortalSidebar";
 import { PortalTerminalPane } from "./PortalTerminalPane";
 import { RemoteDesktopView } from "./RemoteDesktopView";
@@ -157,7 +163,7 @@ function PortalTabBar({
                 type="button"
                 aria-label={tr("关闭标签")}
                 onClick={() => onCloseTab(id)}
-                className="ml-0.5 rounded px-1 text-[var(--u5-ink-3)] hover:bg-[var(--u5-subtle)] hover:text-[var(--u5-ink)]"
+                className="ml-0.5 rounded-[var(--u5-r-xs)] px-1 text-[var(--u5-ink-3)] hover:bg-[var(--u5-subtle)] hover:text-[var(--u5-ink)]"
               >
                 ×
               </button>
@@ -204,6 +210,102 @@ function PortalTabBar({
           </a>
         </div>
       )}
+    </div>
+  );
+}
+
+function PortalEmptyStage({
+  apps,
+  termHosts,
+  desktopHosts,
+  loading,
+  err,
+  sidebarOpen,
+  onOpenSidebar,
+  onRefresh,
+  onQuickOpen,
+}: {
+  apps: PortalAppItem[];
+  termHosts: TerminalHostItem[];
+  desktopHosts: DesktopHostItem[];
+  loading: boolean;
+  err: string;
+  sidebarOpen: boolean;
+  onOpenSidebar: () => void;
+  onRefresh: () => void;
+  onQuickOpen: () => void;
+}) {
+  const onlineApps = apps.filter((a) => a.online).length;
+  const onlineTerms = termHosts.filter((h) => h.online).length;
+  const onlineDesktops = desktopHosts.filter((d) => d.online).length;
+  const hasAnyTarget = apps.length > 0 || termHosts.length > 0 || desktopHosts.length > 0;
+
+  return (
+    <div className="u5-pane-scroll flex h-full items-center justify-center p-6">
+      <div className="w-full max-w-[760px]">
+        {loading ? (
+          <InstrumentSkeleton lines={4} minHeightClass="min-h-[180px]" />
+        ) : (
+          <InstrumentPanel
+            title={tr("统一系统与远控工作台")}
+            subtitle={tr("支持飞牛 NAS、OpenWrt、K3s 网页控制台、免密 SSH 终端与 CrossDesk 桌面多标签保活切换")}
+            tone={err ? "bad" : onlineApps + onlineTerms + onlineDesktops > 0 ? "ok" : "offline"}
+            badge={tr("保活多标签舞台")}
+            badgeTone="blue"
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <KpiMetricTile
+                label={tr("Web 控制台")}
+                value={onlineApps}
+                unit={`/ ${apps.length}`}
+                tone={onlineApps > 0 ? "ok" : "offline"}
+                detail={tr("支持同源反代与直连切换")}
+              />
+              <KpiMetricTile
+                label={tr("免密 SSH 终端")}
+                value={onlineTerms}
+                unit={`/ ${termHosts.length}`}
+                tone={onlineTerms > 0 ? "blue" : "offline"}
+                detail={tr("Tailscale 免密直连通道")}
+              />
+              <KpiMetricTile
+                label={tr("CrossDesk 桌面")}
+                value={onlineDesktops}
+                unit={`/ ${desktopHosts.length}`}
+                tone={onlineDesktops > 0 ? "ok" : "offline"}
+                detail={tr("双路 GUI 远控态势")}
+              />
+            </div>
+
+            <ActionEmptyState
+              title={err ? tr("加载系统目录失败") : tr("在左侧选择任意系统、免密终端或远程桌面")}
+              detail={
+                err
+                  ? err
+                  : tr("已打开的页面与终端会保持后台连接，切换标签不会丢失当前会话。")
+              }
+              actionLabel={
+                err
+                  ? tr("重新加载")
+                  : !sidebarOpen
+                    ? tr("展开系统列表")
+                    : hasAnyTarget
+                      ? tr("快速打开首选入口")
+                      : tr("刷新目录")
+              }
+              onAction={
+                err
+                  ? onRefresh
+                  : !sidebarOpen
+                    ? onOpenSidebar
+                    : hasAnyTarget
+                      ? onQuickOpen
+                      : onRefresh
+              }
+            />
+          </InstrumentPanel>
+        )}
+      </div>
     </div>
   );
 }
@@ -381,6 +483,20 @@ export function SystemPortalView({
     [activeId, onSelectAppId],
   );
 
+  const handleQuickOpen = useCallback(() => {
+    const firstApp = catalog.apps.find((a) => a.online) ?? catalog.apps[0];
+    if (firstApp) {
+      openWebTab(firstApp.id);
+      return;
+    }
+    const firstTerm = catalog.termHosts.find((h) => h.online) ?? catalog.termHosts[0];
+    if (firstTerm) {
+      openTermTab(firstTerm.id);
+      return;
+    }
+    if (catalog.desktopHosts.length > 0) openDesktopTab();
+  }, [catalog.apps, catalog.termHosts, catalog.desktopHosts, openWebTab, openTermTab, openDesktopTab]);
+
   const activeApp =
     activeId && !isTermTab(activeId) && !isDesktopTab(activeId) ? appById.get(activeId) ?? null : null;
   const getMode = (app: PortalAppItem): EmbedMode => tabPrefs.modes[app.id] ?? resolveDefaultMode(app);
@@ -434,17 +550,19 @@ export function SystemPortalView({
           }
         />
 
-        {/* Keep-Alive Unified Workspace Stage (Web + Terminal + Remote Desktop) */}
         <div className="relative flex-1 overflow-hidden bg-[var(--u5-canvas)]">
           {openIds.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-              <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-                {tr("在左侧选择任意系统、免密终端或远程桌面")}
-              </div>
-              <p className="max-w-md text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                {tr("支持飞牛 NAS、OpenWrt、K3s 网页控制台、免密 SSH 终端与 CrossDesk 桌面多标签保活切换。")}
-              </p>
-            </div>
+            <PortalEmptyStage
+              apps={catalog.apps}
+              termHosts={catalog.termHosts}
+              desktopHosts={catalog.desktopHosts}
+              loading={catalog.loading}
+              err={catalog.err}
+              sidebarOpen={sidebarOpen}
+              onOpenSidebar={() => setSidebarOpen(true)}
+              onRefresh={loadCatalog}
+              onQuickOpen={handleQuickOpen}
+            />
           ) : (
             openIds.map((id) => {
               const isVisible = activeId === id;
@@ -478,7 +596,7 @@ export function SystemPortalView({
                   key={`${id}:${mode}:${seed}`}
                   title={app.name}
                   src={src}
-                  className={`h-full w-full border-0 bg-white ${isVisible ? "block" : "hidden"}`}
+                  className={`h-full w-full border-0 bg-[var(--u5-surface)] ${isVisible ? "block" : "hidden"}`}
                   allow="clipboard-read; clipboard-write; fullscreen"
                 />
               );

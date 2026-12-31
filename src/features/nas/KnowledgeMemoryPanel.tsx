@@ -3,6 +3,13 @@ import { tr } from "../../i18n/index.ts";
 import type { SpokeKnowledgeSnapshot, SpokeVectorWorkflowStatus } from "../../types/network";
 import { runControlPlaneAction } from "../../engine/api/controlPlaneApi";
 import { ModernTooltip, notify } from "../../components/ui/RadixPrimitives";
+import {
+  ActionEmptyState,
+  InstrumentPanel,
+  KpiMetricTile,
+  PrecisionGauge,
+  SegmentedCapacityBar,
+} from "../../components/v5/UniFiPrimitives";
 
 function fmtInt(n?: number): string {
   if (typeof n !== "number") return "-";
@@ -39,33 +46,6 @@ function healthTone(raw?: string, fallbackOk?: boolean): { dot: string; text: st
     return { dot: "bg-[var(--u5-warn)]", text: "text-[var(--u5-warn)]" };
   }
   return { dot: "bg-[var(--u5-ok)]", text: "text-[var(--u5-ok)]" };
-}
-
-function CoverageRing({ pct }: { pct: number }) {
-  const clamped = Math.max(0, Math.min(100, pct));
-  const r = 20;
-  const circ = 2 * Math.PI * r;
-  const dash = (clamped / 100) * circ;
-  return (
-    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
-      <svg viewBox="0 0 48 48" className="h-12 w-12 -rotate-90" aria-hidden="true">
-        <circle cx="24" cy="24" r={r} fill="none" stroke="var(--u5-hairline)" strokeWidth="3.2" />
-        <circle
-          cx="24"
-          cy="24"
-          r={r}
-          fill="none"
-          stroke={clamped >= 95 ? "var(--u5-ok)" : "var(--u5-warn)"}
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeDasharray={`${dash.toFixed(1)} ${circ.toFixed(1)}`}
-        />
-      </svg>
-      <span className="u5-mono absolute text-[length:var(--u5-fs-xs)] font-semibold text-[var(--u5-ink)]">
-        {Math.round(clamped)}%
-      </span>
-    </div>
-  );
 }
 
 function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
@@ -129,7 +109,7 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
                   : tr("嵌入算力节点离线，待恢复后自动补齐未完成向量");
               return (
                 <ModernTooltip key={emb.id || emb.label} content={embTip}>
-                  <span className={`u5-badge cursor-help ${tone}`}>
+                  <span className={`u5-badge u5-mono cursor-help ${tone}`}>
                     {emb.label || emb.id}
                     {emb.online && typeof emb.latencyMs === "number"
                       ? ` · ${emb.latencyMs.toFixed(0)}ms`
@@ -148,7 +128,7 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
                   : tr("主嵌入引擎当前离线，无法生成新向量")
               }
             >
-              <span className={`u5-badge cursor-help ${wf.embedder.online ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"}`}>
+              <span className={`u5-badge u5-mono cursor-help ${wf.embedder.online ? "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]" : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"}`}>
                 {wf.embedder.label || wf.embedder.id}
                 {typeof wf.embedder.latencyMs === "number" ? ` · ${wf.embedder.latencyMs.toFixed(0)}ms` : ""}
               </span>
@@ -175,10 +155,11 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {wf.sources.map((src) => {
             const pct = src.total > 0 ? Math.min(100, Math.round((src.indexed * 100) / src.total)) : 0;
+            const total = Math.max(1, src.total);
             return (
               <div
                 key={src.id}
-                className="flex flex-col gap-1.5 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/60 px-3 py-2.5 text-[length:var(--u5-fs-xs)]"
+                className="flex flex-col gap-2 rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/55 px-3 py-2.5 text-[length:var(--u5-fs-xs)]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-[var(--u5-ink)]">
@@ -188,13 +169,27 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
                     {fmtInt(src.indexed)} / {fmtInt(src.total)} ({pct}%)
                   </span>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--u5-hairline)]">
-                  <div
-                    className="h-full rounded-full bg-[var(--u5-blue)] transition-[width] duration-300 ease-out"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2 text-[var(--u5-ink-3)]">
+                <SegmentedCapacityBar
+                  total={total}
+                  heightClass="h-2"
+                  segments={[
+                    {
+                      id: "indexed",
+                      label: tr("已向量化"),
+                      value: src.indexed,
+                      tone: "blue",
+                      displayValue: fmtInt(src.indexed),
+                    },
+                    {
+                      id: "pending",
+                      label: tr("待增量处理"),
+                      value: Math.max(0, src.pending),
+                      tone: src.pending > 0 ? "warn" : "offline",
+                      displayValue: fmtInt(src.pending),
+                    },
+                  ]}
+                />
+                <div className="u5-mono flex items-center justify-between gap-2 text-[var(--u5-ink-3)]">
                   <span>{tr("待增量处理 {0} 篇", fmtInt(src.pending))}</span>
                   <span>
                     {src.upsertedLastRun
@@ -265,16 +260,12 @@ export function KnowledgeMemoryPanel({
   };
 
   return (
-    <section className="u5-precision-card u5-cq-pane flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[length:var(--u5-fs-lg)] font-semibold tracking-tight text-[var(--u5-ink)]">
-            {tr("知识库与记忆库看板")}
-          </span>
-          <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {tr("仅观测文档规模、向量覆盖率与算力流水线状态，不传输私密正文")}
-          </span>
-        </div>
+    <InstrumentPanel
+      title={tr("知识库与记忆库看板")}
+      subtitle={tr("仅观测文档规模、向量覆盖率与算力流水线状态，不传输私密正文")}
+      tone={mem?.available && qmd?.available ? "ok" : "warn"}
+      className="u5-cq-pane"
+      actions={
         <button
           type="button"
           disabled={busy}
@@ -283,9 +274,43 @@ export function KnowledgeMemoryPanel({
         >
           {busy ? tr("刷新中…") : tr("刷新")}
         </button>
-      </div>
+      }
+    >
+      {errMsg && (
+        <ActionEmptyState
+          title={tr("状态刷新异常")}
+          detail={errMsg}
+          actionLabel={tr("重试")}
+          onAction={() => void refreshNow()}
+        />
+      )}
 
-      {errMsg && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{errMsg}</div>}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <KpiMetricTile
+          label={tr("有效记忆")}
+          value={fmtInt(mem?.memories)}
+          tone={mem?.available ? "blue" : "warn"}
+          detail={tr("待审候选 {0}", fmtInt(mem?.pendingCandidates))}
+        />
+        <KpiMetricTile
+          label={tr("活跃文档")}
+          value={fmtInt(qmd?.activeDocs)}
+          tone={qmd?.available ? "ok" : "bad"}
+          detail={tr("索引体积 {0}", fmtSizeMB(qmd?.indexSizeMb))}
+        />
+        <KpiMetricTile
+          label={tr("Qdrant 记忆点位")}
+          value={fmtInt(qdrant?.points)}
+          tone={qdrant?.online ? "ok" : "bad"}
+          detail={humanHealthWord(qdrant?.status, qdrant?.online)}
+        />
+        <KpiMetricTile
+          label={tr("LanceDB 切片")}
+          value={fmtInt(lance?.chunks)}
+          tone={lance?.online && lance?.ollamaOk ? "blue" : "warn"}
+          detail={lance ? tr("{0} 篇 · {1}", fmtInt(lance.sources), fmtSizeMB(lance.diskMb)) : "-"}
+        />
+      </div>
 
       <div className="u5-knowledge-grid">
         <div className="u5-knowledge-col flex flex-col justify-between gap-3">
@@ -306,21 +331,6 @@ export function KnowledgeMemoryPanel({
               {mem.error}
             </div>
           )}
-
-          <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-            <div>
-              <div className="whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("有效记忆")}</div>
-              <div className="u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-none text-[var(--u5-ink)]">
-                {fmtInt(mem?.memories)}
-              </div>
-            </div>
-            <div>
-              <div className="whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("待审候选")}</div>
-              <div className={`u5-mono text-[length:var(--u5-fs-lg)] font-semibold leading-tight ${(mem?.pendingCandidates ?? 0) > 100 ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink)]"}`}>
-                {fmtInt(mem?.pendingCandidates)}
-              </div>
-            </div>
-          </div>
 
           <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-2.5 text-[length:var(--u5-fs-xs)]">
             <div className="flex justify-between gap-2">
@@ -361,40 +371,28 @@ export function KnowledgeMemoryPanel({
             <span className="shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{qmd?.builtOn || "—"}</span>
           </div>
 
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="whitespace-nowrap text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("活跃文档")}</div>
-              <div className="truncate u5-mono text-[length:var(--u5-fs-hero)] font-semibold leading-none text-[var(--u5-ink)]">
-                {fmtInt(qmd?.activeDocs)}
-              </div>
+          <ModernTooltip
+            content={tr(
+              "语义向量覆盖率 {0}%：已有 {1} 篇文档完成嵌入，待补 {2} 篇",
+              typeof qmd?.coveragePct === "number" ? qmd.coveragePct.toFixed(1) : "0",
+              fmtInt(qmd?.vectorDocs),
+              fmtInt(qmd?.missingVectors),
+            )}
+          >
+            <div className="cursor-help">
+              <PrecisionGauge
+                label={tr("向量覆盖率")}
+                value={qmd?.coveragePct ?? 0}
+                max={100}
+                unit="%"
+                displayValue={typeof qmd?.coveragePct === "number" ? qmd.coveragePct.toFixed(1) : "0.0"}
+                sublabel={tr("已向量化 {0} · 待补 {1}", fmtInt(qmd?.vectorDocs), fmtInt(qmd?.missingVectors))}
+                tone={(qmd?.coveragePct ?? 0) >= 95 ? "ok" : "warn"}
+              />
             </div>
-            <ModernTooltip
-              content={tr(
-                "语义向量覆盖率 {0}%：已有 {1} 篇文档完成嵌入，待补 {2} 篇",
-                typeof qmd?.coveragePct === "number" ? qmd.coveragePct.toFixed(1) : "0",
-                fmtInt(qmd?.vectorDocs),
-                fmtInt(qmd?.missingVectors),
-              )}
-            >
-              <div className="cursor-help">
-                <CoverageRing pct={qmd?.coveragePct ?? 0} />
-              </div>
-            </ModernTooltip>
-          </div>
+          </ModernTooltip>
 
           <div className="flex flex-col gap-1.5 border-t border-[var(--u5-hairline)] pt-2.5 text-[length:var(--u5-fs-xs)]">
-            <div className="flex justify-between gap-2">
-              <span className="text-[var(--u5-ink-3)]">{tr("已向量化 / 待补向量")}</span>
-              <span className="u5-mono text-[var(--u5-ink-2)]">
-                {fmtInt(qmd?.vectorDocs)} / {fmtInt(qmd?.missingVectors)}
-              </span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-[var(--u5-ink-3)]">{tr("向量覆盖率")}</span>
-              <span className="u5-mono text-[var(--u5-ok)]">
-                {typeof qmd?.coveragePct === "number" ? `${qmd.coveragePct.toFixed(1)}%` : "-"}
-              </span>
-            </div>
             <div className="flex justify-between gap-2">
               <span className="text-[var(--u5-ink-3)]">{tr("索引体积")}</span>
               <span className="u5-mono text-[var(--u5-ink-2)]">{fmtSizeMB(qmd?.indexSizeMb)}</span>
@@ -403,7 +401,7 @@ export function KnowledgeMemoryPanel({
               <ModernTooltip content={tr("当前对外提供检索服务的不可变索引发布代次（Served Generation）")}>
                 <span className="cursor-help text-[var(--u5-ink-3)]">{tr("索引代次")}</span>
               </ModernTooltip>
-              <span className="truncate u5-mono text-[var(--u5-ink-2)]">{qmd?.generation || "-"}</span>
+              <span className="u5-mono truncate text-[var(--u5-ink-2)]">{qmd?.generation || "-"}</span>
             </div>
           </div>
         </div>
@@ -429,7 +427,7 @@ export function KnowledgeMemoryPanel({
                   <div className="truncate text-[var(--u5-ink-3)]">{tr("记忆语义召回集合")}</div>
                 </div>
               </div>
-              <div className="shrink-0 text-right u5-mono">
+              <div className="u5-mono shrink-0 text-right">
                 <div className="text-[length:var(--u5-fs-lg)] font-semibold text-[var(--u5-ink)]">{fmtInt(qdrant?.points)}</div>
                 <div className={qdrant?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}>
                   {humanHealthWord(qdrant?.status, qdrant?.online)}
@@ -454,7 +452,7 @@ export function KnowledgeMemoryPanel({
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 text-right u5-mono">
+              <div className="u5-mono shrink-0 text-right">
                 <div className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
                   {lance ? tr("{0} 篇 / {1} 片", fmtInt(lance.sources), fmtInt(lance.chunks)) : "-"}
                 </div>
@@ -468,6 +466,6 @@ export function KnowledgeMemoryPanel({
       </div>
 
       {wf && <VectorWorkflowStrip wf={wf} />}
-    </section>
+    </InstrumentPanel>
   );
 }
