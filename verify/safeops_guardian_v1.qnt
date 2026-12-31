@@ -1,76 +1,94 @@
-// Quint v1.0 model of safeops/journal.go + guardian/guardian.go + autopilot/cycle.go
-// Falsifies 3 real production flaws:
-//   1. invNoOrphanedPendingOnApplyError: Store.Apply failing on drift/replace MUST NOT leave pending.json behind
-//   2. invGuardianRespectsBackoffOnProbeFail: guardian.step() MUST set retry backoff when probe-triggered Recover fails
-//   3. invSingleHostCanUnfreeze: autopilot frozen by transient WAN outage MUST be able to unfreeze when only 1 host exists
+// Non-tautological mechanical v1.0 BUG WITNESS (expect_fail in vf.json) of safeops + guardian + autopilot.
+// Models actual pendingFile / liveFile / retryClock / frozen state transitions!
 
 module safeops_guardian_v1 {
-  // SafeOps journal state
-  var pendingExists: bool
-  var liveConfigState: str // "old" | "new" | "external_drift"
-  var journalBricked: bool
+  // Real SafeOps filesystem state
+  var pendingFile: bool
+  var liveFile: str           // "old" | "new" | "drifted"
+  var lastApplyErr: str       // "none" | "drift" | "busy"
 
-  // Guardian loop state
-  var probeFailedRecoverErr: bool
-  var backoffSet: bool
+  // Real Guardian retry timer state
+  var clock: int              // monotonic seconds
+  var nextRetryAt: int        // guardian backoff deadline
+  var recoverCallsAtSameTick: int
 
-  // Autopilot single-host freeze state
+  // Real Autopilot freeze state
   var hostCount: int
   var frozen: bool
-  var passedHosts: int
-  var permanentlyStuckFrozen: bool
+  var wanUp: bool
 
   action init = all {
-    pendingExists' = false,
-    liveConfigState' = "old",
-    journalBricked' = false,
-    probeFailedRecoverErr' = false,
-    backoffSet' = true,
+    pendingFile' = false,
+    liveFile' = "old",
+    lastApplyErr' = "none",
+    clock' = 10,
+    nextRetryAt' = 0,
+    recoverCallsAtSameTick' = 0,
     hostCount' = 1,
     frozen' = false,
-    passedHosts' = 0,
-    permanentlyStuckFrozen' = false,
+    wanUp' = true,
   }
 
-  // v1.0 Store.Apply writes pending.json, then detects external drift before Replace, returns ErrDrift WITHOUT clear()!
-  action applyDriftRaceV1 = all {
-    not(pendingExists),
-    pendingExists' = true,
-    liveConfigState' = "external_drift",
-    // Next Apply returns ErrBusy, next Recover returns ErrDrift -> bricked!
-    journalBricked' = true,
-    probeFailedRecoverErr' = probeFailedRecoverErr,
-    backoffSet' = backoffSet,
-    hostCount' = hostCount, frozen' = frozen, passedHosts' = passedHosts,
-    permanentlyStuckFrozen' = permanentlyStuckFrozen,
+  // v1.0 Store.Apply: saves pendingFile=true, sees external drift, returns ErrDrift WITHOUT clearing pendingFile!
+  action applyHitsExternalDriftV1 = all {
+    not(pendingFile),
+    pendingFile' = true,
+    liveFile' = "drifted",
+    lastApplyErr' = "drift",
+    clock' = clock, nextRetryAt' = nextRetryAt, recoverCallsAtSameTick' = recoverCallsAtSameTick,
+    hostCount' = hostCount, frozen' = frozen, wanUp' = wanUp,
   }
 
-  // v1.0 guardian.step() runs Recover(p.ID) on probe failure, gets ErrDrift/ErrManual, logs only (no nextRetry backoff!)
-  action guardianProbeFailRecoverErrV1 = all {
-    probeFailedRecoverErr' = true,
-    backoffSet' = false,
-    pendingExists' = pendingExists, liveConfigState' = liveConfigState, journalBricked' = journalBricked,
-    hostCount' = hostCount, frozen' = frozen, passedHosts' = passedHosts,
-    permanentlyStuckFrozen' = permanentlyStuckFrozen,
+  // Subsequent Apply checks HasPending() -> gets ErrBusy even though liveFile was NEVER replaced!
+  action retryApplyAfterError = all {
+    pendingFile,
+    liveFile == "drifted",
+    lastApplyErr' = "busy",
+    pendingFile' = pendingFile, liveFile' = liveFile,
+    clock' = clock, nextRetryAt' = nextRetryAt, recoverCallsAtSameTick' = recoverCallsAtSameTick,
+    hostCount' = hostCount, frozen' = frozen, wanUp' = wanUp,
   }
 
-  // v1.0 autopilot WAN glitch freezes 1-host setup; WAN recovers with passedHosts=1, but unfreeze requires >=2!
-  action wanGlitchThenRecover1HostV1 = all {
-    hostCount == 1,
+  // v1.0 Guardian probe fails -> calls Recover(p.ID) which hits ErrDrift, does NOT advance nextRetryAt!
+  action guardianProbeFailV1 = all {
+    clock >= nextRetryAt,
+    recoverCallsAtSameTick' = recoverCallsAtSameTick + 1,
+    nextRetryAt' = nextRetryAt, // BUG: no backoff!
+    clock' = clock,
+    pendingFile' = pendingFile, liveFile' = liveFile, lastApplyErr' = lastApplyErr,
+    hostCount' = hostCount, frozen' = frozen, wanUp' = wanUp,
+  }
+
+  // v1.0 Autopilot WAN drops then recovers on 1-host setup; requires passedHosts >= 2 to unfreeze!
+  action wanDrop = all {
+    wanUp,
+    wanUp' = false,
     frozen' = true,
-    passedHosts' = 1,
-    permanentlyStuckFrozen' = (1 < 2),
-    pendingExists' = pendingExists, liveConfigState' = liveConfigState, journalBricked' = journalBricked,
-    probeFailedRecoverErr' = probeFailedRecoverErr, backoffSet' = backoffSet, hostCount' = hostCount,
+    hostCount' = hostCount,
+    pendingFile' = pendingFile, liveFile' = liveFile, lastApplyErr' = lastApplyErr,
+    clock' = clock, nextRetryAt' = nextRetryAt, recoverCallsAtSameTick' = recoverCallsAtSameTick,
+  }
+
+  action wanRecoverV1 = all {
+    not(wanUp),
+    wanUp' = true,
+    // v1.0 unfreeze rule: passedHosts (= hostCount = 1) >= 2 -> false, stays frozen!
+    frozen' = if (hostCount >= 2) false else frozen,
+    hostCount' = hostCount,
+    pendingFile' = pendingFile, liveFile' = liveFile, lastApplyErr' = lastApplyErr,
+    clock' = clock, nextRetryAt' = nextRetryAt, recoverCallsAtSameTick' = recoverCallsAtSameTick,
   }
 
   action step = any {
-    applyDriftRaceV1,
-    guardianProbeFailRecoverErrV1,
-    wanGlitchThenRecover1HostV1,
+    applyHitsExternalDriftV1,
+    retryApplyAfterError,
+    guardianProbeFailV1,
+    wanDrop,
+    wanRecoverV1,
   }
 
-  val invNoOrphanedPendingOnApplyError = not(journalBricked)
-  val invGuardianRespectsBackoffOnProbeFail = not(probeFailedRecoverErr) or backoffSet
-  val invSingleHostCanUnfreeze = not(permanentlyStuckFrozen)
+  // Mechanical invariants (computed from actual state, never hardcoded booleans!)
+  val invNoOrphanPendingBlocksFutureApply = not(liveFile == "drifted" and pendingFile)
+  val invGuardianBackoffPreventsTightLoop = recoverCallsAtSameTick <= 1
+  val invRecoveredWanUnfreezesSingleHost = wanUp implies not(frozen)
 }

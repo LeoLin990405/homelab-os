@@ -214,6 +214,8 @@ func (m *Manager) CheckRateLimit(ip string, now time.Time) (blocked bool, retryA
 	return false, 0
 }
 
+const maxRateBuckets = 1024
+
 func (m *Manager) RecordLoginFailure(ip string, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -226,6 +228,28 @@ func (m *Manager) RecordLoginFailure(ip string, now time.Time) {
 	}
 	b := m.rateBuckets[ip]
 	if b == nil {
+		// Hard memory bound for low-RAM routers: evict oldest unlocked bucket before inserting beyond cap.
+		if len(m.rateBuckets) >= maxRateBuckets {
+			var evictKey string
+			var oldest time.Time
+			for k, v := range m.rateBuckets {
+				if now.Before(v.lockedUntil) {
+					continue // never evict an active lockout
+				}
+				last := time.Time{}
+				if len(v.fails) > 0 {
+					last = v.fails[len(v.fails)-1]
+				}
+				if evictKey == "" || last.Before(oldest) {
+					evictKey = k
+					oldest = last
+				}
+			}
+			if evictKey == "" {
+				return
+			}
+			delete(m.rateBuckets, evictKey)
+		}
 		b = &rateBucket{}
 		m.rateBuckets[ip] = b
 	}

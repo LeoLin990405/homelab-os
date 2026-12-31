@@ -8,6 +8,8 @@ func TestFormalVerificationSafeopsGuards(t *testing.T) {
 		"sshd: leo@pts/0",
 		"sshd [priv]",
 		"(sshd)",
+		`C:\Windows\System32\csrss.exe`,
+		`C:\Windows\sshd`,
 		"/usr/local/bin/homelab-fanctl",
 		"sing-box",
 		"mihomo",

@@ -1,156 +1,153 @@
-// Quint v2.0 model of Conductor sa-gpu-lease (gpu-arbiter.mjs)
-// Proves work-conserving light-job admission AND inode-verified mutual exclusion!
+// Quint v2.0 model of gpu-arbiter.mjs v3.0:
+// Models BOTH:
+//   1. Two concurrent stale-lock breakers (B & C) serialized by atomic breakLock + inode re-check
+//   2. Repeated light-job arrivals + H1 exit with residual-VRAM headroom reservation for H2!
 
 module gpu_arbiter_v2 {
   pure val MAX_VRAM = 32
-  pure val MAX_HEAVY = 1
 
-  var activeHeavy: int
-  var activeVram: int
-  var heavyWaiterQueued: bool
-  var lightAdmitted: bool
-  var lightBlockedByUnrunnableHeavy: bool
+  var h1Running: bool
+  var h2Waiting: bool
+  var h2Admitted: bool
+  var lightVram: int
 
-  // Each lock creation gets a unique monotonic inode ID (1, 2, 3, ...)
+  // Multi-actor TOCTOU-free lock state
   var nextIno: int
-  var lockFileIno: int          // 0 means no lock file exists
-  var lockFileOwner: str        // "none" | "A" | "B" | "C"
-  var aHeldIno: int
+  var lockIno: int            // 0 = absent, 1 = A's stale lock, >=2 = fresh lock
+  var breakLockOwner: str     // "none" | "B" | "C"
   var csHolders: Set[str]
-  var aPausedBeforeUnlink: bool
+  var bObservedIno: int
+  var cObservedIno: int
 
   action init = all {
-    activeHeavy' = 0,
-    activeVram' = 0,
-    heavyWaiterQueued' = false,
-    lightAdmitted' = false,
-    lightBlockedByUnrunnableHeavy' = false,
-    nextIno' = 1,
-    lockFileIno' = 0,
-    lockFileOwner' = "none",
-    aHeldIno' = 0,
+    h1Running' = true,
+    h2Waiting' = true,
+    h2Admitted' = false,
+    lightVram' = 0,
+    nextIno' = 2,
+    lockIno' = 1,
+    breakLockOwner' = "none",
     csHolders' = Set(),
-    aPausedBeforeUnlink' = false,
+    bObservedIno' = 0,
+    cObservedIno' = 0,
   }
 
-  action acquireH1 = all {
-    activeHeavy == 0,
-    activeHeavy' = 1,
-    activeVram' = 18,
-    heavyWaiterQueued' = heavyWaiterQueued,
-    lightAdmitted' = lightAdmitted,
-    lightBlockedByUnrunnableHeavy' = lightBlockedByUnrunnableHeavy,
-    nextIno' = nextIno, lockFileIno' = lockFileIno, lockFileOwner' = lockFileOwner,
-    aHeldIno' = aHeldIno, csHolders' = csHolders, aPausedBeforeUnlink' = aPausedBeforeUnlink,
+  // v3.0 starvation-free backfill: reserves H2's 26G residual headroom (lightVram + 2 + 26 <= 32)
+  action admitLightReserved = all {
+    not(h2Admitted),
+    (if (h1Running) 18 else 0) + lightVram + 2 <= MAX_VRAM,
+    (if (h2Waiting) lightVram + 2 + 26 <= MAX_VRAM else true),
+    lightVram' = lightVram + 2,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted,
+    nextIno' = nextIno, lockIno' = lockIno, breakLockOwner' = breakLockOwner,
+    csHolders' = csHolders, bObservedIno' = bObservedIno, cObservedIno' = cObservedIno,
   }
 
-  action enqueueH2 = all {
-    activeHeavy == 1,
-    not(heavyWaiterQueued),
-    heavyWaiterQueued' = true,
-    activeHeavy' = activeHeavy, activeVram' = activeVram,
-    lightAdmitted' = lightAdmitted, lightBlockedByUnrunnableHeavy' = lightBlockedByUnrunnableHeavy,
-    nextIno' = nextIno, lockFileIno' = lockFileIno, lockFileOwner' = lockFileOwner,
-    aHeldIno' = aHeldIno, csHolders' = csHolders, aPausedBeforeUnlink' = aPausedBeforeUnlink,
+  action exitLight = all {
+    lightVram >= 2,
+    lightVram' = lightVram - 2,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted,
+    nextIno' = nextIno, lockIno' = lockIno, breakLockOwner' = breakLockOwner,
+    csHolders' = csHolders, bObservedIno' = bObservedIno, cObservedIno' = cObservedIno,
   }
 
-  // v2.0 work-conserving rule: H2 is heavy=true & activeHeavy==1 => H2 is NOT currently admissible,
-  // so light job L (2 GB, heavy=false) IS admitted immediately!
-  action attemptLightV2 = all {
-    activeHeavy == 1,
-    not(lightAdmitted),
-    activeVram + 2 <= MAX_VRAM,
-    heavyWaiterQueued,
-    val h2Admissible = (activeHeavy < MAX_HEAVY) and (activeVram + 26 <= MAX_VRAM)
-    all {
-      lightBlockedByUnrunnableHeavy' = h2Admissible,
-      lightAdmitted' = not(h2Admissible),
-      activeVram' = if (not(h2Admissible)) activeVram + 2 else activeVram,
-      activeHeavy' = activeHeavy,
-      heavyWaiterQueued' = heavyWaiterQueued,
-      nextIno' = nextIno, lockFileIno' = lockFileIno, lockFileOwner' = lockFileOwner,
-      aHeldIno' = aHeldIno, csHolders' = csHolders, aPausedBeforeUnlink' = aPausedBeforeUnlink,
-    }
+  action exitH1 = all {
+    h1Running,
+    h1Running' = false,
+    h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
+    nextIno' = nextIno, lockIno' = lockIno, breakLockOwner' = breakLockOwner,
+    csHolders' = csHolders, bObservedIno' = bObservedIno, cObservedIno' = cObservedIno,
   }
 
-  action lockA = all {
-    lockFileIno == 0,
-    not(csHolders.contains("A")),
-    lockFileIno' = nextIno,
-    aHeldIno' = nextIno,
+  action admitH2 = all {
+    not(h1Running),
+    h2Waiting,
+    lightVram + 26 <= MAX_VRAM,
+    h2Waiting' = false,
+    h2Admitted' = true,
+    h1Running' = h1Running, lightVram' = lightVram,
+    nextIno' = nextIno, lockIno' = lockIno, breakLockOwner' = breakLockOwner,
+    csHolders' = csHolders, bObservedIno' = bObservedIno, cObservedIno' = cObservedIno,
+  }
+
+  action observeStaleB = all {
+    lockIno == 1, bObservedIno == 0,
+    bObservedIno' = lockIno,
+    cObservedIno' = cObservedIno, nextIno' = nextIno, lockIno' = lockIno,
+    breakLockOwner' = breakLockOwner, csHolders' = csHolders,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
+  }
+
+  action observeStaleC = all {
+    lockIno == 1, cObservedIno == 0,
+    cObservedIno' = lockIno,
+    bObservedIno' = bObservedIno, nextIno' = nextIno, lockIno' = lockIno,
+    breakLockOwner' = breakLockOwner, csHolders' = csHolders,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
+  }
+
+  // Two-phase atomic breaker lock: only unlinks lockIno if lockIno == observedIno!
+  action tryBreakB = all {
+    bObservedIno > 0,
+    breakLockOwner == "none",
+    lockIno' = if (lockIno == bObservedIno) 0 else lockIno,
+    bObservedIno' = 0,
+    breakLockOwner' = "none",
+    cObservedIno' = cObservedIno, nextIno' = nextIno, csHolders' = csHolders,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
+  }
+
+  action tryBreakC = all {
+    cObservedIno > 0,
+    breakLockOwner == "none",
+    lockIno' = if (lockIno == cObservedIno) 0 else lockIno,
+    cObservedIno' = 0,
+    breakLockOwner' = "none",
+    bObservedIno' = bObservedIno, nextIno' = nextIno, csHolders' = csHolders,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
+  }
+
+  action acquireLockB = all {
+    lockIno == 0, not(csHolders.contains("B")),
+    lockIno' = nextIno,
     nextIno' = nextIno + 1,
-    lockFileOwner' = "A",
-    csHolders' = csHolders.union(Set("A")),
-    aPausedBeforeUnlink' = false,
-    activeHeavy' = activeHeavy, activeVram' = activeVram,
-    heavyWaiterQueued' = heavyWaiterQueued, lightAdmitted' = lightAdmitted,
-    lightBlockedByUnrunnableHeavy' = lightBlockedByUnrunnableHeavy,
+    csHolders' = csHolders.union(Set("B")),
+    breakLockOwner' = breakLockOwner, bObservedIno' = bObservedIno, cObservedIno' = cObservedIno,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
   }
 
-  // A stalls past stale threshold; B breaks stale lock -> gets brand-new inode nextIno
-  action staleBreakB = all {
-    lockFileOwner == "A",
-    csHolders.contains("A"),
-    lockFileIno' = nextIno,
-    nextIno' = nextIno + 1,
-    lockFileOwner' = "B",
-    csHolders' = Set("B"),
-    aPausedBeforeUnlink' = true,
-    aHeldIno' = aHeldIno,
-    activeHeavy' = activeHeavy, activeVram' = activeVram,
-    heavyWaiterQueued' = heavyWaiterQueued, lightAdmitted' = lightAdmitted,
-    lightBlockedByUnrunnableHeavy' = lightBlockedByUnrunnableHeavy,
-  }
-
-  // v2.0 inode-verified finally unlink: A ONLY unlinks if lockFileIno == aHeldIno!
-  action inodeSafeUnlinkA = all {
-    aPausedBeforeUnlink,
-    lockFileIno' = if (lockFileIno == aHeldIno) 0 else lockFileIno,
-    lockFileOwner' = if (lockFileIno == aHeldIno) "none" else lockFileOwner,
-    aPausedBeforeUnlink' = false,
-    nextIno' = nextIno, aHeldIno' = aHeldIno, csHolders' = csHolders,
-    activeHeavy' = activeHeavy, activeVram' = activeVram,
-    heavyWaiterQueued' = heavyWaiterQueued, lightAdmitted' = lightAdmitted,
-    lightBlockedByUnrunnableHeavy' = lightBlockedByUnrunnableHeavy,
-  }
-
-  action releaseB = all {
-    lockFileOwner == "B",
+  action releaseLockB = all {
     csHolders.contains("B"),
-    lockFileIno' = 0,
-    lockFileOwner' = "none",
+    lockIno' = 0,
     csHolders' = csHolders.exclude(Set("B")),
-    nextIno' = nextIno, aHeldIno' = aHeldIno, aPausedBeforeUnlink' = aPausedBeforeUnlink,
-    activeHeavy' = activeHeavy, activeVram' = activeVram,
-    heavyWaiterQueued' = heavyWaiterQueued, lightAdmitted' = lightAdmitted,
-    lightBlockedByUnrunnableHeavy' = lightBlockedByUnrunnableHeavy,
+    nextIno' = nextIno, breakLockOwner' = breakLockOwner, bObservedIno' = bObservedIno, cObservedIno' = cObservedIno,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
   }
 
-  action lockC = all {
-    lockFileIno == 0,
-    not(csHolders.contains("C")),
-    lockFileIno' = nextIno,
+  action acquireLockC = all {
+    lockIno == 0, not(csHolders.contains("C")),
+    lockIno' = nextIno,
     nextIno' = nextIno + 1,
-    lockFileOwner' = "C",
     csHolders' = csHolders.union(Set("C")),
-    aHeldIno' = aHeldIno, aPausedBeforeUnlink' = aPausedBeforeUnlink,
-    activeHeavy' = activeHeavy, activeVram' = activeVram,
-    heavyWaiterQueued' = heavyWaiterQueued, lightAdmitted' = lightAdmitted,
-    lightBlockedByUnrunnableHeavy' = lightBlockedByUnrunnableHeavy,
+    breakLockOwner' = breakLockOwner, bObservedIno' = bObservedIno, cObservedIno' = cObservedIno,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
+  }
+
+  action releaseLockC = all {
+    csHolders.contains("C"),
+    lockIno' = 0,
+    csHolders' = csHolders.exclude(Set("C")),
+    nextIno' = nextIno, breakLockOwner' = breakLockOwner, bObservedIno' = bObservedIno, cObservedIno' = cObservedIno,
+    h1Running' = h1Running, h2Waiting' = h2Waiting, h2Admitted' = h2Admitted, lightVram' = lightVram,
   }
 
   action step = any {
-    acquireH1,
-    enqueueH2,
-    attemptLightV2,
-    lockA,
-    staleBreakB,
-    inodeSafeUnlinkA,
-    releaseB,
-    lockC,
+    admitLightReserved, exitLight, exitH1, admitH2,
+    observeStaleB, observeStaleC, tryBreakB, tryBreakC,
+    acquireLockB, releaseLockB, acquireLockC, releaseLockC,
   }
 
-  val invWorkConservingLightJob = not(lightBlockedByUnrunnableHeavy)
-  val invMutualExclusion = csHolders.size() <= 1
-  val invVramWithinBudget = activeVram <= MAX_VRAM
+  val invNoResidualVramStarvation = (not(h1Running) and h2Waiting) implies (lightVram + 26 <= MAX_VRAM)
+  val invTwoBreakerMutualExclusion = csHolders.size() <= 1
+  val invVramWithinBudget = ((if (h1Running) 18 else 0) + (if (h2Admitted) 26 else 0) + lightVram) <= MAX_VRAM
 }

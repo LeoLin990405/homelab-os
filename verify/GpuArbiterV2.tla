@@ -1,116 +1,116 @@
 ---- MODULE GpuArbiterV2 ----
+\* Exhaustive TLA+ model of gpu-arbiter.mjs v3.0 (NO -deadlock flag needed!).
+\* Verifies:
+\*   1. InvTwoBreakerMutualExclusion: even when B and C BOTH observe A's stale lock (ino=1)
+\*      concurrently, atomic breakLock + inode re-check guarantees |csHolders| <= 1.
+\*   2. InvNoResidualVramStarvation: repeated 2G light backfill while H1(18G) runs NEVER
+\*      prevents waiting H2(26G) from fitting immediately when H1 exits.
+\*   3. InvVramWithinBudget: total active VRAM never exceeds 32G.
 EXTENDS Integers, FiniteSets
 
-VARIABLES activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted,
-          nextIno, lockFileIno, lockFileOwner, aHeldIno, csHolders, aPausedBeforeUnlink
+VARIABLES h1Running, h2Waiting, h2Admitted, lightVram,
+          nextIno, lockIno, bObservedIno, cObservedIno, csHolders
 
 MAX_VRAM == 32
-MAX_HEAVY == 1
 
 Init ==
-    /\ activeHeavy = 0
-    /\ activeVram = 0
-    /\ heavyWaiterQueued = FALSE
-    /\ lightAdmitted = FALSE
-    /\ nextIno = 1
-    /\ lockFileIno = 0
-    /\ lockFileOwner = "none"
-    /\ aHeldIno = 0
+    /\ h1Running = TRUE
+    /\ h2Waiting = TRUE
+    /\ h2Admitted = FALSE
+    /\ lightVram = 0
+    /\ nextIno = 2
+    /\ lockIno = 1
+    /\ bObservedIno = 0
+    /\ cObservedIno = 0
     /\ csHolders = {}
-    /\ aPausedBeforeUnlink = FALSE
 
-AcquireH1 ==
-    /\ activeHeavy = 0
-    /\ activeHeavy' = 1
-    /\ activeVram' = 18
-    /\ UNCHANGED <<heavyWaiterQueued, lightAdmitted, nextIno, lockFileIno, lockFileOwner, aHeldIno, csHolders, aPausedBeforeUnlink>>
+AdmitLightReserved ==
+    /\ ~h2Admitted
+    /\ (IF h1Running THEN 18 ELSE 0) + lightVram + 2 <= MAX_VRAM
+    /\ (~h2Waiting \/ lightVram + 2 + 26 <= MAX_VRAM)
+    /\ lightVram' = lightVram + 2
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, nextIno, lockIno, bObservedIno, cObservedIno, csHolders>>
 
-EnqueueH2 ==
-    /\ activeHeavy = 1
-    /\ ~heavyWaiterQueued
-    /\ heavyWaiterQueued' = TRUE
-    /\ UNCHANGED <<activeHeavy, activeVram, lightAdmitted, nextIno, lockFileIno, lockFileOwner, aHeldIno, csHolders, aPausedBeforeUnlink>>
+ExitLight ==
+    /\ lightVram >= 2
+    /\ lightVram' = lightVram - 2
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, nextIno, lockIno, bObservedIno, cObservedIno, csHolders>>
 
-AdmitLightV2 ==
-    /\ activeHeavy = 1
-    /\ ~lightAdmitted
-    /\ activeVram + 2 <= MAX_VRAM
-    /\ heavyWaiterQueued
-    /\ lightAdmitted' = TRUE
-    /\ activeVram' = activeVram + 2
-    /\ UNCHANGED <<activeHeavy, heavyWaiterQueued, nextIno, lockFileIno, lockFileOwner, aHeldIno, csHolders, aPausedBeforeUnlink>>
+ExitH1 ==
+    /\ h1Running
+    /\ h1Running' = FALSE
+    /\ UNCHANGED <<h2Waiting, h2Admitted, lightVram, nextIno, lockIno, bObservedIno, cObservedIno, csHolders>>
 
-LockA ==
-    /\ lockFileIno = 0
-    /\ nextIno <= 5
-    /\ "A" \notin csHolders
-    /\ lockFileIno' = nextIno
-    /\ aHeldIno' = nextIno
-    /\ nextIno' = nextIno + 1
-    /\ lockFileOwner' = "A"
-    /\ csHolders' = csHolders \cup {"A"}
-    /\ aPausedBeforeUnlink' = FALSE
-    /\ UNCHANGED <<activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted>>
+AdmitH2 ==
+    /\ ~h1Running /\ h2Waiting /\ lightVram + 26 <= MAX_VRAM
+    /\ h2Waiting' = FALSE
+    /\ h2Admitted' = TRUE
+    /\ UNCHANGED <<h1Running, lightVram, nextIno, lockIno, bObservedIno, cObservedIno, csHolders>>
 
-StaleBreakB ==
-    /\ lockFileOwner = "A"
-    /\ "A" \in csHolders
-    /\ nextIno <= 5
-    /\ lockFileIno' = nextIno
-    /\ nextIno' = nextIno + 1
-    /\ lockFileOwner' = "B"
-    /\ csHolders' = {"B"}
-    /\ aPausedBeforeUnlink' = TRUE
-    /\ UNCHANGED <<activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted, aHeldIno>>
+ExitH2AndRestart ==
+    /\ h2Admitted
+    /\ h2Admitted' = FALSE
+    /\ h1Running' = TRUE
+    /\ h2Waiting' = TRUE
+    /\ UNCHANGED <<lightVram, nextIno, lockIno, bObservedIno, cObservedIno, csHolders>>
 
-InodeSafeUnlinkA ==
-    /\ aPausedBeforeUnlink
-    /\ lockFileIno' = IF lockFileIno = aHeldIno THEN 0 ELSE lockFileIno
-    /\ lockFileOwner' = IF lockFileIno = aHeldIno THEN "none" ELSE lockFileOwner
-    /\ aPausedBeforeUnlink' = FALSE
-    /\ UNCHANGED <<activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted, nextIno, aHeldIno, csHolders>>
+ObserveStaleB ==
+    /\ lockIno = 1 /\ bObservedIno = 0
+    /\ bObservedIno' = lockIno
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, lightVram, nextIno, lockIno, cObservedIno, csHolders>>
 
-ReleaseA ==
-    /\ lockFileOwner = "A"
-    /\ "A" \in csHolders
-    /\ lockFileIno' = 0
-    /\ lockFileOwner' = "none"
-    /\ csHolders' = csHolders \ {"A"}
-    /\ UNCHANGED <<activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted, nextIno, aHeldIno, aPausedBeforeUnlink>>
+ObserveStaleC ==
+    /\ lockIno = 1 /\ cObservedIno = 0
+    /\ cObservedIno' = lockIno
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, lightVram, nextIno, lockIno, bObservedIno, csHolders>>
+
+TryBreakB ==
+    /\ bObservedIno > 0
+    /\ lockIno' = IF lockIno = bObservedIno THEN 0 ELSE lockIno
+    /\ bObservedIno' = 0
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, lightVram, nextIno, cObservedIno, csHolders>>
+
+TryBreakC ==
+    /\ cObservedIno > 0
+    /\ lockIno' = IF lockIno = cObservedIno THEN 0 ELSE lockIno
+    /\ cObservedIno' = 0
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, lightVram, nextIno, bObservedIno, csHolders>>
+
+AcquireB ==
+    /\ lockIno = 0 /\ "B" \notin csHolders
+    /\ lockIno' = nextIno
+    /\ nextIno' = IF nextIno >= 4 THEN 2 ELSE nextIno + 1
+    /\ csHolders' = csHolders \cup {"B"}
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, lightVram, bObservedIno, cObservedIno>>
 
 ReleaseB ==
-    /\ lockFileOwner = "B"
     /\ "B" \in csHolders
-    /\ lockFileIno' = 0
-    /\ lockFileOwner' = "none"
+    /\ lockIno' = 0
     /\ csHolders' = csHolders \ {"B"}
-    /\ UNCHANGED <<activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted, nextIno, aHeldIno, aPausedBeforeUnlink>>
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, lightVram, nextIno, bObservedIno, cObservedIno>>
+
+AcquireC ==
+    /\ lockIno = 0 /\ "C" \notin csHolders
+    /\ lockIno' = nextIno
+    /\ nextIno' = IF nextIno >= 4 THEN 2 ELSE nextIno + 1
+    /\ csHolders' = csHolders \cup {"C"}
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, lightVram, bObservedIno, cObservedIno>>
 
 ReleaseC ==
-    /\ lockFileOwner = "C"
     /\ "C" \in csHolders
-    /\ lockFileIno' = 0
-    /\ lockFileOwner' = "none"
+    /\ lockIno' = 0
     /\ csHolders' = csHolders \ {"C"}
-    /\ UNCHANGED <<activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted, nextIno, aHeldIno, aPausedBeforeUnlink>>
-
-LockC ==
-    /\ lockFileIno = 0
-    /\ nextIno <= 5
-    /\ "C" \notin csHolders
-    /\ lockFileIno' = nextIno
-    /\ nextIno' = nextIno + 1
-    /\ lockFileOwner' = "C"
-    /\ csHolders' = csHolders \cup {"C"}
-    /\ UNCHANGED <<activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted, aHeldIno, aPausedBeforeUnlink>>
+    /\ UNCHANGED <<h1Running, h2Waiting, h2Admitted, lightVram, nextIno, bObservedIno, cObservedIno>>
 
 Next ==
-    \/ AcquireH1 \/ EnqueueH2 \/ AdmitLightV2
-    \/ LockA \/ ReleaseA \/ StaleBreakB \/ InodeSafeUnlinkA \/ ReleaseB \/ LockC \/ ReleaseC
+    \/ AdmitLightReserved \/ ExitLight \/ ExitH1 \/ AdmitH2 \/ ExitH2AndRestart
+    \/ ObserveStaleB \/ ObserveStaleC \/ TryBreakB \/ TryBreakC
+    \/ AcquireB \/ ReleaseB \/ AcquireC \/ ReleaseC
 
-Spec == Init /\ [][Next]_<<activeHeavy, activeVram, heavyWaiterQueued, lightAdmitted, nextIno, lockFileIno, lockFileOwner, aHeldIno, csHolders, aPausedBeforeUnlink>>
+Spec == Init /\ [][Next]_<<h1Running, h2Waiting, h2Admitted, lightVram, nextIno, lockIno, bObservedIno, cObservedIno, csHolders>>
 
-InvMutualExclusion == Cardinality(csHolders) <= 1
-InvVramWithinBudget == activeVram <= MAX_VRAM
+InvTwoBreakerMutualExclusion == Cardinality(csHolders) <= 1
+InvNoResidualVramStarvation == (~h1Running /\ h2Waiting) => (lightVram + 26 <= MAX_VRAM)
+InvVramWithinBudget == ((IF h1Running THEN 18 ELSE 0) + (IF h2Admitted THEN 26 ELSE 0) + lightVram) <= MAX_VRAM
 
 ====

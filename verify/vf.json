@@ -1,0 +1,15 @@
+{
+  "project": "homelab-os",
+  "domain": "systems-control-plane",
+  "quint_samples": 500,
+  "quint_steps": 25,
+  "expect_fail": [
+    "cooling_governor_v1.qnt",
+    "gpu_arbiter_v1.qnt",
+    "safeops_guardian_v1.qnt"
+  ],
+  "script_args": {
+    "verify_models_scheduler.py": ["--mode", "v2"],
+    "verify_safeops_guard.py": ["--mode", "v2"]
+  }
+}

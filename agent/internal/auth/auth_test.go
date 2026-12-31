@@ -814,3 +814,33 @@ func TestTailscaleWhitelistAndSplitSessionTTL(t *testing.T) {
 		t.Fatalf("new auth.json fields were not preserved: %+v", afterCfg)
 	}
 }
+
+func TestRateBucketsHardCapPreservesActiveLockouts(t *testing.T) {
+	mgr := NewManager(filepath.Join(t.TempDir(), "auth.json"))
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+
+	// Lock out one real attacker IP first.
+	attacker := "203.0.113.99"
+	for i := 0; i < RateLimitMaxFails; i++ {
+		mgr.RecordLoginFailure(attacker, now)
+	}
+	if blocked, _ := mgr.CheckRateLimit(attacker, now.Add(time.Second)); !blocked {
+		t.Fatal("expected attacker IP locked out")
+	}
+
+	// Flood 1,500 distinct IPs within 1 minute (all non-expired): bucket map MUST stay <= maxRateBuckets
+	// AND must NEVER evict the active lockout on attacker!
+	for i := 0; i < 1500; i++ {
+		ip := fmt.Sprintf("198.51.%d.%d", (i/250)%250, i%250)
+		mgr.RecordLoginFailure(ip, now.Add(time.Duration(i)*time.Millisecond))
+	}
+	mgr.mu.Lock()
+	bucketCount := len(mgr.rateBuckets)
+	mgr.mu.Unlock()
+	if bucketCount > maxRateBuckets {
+		t.Fatalf("rateBuckets unbounded DoS regression: got %d > %d", bucketCount, maxRateBuckets)
+	}
+	if blocked, _ := mgr.CheckRateLimit(attacker, now.Add(5*time.Second)); !blocked {
+		t.Fatal("active lockout was evicted during IP flood")
+	}
+}

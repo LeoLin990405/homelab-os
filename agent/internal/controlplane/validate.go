@@ -207,6 +207,11 @@ func ValidateCacheCleanTarget(target string) error {
 // IsCriticalProcessName reports whether killing the given process name is hard-blocked.
 func IsCriticalProcessName(name string) bool {
 	p := strings.ToLower(strings.TrimSpace(name))
+	// Strip Windows drive prefix (e.g. "c:\windows\system32\csrss.exe") BEFORE splitting on ':',
+	// so the drive colon doesn't truncate the path into "c".
+	if len(p) >= 2 && p[0] >= 'a' && p[0] <= 'z' && p[1] == ':' {
+		p = p[2:]
+	}
 	// Strip OpenSSH/Linux argument suffixes (e.g. "sshd: leo@pts/0", "sshd [priv]") before basename extraction,
 	// because tty suffixes like "pts/0" contain '/' that would otherwise fool LastIndexAny.
 	if idx := strings.IndexAny(p, ":["); idx > 0 {

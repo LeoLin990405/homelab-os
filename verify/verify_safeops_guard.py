@@ -1,9 +1,6 @@
-"""Hypothesis + formal counterexample harness for Homelab OS safeops & controlplane guards.
+"""Regression witness harness for Homelab OS safeops & controlplane guards.
 
-Directly mirrors Go validators in:
-- agent/internal/controlplane/validate.go
-- agent/internal/models/models_actions.go
-- agent/internal/models/models_scheduler.go (buildLeaseCommand)
+Verdict tier: REGRESSION_CHECKED (finite curated attack corpus; paired with Hypothesis fuzzing in test_props_guardrails.py).
 """
 
 from __future__ import annotations
@@ -64,7 +61,8 @@ def is_critical_proc_v1(name: str) -> bool:
 
 def is_critical_proc_v2(name: str) -> bool:
     p = name.strip().lower()
-    # Strip OpenSSH/Linux suffixes (e.g. "sshd: leo@pts/0", "sshd [priv]") BEFORE basename extraction
+    if len(p) >= 2 and "a" <= p[0] <= "z" and p[1] == ":":
+        p = p[2:]
     for sep in (":", "["):
         if sep in p:
             p = p.split(sep, 1)[0].strip()
@@ -84,7 +82,6 @@ def is_critical_proc_v2(name: str) -> bool:
 
 
 def check_service_stop_v1(svc: str) -> bool:
-    """Returns True if stop is ALLOWED (False if blocked)."""
     s = svc.strip().lower()
     if s.startswith("com.apple."):
         return False
@@ -109,56 +106,52 @@ def build_lease_cmd_v1(owner: str, workload: str, model: str) -> str:
 
 
 def build_lease_cmd_v2(owner: str, workload: str, model: str) -> str:
-    safe_owner = re.sub(r"[^a-zA-Z0-9._:/@-]", "-", owner.strip())[:64] or "homelab-route"
+    safe_owner = re.sub(r"[^a-zA-Z0-9._:/@-]", "-", owner.strip())[:64].strip("-") or "homelab-route"
     safe_wl = re.sub(r"[^a-zA-Z0-9_-]", "", workload.strip()) or "interactive"
-    safe_model = re.sub(r"[^a-zA-Z0-9._:/-]", "-", model.strip())[:128] or "unknown"
+    safe_model = re.sub(r"[^a-zA-Z0-9._:/-]", "-", model.strip())[:128].strip("-") or "unknown"
     return f"sa-gpu-lease run --owner {shlex.quote(safe_owner)} --workload {safe_wl} --model {shlex.quote(safe_model)} --vram 26 -- <cmd>"
 
 
 def run_checks(mode: str) -> dict:
     findings = []
 
-    # 1. Model name traversal & flag injection
     bad_models = ["../../etc/passwd", "--keep-alive=0", "-rf", "qwen/../secret"]
     fn_model = is_safe_model_name_v1 if mode == "v1" else is_safe_model_name_v2
     leaked_models = [m for m in bad_models if fn_model(m)]
     findings.append({
         "property": "model_name_blocks_traversal_and_flags",
-        "result": "SAT_COUNTEREXAMPLE" if leaked_models else "UNSAT_PROVED",
+        "verdict": "REGRESSION_FAILED" if leaked_models else "REGRESSION_CHECKED",
         "counterexamples": leaked_models,
     })
 
-    # 2. Critical process kill guard against OpenSSH child names & fanctl
     crit_procs = ["sshd: leo@pts/0", "sshd [priv]", "(sshd)", "homelab-fanctl", "sing-box", "kernel_task"]
     fn_proc = is_critical_proc_v1 if mode == "v1" else is_critical_proc_v2
     killable_crit = [p for p in crit_procs if not fn_proc(p)]
     findings.append({
         "property": "critical_processes_unbypassable",
-        "result": "SAT_COUNTEREXAMPLE" if killable_crit else "UNSAT_PROVED",
+        "verdict": "REGRESSION_FAILED" if killable_crit else "REGRESSION_CHECKED",
         "counterexamples": killable_crit,
     })
 
-    # 3. Critical services cannot self-brick Homelab OS control plane
     crit_svcs = ["homelab-spoke", "com.leo.homelab-spoke", "com.leo.homelab-fanctl", "hl-home", "homelab-agent", "sing-box"]
     fn_svc = check_service_stop_v1 if mode == "v1" else check_service_stop_v2
     stoppable_crit = [s for s in crit_svcs if fn_svc(s)]
     findings.append({
         "property": "control_plane_services_unstoppable",
-        "result": "SAT_COUNTEREXAMPLE" if stoppable_crit else "UNSAT_PROVED",
+        "verdict": "REGRESSION_FAILED" if stoppable_crit else "REGRESSION_CHECKED",
         "counterexamples": stoppable_crit,
     })
 
-    # 4. Lease command shell metacharacter injection via callerApp
     evil_owners = ["$(id)", "`whoami`", "orca; rm -rf /", "a\nreboot"]
     fn_lease = build_lease_cmd_v1 if mode == "v1" else build_lease_cmd_v2
     injected = []
     for o in evil_owners:
         cmd = fn_lease(o, "interactive", "Qwen4-35B")
-        if any(tok in cmd for tok in ("$(", "`", ";", "\n")):
+        if any(tok in cmd for tok in ("$(", "`", ";", "\n", '"')):
             injected.append({"owner": o, "leaseCmd": cmd})
     findings.append({
         "property": "lease_command_shell_injection_free",
-        "result": "SAT_COUNTEREXAMPLE" if injected else "UNSAT_PROVED",
+        "verdict": "REGRESSION_FAILED" if injected else "REGRESSION_CHECKED",
         "counterexamples": injected,
     })
 
@@ -167,12 +160,12 @@ def run_checks(mode: str) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["v1", "v2"], default="v1")
+    ap.add_argument("--mode", choices=["v1", "v2"], default="v2")
     args = ap.parse_args()
     out = run_checks(args.mode)
     print(json.dumps(out, indent=2, ensure_ascii=False))
     if args.mode == "v2":
-        failed = [f for f in out["findings"] if f["result"] != "UNSAT_PROVED"]
+        failed = [f for f in out["findings"] if f["verdict"] != "REGRESSION_CHECKED"]
         return 1 if failed else 0
     return 0
 
