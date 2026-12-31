@@ -1048,19 +1048,31 @@ def sync_skill_from_m5(target_id: str, skill_name: str, clients_csv: str) -> dic
             raise FileNotFoundError(f"M5 baseline skill not found: {skill_name}")
         names = [skill_name]
 
-    # Pack cleanly with COPYFILE_DISABLE=1 (remote-shell-safety rule)
+    # Pack cleanly with COPYFILE_DISABLE=1 and -h (dereference symlinks in ~/.agents/skills
+    # so target hosts with different $HOME never receive dead /Users/leo/... symlinks).
     env = dict(os.environ)
     env["COPYFILE_DISABLE"] = "1"
     tar_proc = subprocess.Popen(
-        ["tar", "-czf", "-", "-C", str(src_root), "--exclude=._*", "--exclude=.DS_Store"] + names,
+        [
+            "tar", "-chzf", "-", "-C", str(src_root),
+            "--exclude=._*", "--exclude=.DS_Store",
+            "--exclude=.git", "--exclude=__pycache__", "--exclude=node_modules", "--exclude=.venv",
+        ] + names,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
     )
     target_skills_dir = f"{remote_home}/.agents/skills" if remote_home else "$HOME/.agents/skills"
+    # Unlink existing symlinks at target before tar extract so dereferenced dirs replace dead links cleanly.
+    unlink_cmds = " ".join(subprocess.list2cmdline([n]) for n in names)
+    remote_unpack = (
+        f"mkdir -p {target_skills_dir} && "
+        f"for __s in {unlink_cmds}; do [ -L \"{target_skills_dir}/$__s\" ] && rm -f \"{target_skills_dir}/$__s\"; done; "
+        f"tar -xzf - -C {target_skills_dir}"
+    )
     ssh_proc = subprocess.Popen(
         [
             "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
             host_cfg["ssh"],
-            f"mkdir -p {target_skills_dir} && tar -xzf - -C {target_skills_dir}",
+            remote_unpack,
         ],
         stdin=tar_proc.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
