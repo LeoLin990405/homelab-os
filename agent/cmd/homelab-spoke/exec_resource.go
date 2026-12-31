@@ -160,8 +160,7 @@ func (c spokeConfig) execMachineMemoryInspect(ctx context.Context, args map[stri
 		if target.Local {
 			return collectMacOSMemoryLocal(ctx, target.Host), nil
 		}
-		script := "echo \"MEMBYTES=$(/usr/sbin/sysctl -n hw.memsize 2>/dev/null)\"\necho \"SWAP=$(/usr/sbin/sysctl -n vm.swapusage 2>/dev/null)\"\nvm_stat 2>/dev/null | sed 's/^/VM:/'\necho '---PROCS---'\nps -Ao pid=,rss=,pmem=,comm= -m 2>/dev/null | head -n 12\necho '---OLLAMA---'\nOL=$(command -v ollama || echo /opt/homebrew/bin/ollama)\n[ -x \"$OL\" ] && \"$OL\" ps 2>/dev/null || true\n"
-		raw, err := nativeSSHRunner(ctx, target.SSHTarget, "sh -s", script)
+		raw, err := nativeSSHRunner(ctx, target.SSHTarget, "sh -s", macOSMemorySSHScript)
 		if err != nil {
 			return nil, fmt.Errorf("memory inspect failed on %s: %w", target.Host, err)
 		}
@@ -184,120 +183,6 @@ func (c spokeConfig) execMachineMemoryInspect(ctx context.Context, args map[stri
 		return collectWindowsMemory(ctx, target)
 	default:
 		return nil, fmt.Errorf("unsupported host OS: %s", target.OS)
-	}
-}
-
-func collectMacOSMemoryLocal(ctx context.Context, host string) memoryInspectResult {
-	var b strings.Builder
-	if out, err := nativeCmdRunner(ctx, "/usr/sbin/sysctl", "-n", "hw.memsize"); err == nil {
-		b.WriteString("MEMBYTES=" + strings.TrimSpace(string(out)) + "\n")
-	}
-	if out, err := nativeCmdRunner(ctx, "/usr/sbin/sysctl", "-n", "vm.swapusage"); err == nil {
-		b.WriteString("SWAP=" + strings.TrimSpace(string(out)) + "\n")
-	}
-	if out, err := nativeCmdRunner(ctx, "vm_stat"); err == nil {
-		for _, line := range strings.Split(string(out), "\n") {
-			b.WriteString("VM:" + line + "\n")
-		}
-	}
-	b.WriteString("---PROCS---\n")
-	if out, err := nativeCmdRunner(ctx, "ps", "-Ao", "pid=,rss=,pmem=,comm=", "-m"); err == nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if len(lines) > 12 {
-			lines = lines[:12]
-		}
-		b.WriteString(strings.Join(lines, "\n") + "\n")
-	}
-	b.WriteString("---OLLAMA---\n")
-	if ol := findLocalBin("/opt/homebrew/bin/ollama", "/usr/local/bin/ollama", "ollama"); ol != "" {
-		if out, err := nativeCmdRunner(ctx, ol, "ps"); err == nil {
-			b.WriteString(string(out))
-		}
-	}
-	return parseMacOSMemoryRaw(host, b.String())
-}
-
-func parseMacOSMemoryRaw(host, raw string) memoryInspectResult {
-	res := memoryInspectResult{Host: host, OS: "macos", TopMemProcs: []memProcItem{}, OllamaLoaded: []ollamaLoadedItem{}}
-	mainSec, rest, _ := strings.Cut(raw, "---PROCS---")
-	procsSec, ollamaSec, _ := strings.Cut(rest, "---OLLAMA---")
-	var pageSize float64 = 16384
-	var active, wired, compressed, cached float64
-	for _, line := range strings.Split(mainSec, "\n") {
-		s := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(s, "MEMBYTES="):
-			if b, err := strconv.ParseFloat(strings.TrimPrefix(s, "MEMBYTES="), 64); err == nil && b > 0 {
-				res.TotalGB = round2(b / (1024 * 1024 * 1024))
-			}
-		case strings.HasPrefix(s, "SWAP="):
-			parseMacSwapUsage(strings.TrimPrefix(s, "SWAP="), &res)
-		case strings.HasPrefix(s, "VM:"):
-			vl := strings.TrimPrefix(s, "VM:")
-			if strings.Contains(vl, "page size of ") {
-				for _, tok := range strings.Fields(vl) {
-					if n, err := strconv.ParseFloat(tok, 64); err == nil && n >= 4096 {
-						pageSize = n
-						break
-					}
-				}
-				continue
-			}
-			k, v, ok := strings.Cut(vl, ":")
-			if !ok {
-				continue
-			}
-			n, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(v), "."), 64)
-			if err != nil {
-				continue
-			}
-			switch strings.TrimSpace(k) {
-			case "Pages active":
-				active = n
-			case "Pages wired down":
-				wired = n
-			case "Pages occupied by compressor":
-				compressed = n
-			case "File-backed pages":
-				cached = n
-			}
-		}
-	}
-	gb := 1024.0 * 1024.0 * 1024.0
-	res.WiredGB = round2(wired * pageSize / gb)
-	res.CompressedGB = round2(compressed * pageSize / gb)
-	res.CacheGB = round2(cached * pageSize / gb)
-	res.UsedGB = round2((active + wired + compressed) * pageSize / gb)
-	if res.TotalGB > 0 {
-		res.AvailGB = round2(max(0.0, res.TotalGB-res.UsedGB))
-	}
-	res.TopMemProcs = parseMemProcs(procsSec, res.TotalGB)
-	res.OllamaLoaded = parseOllamaPS(ollamaSec)
-	res.Pressure = computeMemoryPressure(&res)
-	return res
-}
-
-func parseMacSwapUsage(s string, res *memoryInspectResult) {
-	fields := strings.Fields(s)
-	parseMB := func(tok string) float64 {
-		tok = strings.TrimRight(tok, ",;")
-		switch {
-		case strings.HasSuffix(tok, "G"):
-			v, _ := strconv.ParseFloat(strings.TrimSuffix(tok, "G"), 64)
-			return v
-		case strings.HasSuffix(tok, "M"):
-			v, _ := strconv.ParseFloat(strings.TrimSuffix(tok, "M"), 64)
-			return v / 1024.0
-		}
-		return 0
-	}
-	for i := 0; i+2 < len(fields); i++ {
-		if fields[i] == "total" && fields[i+1] == "=" {
-			res.SwapTotalGB = round2(parseMB(fields[i+2]))
-		}
-		if fields[i] == "used" && fields[i+1] == "=" {
-			res.SwapUsedGB = round2(parseMB(fields[i+2]))
-		}
 	}
 }
 

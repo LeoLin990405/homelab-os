@@ -27,6 +27,13 @@ test("router interfaces, services, mounts, and ports translate into plain Chines
   assert.equal(humanizeServiceOrProcess("dropbear").label, "SSH 远程登录");
   assert.equal(humanizeServiceOrProcess("dnsmasq").label, "DNS 与局域网分址");
   assert.equal(humanizeServiceOrProcess("sing-box").label, "智能分流引擎");
+  assert.equal(humanizeServiceOrProcess("python3.12", "omlx-server").label, "oMLX 本地模型服务");
+  assert.equal(humanizeServiceOrProcess("python3.14", "/opt/python /home/u/.blurt/skill/scripts/transcribe.py serve").label, "Blurt 语音听写");
+  assert.equal(humanizeServiceOrProcess("python3.14", "/opt/python /home/u/.blurt/skill/scripts/polish.py serve").label, "Blurt 文本润色");
+  assert.equal(humanizeServiceOrProcess("llama-omni-server", "/opt/llama-omni-server -m MiniCPM-o.gguf").label, "MiniCPM-o 多模态模型");
+  assert.equal(humanizeServiceOrProcess("com.apple.Virtualization.VirtualMachine").label, "OrbStack / 虚拟化容器");
+  assert.equal(humanizeServiceOrProcess("WindowServer").label, "macOS 窗口合成器");
+  assert.equal(humanizeServiceOrProcess("mds_stores").label, "Spotlight 索引服务");
   assert.equal(humanizeMountLabel("/"), "系统主盘");
   assert.equal(humanizePortPurpose(22, "dropbear"), "SSH 远程登录");
   assert.equal(humanizePortPurpose(9090, "sing-box"), "分流核心控制口");

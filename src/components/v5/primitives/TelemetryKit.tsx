@@ -265,7 +265,10 @@ export function SegmentedCapacityBar({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[length:var(--u5-fs-xs)]">
         {segments.map((seg) => (
           <div key={seg.id} className="flex items-center gap-1.5">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${toneDotCls(seg.tone)}`} />
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: toneColorVar(seg.tone) }}
+            />
             <span className="text-[var(--u5-ink-2)]">{seg.label}</span>
             <span className="u5-mono font-medium text-[var(--u5-ink)]">
               {seg.displayValue ?? `${seg.value.toFixed(1)} ${unit}`}

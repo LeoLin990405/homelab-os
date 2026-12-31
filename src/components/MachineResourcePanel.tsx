@@ -12,6 +12,11 @@ import {
   isNoiseCacheItem,
   isNoiseProcess,
 } from "../features/machines/machineHumanize";
+import {
+  InstrumentPanel,
+  SegmentedCapacityBar,
+  type CapacitySegment,
+} from "./v5/UniFiPrimitives";
 
 function fmtSizeMb(mb: number): string {
   if (!Number.isFinite(mb) || mb <= 0) return "0 MB";
@@ -20,7 +25,7 @@ function fmtSizeMb(mb: number): string {
 
 function fmtSizeGb(gb: number): string {
   if (!Number.isFinite(gb) || gb <= 0) return "0 GB";
-  return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
+  return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb >= 100 ? gb.toFixed(1) : gb.toFixed(1)} GB`;
 }
 
 function canInspectResourceHost(node: FleetNode): boolean {
@@ -35,11 +40,16 @@ function canInspectResourceHost(node: FleetNode): boolean {
 
 function MemoryOverviewBlock({ memory }: { memory: MachineMemoryInspectResult }) {
   const total = Math.max(memory.totalGb || 0, 0.1);
-  const wired = Math.max(0, memory.wiredGb ?? 0);
-  const compressed = Math.max(0, memory.compressedGb ?? 0);
-  const cache = Math.max(0, memory.cacheGb ?? 0);
-  const active = Math.max(0, (memory.usedGb ?? 0) - wired - compressed);
-  const pct = (gb: number) => `${Math.max(0, Math.min(100, (gb / total) * 100)).toFixed(1)}%`;
+  const used = Math.max(0, Math.min(total, memory.usedGb ?? 0));
+  const wired = Math.max(0, Math.min(used, memory.wiredGb ?? 0));
+  const compressed = Math.max(0, Math.min(used - wired, memory.compressedGb ?? 0));
+  const appMem = Math.max(0, used - wired - compressed);
+  // Cached file pages are reclaimable headroom inside (total - used) on both macOS Activity Monitor and Linux MemAvailable
+  const rawCache = Math.max(0, memory.cacheGb ?? 0);
+  const displayCache = Math.min(rawCache, Math.max(0, total - used));
+  const avail = Math.max(0, memory.availGb ?? Math.max(0, total - used));
+  const isMac = (memory.os || "").toLowerCase() === "macos";
+
   const pressureTone =
     memory.pressure === "high"
       ? "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]"
@@ -49,8 +59,40 @@ function MemoryOverviewBlock({ memory }: { memory: MachineMemoryInspectResult })
   const pressureLabel =
     memory.pressure === "high" ? tr("高压") : memory.pressure === "elevated" ? tr("偏高") : tr("充裕");
 
-  // Filter out ephemeral shell/probe commands (sh/head/sort/awk) that have zero meaning to humans
-  const meaningfulProcs = (memory.topMemProcs ?? []).filter((p) => !isNoiseProcess(p.name)).slice(0, 6);
+  const segments: CapacitySegment[] = [];
+  if (appMem > 0.05) {
+    segments.push({ id: "app", label: tr("应用内存"), value: appMem, tone: "blue", displayValue: `${appMem.toFixed(1)}G` });
+  }
+  if (wired > 0.05) {
+    segments.push({
+      id: "wired",
+      label: isMac ? tr("系统与显存常驻") : tr("系统常驻"),
+      value: wired,
+      tone: "default",
+      displayValue: `${wired.toFixed(1)}G`,
+    });
+  }
+  if (compressed > 0.05) {
+    segments.push({
+      id: "compressed",
+      label: tr("内存压缩"),
+      value: compressed,
+      tone: "warn",
+      displayValue: `${compressed.toFixed(1)}G`,
+    });
+  }
+  if (displayCache > 0.05) {
+    segments.push({
+      id: "cache",
+      label: tr("可回收缓存"),
+      value: displayCache,
+      tone: "ok",
+      displayValue: `${displayCache.toFixed(1)}G`,
+    });
+  }
+
+  const meaningfulProcs = (memory.topMemProcs ?? []).filter((p) => !isNoiseProcess(p.name)).slice(0, 8);
+  const maxProcMb = Math.max(1, ...meaningfulProcs.map((p) => p.rssMb || 0));
   const ollama = memory.ollamaLoaded ?? [];
 
   return (
@@ -67,44 +109,24 @@ function MemoryOverviewBlock({ memory }: { memory: MachineMemoryInspectResult })
             </span>
           )}
         </div>
-        <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-          {fmtSizeGb(memory.usedGb)} / {fmtSizeGb(memory.totalGb)}
-        </span>
+        <div className="u5-mono flex flex-wrap items-center gap-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+          <span>
+            {tr("已用")} {fmtSizeGb(used)} / {fmtSizeGb(total)}
+          </span>
+          <span className="text-[var(--u5-ink-3)]">·</span>
+          <span className="text-[var(--u5-ok)]">
+            {tr("可用")} {avail.toFixed(1)}G
+          </span>
+          {(memory.swapUsedGb ?? 0) >= 0.1 && (
+            <>
+              <span className="text-[var(--u5-ink-3)]">·</span>
+              <span className="text-[var(--u5-ink-3)]">Swap {(memory.swapUsedGb ?? 0).toFixed(1)}G</span>
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex h-2 w-full overflow-hidden rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)]">
-          {wired > 0 && <div className="h-full bg-[var(--u5-bad)]" style={{ width: pct(wired) }} />}
-          {compressed > 0 && <div className="h-full bg-[var(--u5-warn)]" style={{ width: pct(compressed) }} />}
-          {active > 0 && <div className="h-full bg-[var(--u5-blue)]" style={{ width: pct(active) }} />}
-          {cache > 0 && <div className="h-full bg-[var(--u5-ok)]" style={{ width: pct(cache) }} />}
-        </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-[2px] bg-[var(--u5-blue)]" />
-            {tr("运行占用")} {active.toFixed(1)}G
-          </span>
-          {wired > 0 && (
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-[2px] bg-[var(--u5-bad)]" />
-              {tr("系统常驻")} {wired.toFixed(1)}G
-            </span>
-          )}
-          {compressed > 0 && (
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-[2px] bg-[var(--u5-warn)]" />
-              {tr("内存压缩")} {compressed.toFixed(1)}G
-            </span>
-          )}
-          {cache > 0 && (
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-[2px] bg-[var(--u5-ok)]" />
-              {tr("文件缓存")} {cache.toFixed(1)}G
-            </span>
-          )}
-          <span>{tr("剩余可用")} {(memory.availGb ?? 0).toFixed(1)}G</span>
-        </div>
-      </div>
+      <SegmentedCapacityBar total={total} segments={segments} unit="G" heightClass="h-2.5" />
 
       {ollama.length > 0 && (
         <div className="flex flex-col gap-1 rounded-[var(--u5-r-xs)] bg-[var(--u5-subtle)] px-3 py-2 text-[length:var(--u5-fs-xs)]">
@@ -123,20 +145,28 @@ function MemoryOverviewBlock({ memory }: { memory: MachineMemoryInspectResult })
       {meaningfulProcs.length > 0 && (
         <div className="divide-y divide-[var(--u5-hairline)] border-t border-[var(--u5-hairline)] text-[length:var(--u5-fs-xs)]">
           {meaningfulProcs.map((proc) => {
-            const human = humanizeServiceOrProcess(proc.name);
+            const human = humanizeServiceOrProcess(proc.name, proc.cmd);
+            const barRatio = Math.max(0.03, Math.min(1, (proc.rssMb || 0) / maxProcMb));
+            const highShare = proc.memPct >= 25;
             return (
-              <div key={`${proc.pid}-${proc.name}`} className="flex items-center justify-between gap-2 py-1.5">
+              <div key={`${proc.pid}-${proc.name}`} className="flex items-center justify-between gap-3 py-1.5">
                 <div className="flex min-w-0 items-center gap-2">
                   <span title={proc.cmd || proc.name} className="truncate font-medium text-[var(--u5-ink)]">
                     {human.label}
                   </span>
                   {human.technical && human.technical !== human.label && (
-                    <span className="u5-mono text-[var(--u5-ink-3)]">{human.technical}</span>
+                    <span className="u5-mono shrink-0 truncate text-[var(--u5-ink-3)]">{human.technical}</span>
                   )}
                 </div>
                 <div className="u5-mono flex shrink-0 items-center gap-2.5 whitespace-nowrap">
-                  <span className="text-[var(--u5-ink-2)]">{fmtSizeMb(proc.rssMb)}</span>
-                  <span className="w-[42px] text-right text-[var(--u5-ink-3)]">{proc.memPct.toFixed(1)}%</span>
+                  <div className="hidden h-1.5 w-[52px] overflow-hidden rounded-full bg-[var(--u5-pill-track)] sm:block">
+                    <div
+                      className={`h-full rounded-full ${highShare ? "bg-[var(--u5-warn)]" : "bg-[var(--u5-blue)]"}`}
+                      style={{ width: `${(barRatio * 100).toFixed(1)}%` }}
+                    />
+                  </div>
+                  <span className="min-w-[66px] text-right text-[var(--u5-ink)]">{fmtSizeMb(proc.rssMb)}</span>
+                  <span className="w-[44px] text-right text-[var(--u5-ink-3)]">{proc.memPct.toFixed(1)}%</span>
                 </div>
               </div>
             );
@@ -250,11 +280,9 @@ export function MachineResourcePanel({
   if (!inspectable) return null;
 
   return (
-    <section className="flex flex-col gap-4 border-t border-[var(--u5-hairline)] pt-5">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-          {tr("内存与存储概况")}
-        </span>
+    <InstrumentPanel
+      title={tr("内存与存储概况")}
+      actions={
         <button
           type="button"
           disabled={loading || !node.online}
@@ -263,8 +291,8 @@ export function MachineResourcePanel({
         >
           {loading ? tr("刷新中…") : tr("刷新")}
         </button>
-      </div>
-
+      }
+    >
       {errMsg && <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-bad)]">{errMsg}</div>}
 
       {memory || storage ? (
@@ -285,6 +313,6 @@ export function MachineResourcePanel({
           {node.online ? (loading ? tr("正在读取内存与磁盘概况…") : tr("点击右上角刷新查看内存与磁盘")) : tr("设备当前休眠或离线")}
         </div>
       )}
-    </section>
+    </InstrumentPanel>
   );
 }

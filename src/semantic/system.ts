@@ -97,15 +97,66 @@ const SERVICE_GLOSSARY: Record<string, () => string> = {
   cmake: () => tr("项目构建工具"),
   make: () => tr("项目构建工具"),
   llama: () => tr("本地模型推理"),
+  "llama-server": () => tr("llama.cpp 模型推理"),
+  "llama-omni-server": () => tr("MiniCPM-o 多模态模型"),
+  "omlx-server": () => tr("oMLX 本地模型服务"),
   mlx: () => tr("Apple 芯片模型推理"),
+  windowserver: () => tr("macOS 窗口合成器"),
+  mds_stores: () => tr("Spotlight 索引服务"),
+  mds: () => tr("Spotlight 索引服务"),
+  language_server: () => tr("AI 语言分析引擎"),
+  codexbar: () => tr("CodexBar 额度监控"),
+  opencode: () => tr("OpenCode 编程代理"),
+  antigravity: () => tr("Antigravity 工作台"),
+  "com.apple.virtualization.virtualmachine": () => tr("OrbStack / 虚拟化容器"),
 };
 
-export function resolveServiceOrProcess(raw: string): SemanticTerm {
+export function resolveServiceOrProcess(raw: string, cmd?: string): SemanticTerm {
   const trimmed = (raw || "").trim();
+  const cmdLow = (cmd || "").trim().toLowerCase();
   const base = trimmed.toLowerCase().replace(/\.service$/i, "").replace(/\.exe$/i, "");
-  if (SERVICE_GLOSSARY[base]) {
-    return { label: SERVICE_GLOSSARY[base](), technical: trimmed };
+
+  // Command-line aware identification for Python/runtime wrappers & AI services
+  if (cmdLow) {
+    if (cmdLow.includes("omlx-server") || cmdLow.includes("omlx")) {
+      return { label: tr("oMLX 本地模型服务"), technical: "omlx-server" };
+    }
+    if (cmdLow.includes("llama-omni-server") || cmdLow.includes("minicpm-o")) {
+      return { label: tr("MiniCPM-o 多模态模型"), technical: "llama-omni-server" };
+    }
+    if (cmdLow.includes("llama-server")) {
+      return { label: tr("llama.cpp 模型推理"), technical: "llama-server" };
+    }
+    if (cmdLow.includes("blurt") && cmdLow.includes("transcribe.py")) {
+      return { label: tr("Blurt 语音听写"), technical: "transcribe.py" };
+    }
+    if (cmdLow.includes("blurt") && cmdLow.includes("polish.py")) {
+      return { label: tr("Blurt 文本润色"), technical: "polish.py" };
+    }
+    if (cmdLow.includes("memfw")) {
+      return { label: tr("memfw 长期记忆服务"), technical: "memfw" };
+    }
+    if (cmdLow.includes("ocr") && (cmdLow.includes("mcp") || cmdLow.includes("paddle") || cmdLow.includes("glm"))) {
+      return { label: tr("OCR 文档识别服务"), technical: "ocr-mcp" };
+    }
+    if (cmdLow.includes("com.apple.virtualization.virtualmachine")) {
+      return { label: tr("OrbStack / 虚拟化容器"), technical: "VirtualMachine" };
+    }
   }
+
+  if (SERVICE_GLOSSARY[base]) {
+    const tech = base === "com.apple.virtualization.virtualmachine" ? "VirtualMachine" : trimmed;
+    return { label: SERVICE_GLOSSARY[base](), technical: tech };
+  }
+  if (base.includes("omlx")) return { label: tr("oMLX 本地模型服务"), technical: trimmed };
+  if (base.includes("llama-omni")) return { label: tr("MiniCPM-o 多模态模型"), technical: trimmed };
+  if (base.includes("virtualization") || base.includes("virtua")) {
+    return { label: tr("OrbStack / 虚拟化容器"), technical: "VirtualMachine" };
+  }
+  if (base.includes("antigravity help")) return { label: tr("Antigravity 渲染进程"), technical: "Helper" };
+  if (base.includes("claude helper")) return { label: tr("Claude 渲染进程"), technical: "Helper" };
+  if (base.includes("google chrome helper")) return { label: tr("Chrome 标签页进程"), technical: "Helper" };
+  if (base.includes("language_server")) return { label: tr("AI 语言分析引擎"), technical: trimmed };
   if (base.includes("crossdesk")) return { label: tr("CrossDesk 远程桌面"), technical: trimmed };
   if (base.includes("tailscale")) return { label: tr("异地组网服务"), technical: trimmed };
   if (base.includes("lancedb")) return { label: tr("LanceDB 检索服务"), technical: trimmed };

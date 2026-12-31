@@ -181,3 +181,61 @@ func TestExecResourceProcessKillGuards(t *testing.T) {
 		t.Fatalf("expected clean SIGTERM for python3: err=%v sent=%v res=%+v", err, sentKill, res)
 	}
 }
+
+func TestParseMacOSMemoryActivityMonitorAndTopMem(t *testing.T) {
+	raw := strings.Join([]string{
+		"MEMBYTES=137438953472", // 128 GB
+		"SWAP=total = 2048.00M  used = 512.00M  free = 1536.00M",
+		"VM:Mach Virtual Memory Statistics: (page size of 16384 bytes)",
+		"VM:Pages active: 2800000.",
+		"VM:Anonymous pages: 2432371.",
+		"VM:Pages purgeable: 26886.",
+		"VM:Pages wired down: 3594401.",
+		"VM:Pages occupied by compressor: 633131.",
+		"VM:File-backed pages: 1664196.",
+		"---TOPMEM---",
+		"Processes: 900 total, 3 running",
+		"PID    MEM   COMMAND",
+		"4627   51G   python3.12",
+		"38158  5819M+ python3.14",
+		"1839   5309M- com.apple.Virtua",
+		"97247  2383M llama-omni-serve",
+		"43878  587M  Microsoft PowerP",
+		"---PSARGS---",
+		"4627 omlx-server",
+		"38158 /Users/test/.cache/uv/python /Users/test/.blurt/skill/scripts/transcribe.py serve --preload",
+		"1839 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine",
+		"97247 /opt/models/llama-omni-server -m MiniCPM-o-5_5-Q4_K_M.gguf --port 19095",
+		"43878 /Applications/Microsoft PowerPoint.app/Contents/MacOS/Microsoft PowerPoint",
+		"---PROCS---",
+		"999 1024 0.1 fallback",
+		"---OLLAMA---",
+	}, "\n")
+
+	res := parseMacOSMemoryRaw("m5", raw)
+	if res.TotalGB != 128 {
+		t.Fatalf("expected 128 GB total, got %.2f", res.TotalGB)
+	}
+	// Disjoint Activity Monitor sum: Used + Cache must NOT overflow TotalGB
+	if res.UsedGB+res.CacheGB > res.TotalGB+0.5 {
+		t.Fatalf("double-counted memory: used=%.2f cache=%.2f total=%.2f", res.UsedGB, res.CacheGB, res.TotalGB)
+	}
+	if res.WiredGB < 54 || res.WiredGB > 56 || res.CacheGB < 25 || res.CacheGB > 27 {
+		t.Fatalf("unexpected wired/cache breakdown: %+v", res)
+	}
+	if len(res.TopMemProcs) != 5 {
+		t.Fatalf("expected 5 top mem procs, got %d: %+v", len(res.TopMemProcs), res.TopMemProcs)
+	}
+	if res.TopMemProcs[0].Name != "omlx-server" || res.TopMemProcs[0].RSSMB != 52224 {
+		t.Fatalf("expected 51G omlx-server first, got %+v", res.TopMemProcs[0])
+	}
+	if !strings.Contains(res.TopMemProcs[1].Cmd, "transcribe.py") || res.TopMemProcs[1].RSSMB != 5819 {
+		t.Fatalf("expected full blurt transcribe cmd for pid 38158, got %+v", res.TopMemProcs[1])
+	}
+	if res.TopMemProcs[2].Name != "com.apple.Virtualization.VirtualMachine" {
+		t.Fatalf("expected untruncated VirtualMachine name, got %+v", res.TopMemProcs[2])
+	}
+	if res.TopMemProcs[4].Name != "Microsoft PowerPoint" {
+		t.Fatalf("expected untruncated app name with spaces, got %+v", res.TopMemProcs[4])
+	}
+}
