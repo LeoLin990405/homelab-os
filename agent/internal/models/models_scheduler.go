@@ -1,4 +1,4 @@
-package main
+package models
 
 import (
 	"encoding/json"
@@ -187,7 +187,7 @@ type modelPolicyStore struct {
 	loaded    bool
 }
 
-var globalModelPolicy = &modelPolicyStore{}
+var GlobalPolicy = &modelPolicyStore{}
 
 func (p *modelPolicyStore) Load(dataDir string) ModelRoutingPolicy {
 	p.mu.Lock()
@@ -432,7 +432,7 @@ func EvaluateModelRoute(req ModelRouteRequest, fleet ModelFleetSnapshot, policy 
 	}
 }
 
-func buildLiveRoutingSummary(fleet ModelFleetSnapshot, policy ModelRoutingPolicy, now time.Time) []ModelLaneLiveStatus {
+func BuildLiveRoutingSummary(fleet ModelFleetSnapshot, policy ModelRoutingPolicy, now time.Time) []ModelLaneLiveStatus {
 	out := make([]ModelLaneLiveStatus, 0, len(policy.Lanes))
 	for _, lane := range policy.Lanes {
 		dec := EvaluateModelRoute(ModelRouteRequest{Lane: lane.ID}, fleet, policy, now)
@@ -492,7 +492,7 @@ type modelRouteHistoryStore struct {
 	events    []ModelRouteEvent
 }
 
-var globalModelRouteHistory = &modelRouteHistoryStore{}
+var GlobalRouteHistory = &modelRouteHistoryStore{}
 
 func normalizeCallerAppKey(raw string) string {
 	s := strings.ToLower(strings.TrimSpace(raw))
@@ -585,7 +585,9 @@ func (h *modelRouteHistoryStore) Record(dataDir, source, callerApp string, dec M
 	dir := strings.TrimSpace(dataDir)
 	if dir != "" {
 		if raw, err := json.Marshal(h.events); err == nil {
-			_ = atomicWriteFile(filepath.Join(dir, "models-route-history.json"), raw, 0o600)
+			if wErr := atomicWriteFile(filepath.Join(dir, "models-route-history.json"), raw, 0o600); wErr != nil {
+				log.Printf("models-route-history: failed to persist event: %v", wErr)
+			}
 		}
 	}
 	h.mu.Unlock()

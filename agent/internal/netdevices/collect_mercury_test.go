@@ -1,4 +1,4 @@
-package main
+package netdevices
 
 import (
 	"context"
@@ -114,7 +114,7 @@ func TestMercurySwitchCollectAndSetPort(t *testing.T) {
 	site := &config.SiteConfig{SwitchNodes: []config.SwitchNode{sw}}
 	site.Normalize()
 	enabled := false
-	res, err := executeMercurySwitchAction(context.Background(), site, tmpDir, MercurySwitchActionRequest{
+	res, err := ExecuteMercurySwitchAction(context.Background(), site, tmpDir, MercurySwitchActionRequest{
 		SwitchID: "sw-test-a",
 		Action:   "set_port",
 		Port:     2,

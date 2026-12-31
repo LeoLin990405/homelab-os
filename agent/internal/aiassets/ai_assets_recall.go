@@ -1,4 +1,4 @@
-package main
+package aiassets
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -93,7 +94,7 @@ type aiRecallEmbedCache struct {
 	entries map[string]cachedEmbedEntry
 }
 
-var globalAIRecallCache = &aiRecallEmbedCache{
+var GlobalRecallCache = &aiRecallEmbedCache{
 	model:   "bge-m3",
 	entries: make(map[string]cachedEmbedEntry),
 }
@@ -177,7 +178,9 @@ func (c *aiRecallEmbedCache) saveLocked(dataDir string) {
 	if err != nil {
 		return
 	}
-	_ = atomicWriteFile(filepath.Join(dir, "ai-assets-embeddings.json"), raw, 0o600)
+	if err := atomicWriteFile(filepath.Join(dir, "ai-assets-embeddings.json"), raw, 0o600); err != nil {
+		log.Printf("ai-assets recall: failed to save embedding cache: %v", err)
+	}
 }
 
 func shortSHA256(s string) string {
@@ -542,173 +545,9 @@ func RecallAIAssets(ctx context.Context, dataDir string, snap AIAssetsFleetSnaps
 		}, nil
 	}
 
-	// Stage 1: Resolve cached dense vectors + lazily embed missing/changed docs & user query.
-	globalAIRecallCache.mu.Lock()
-	globalAIRecallCache.loadLocked(dataDir)
-	missingIdx := make([]int, 0)
-	if req.Reindex {
-		for i := range docs {
-			missingIdx = append(missingIdx, i)
-		}
-	} else {
-		for i, d := range docs {
-			ent, ok := globalAIRecallCache.entries[d.ID]
-			if !ok || ent.Hash != d.DocHash || len(ent.Vec) == 0 {
-				missingIdx = append(missingIdx, i)
-			}
-		}
-	}
-	globalAIRecallCache.mu.Unlock()
-
-	embedInputs := make([]string, 0, 1+len(missingIdx))
-	embedInputs = append(embedInputs, q)
-	for _, idx := range missingIdx {
-		embedInputs = append(embedInputs, docs[idx].CardText)
-	}
-
-	mode := "lexical_fallback"
-	embedModel, embedEP, embedErrStr := "", "", ""
-	var queryVec []float32
-	vecs, emModel, emEP, emErr := fetchEmbeddingsWithFallback(ctx, embedInputs, embedOverride)
-	if emErr == nil && len(vecs) == len(embedInputs) {
-		mode = "hybrid_bge_m3"
-		embedModel = emModel
-		embedEP = emEP
-		queryVec = vecs[0]
-		if len(missingIdx) > 0 {
-			globalAIRecallCache.mu.Lock()
-			for j, idx := range missingIdx {
-				globalAIRecallCache.entries[docs[idx].ID] = cachedEmbedEntry{
-					Hash: docs[idx].DocHash,
-					Vec:  vecs[j+1],
-				}
-			}
-			globalAIRecallCache.saveLocked(dataDir)
-			globalAIRecallCache.mu.Unlock()
-		}
-	} else if emErr != nil {
-		embedErrStr = emErr.Error()
-	}
-
-	semScores := make([]float64, len(docs))
-	indexedVectors := 0
-	if mode == "hybrid_bge_m3" {
-		globalAIRecallCache.mu.Lock()
-		for i, d := range docs {
-			if ent, ok := globalAIRecallCache.entries[d.ID]; ok && len(ent.Vec) > 0 {
-				indexedVectors++
-				rawCos := cosineSim(queryVec, ent.Vec)
-				// Calibrate bge-m3 cosine band (~0.28 noise floor .. ~0.78 strong match) into 0..1.
-				semScores[i] = math.Max(0, math.Min(1, (rawCos-0.25)/0.55))
-			}
-		}
-		globalAIRecallCache.mu.Unlock()
-	}
-
-	// Stage 2: Bilingual CJK+EN BM25 + Synonym lexical recall.
+	semScores, mode, embedModel, embedEP, embedErrStr, indexedVectors := resolveRecallSemantics(ctx, dataDir, q, docs, req.Reindex, embedOverride)
 	lexScores, matchedTerms := computeLexicalScores(q, docs)
-
-	// Stage 3: RRF rank fusion + Operational health/target-node rerank.
-	semRank := rankIndices(semScores)
-	lexRank := rankIndices(lexScores)
-	qLower := strings.ToLower(q)
-	prefNode := strings.ToLower(strings.TrimSpace(req.NodeID))
-
-	hits := make([]AIAssetsRecallHit, 0, len(docs))
-	for i, d := range docs {
-		rrf := 0.0
-		if mode == "hybrid_bge_m3" {
-			rrf = (1.0 / (20.0 + float64(semRank[i]+1))) + (1.0 / (20.0 + float64(lexRank[i]+1)))
-		}
-		rrfNorm := math.Min(1.0, rrf*12.0)
-
-		baseScore := lexScores[i]
-		if mode == "hybrid_bge_m3" {
-			baseScore = 0.58*semScores[i] + 0.27*lexScores[i] + 0.15*rrfNorm
-		}
-
-		// Operational rerank signals
-		rerank := 0.0
-		var reasons []string
-		nameLow := strings.ToLower(d.Name)
-		if strings.Contains(qLower, nameLow) {
-			rerank += 0.16
-			reasons = append(reasons, "名称精确命中")
-		}
-		if d.Healthy {
-			rerank += 0.05
-		} else {
-			rerank -= 0.10
-			reasons = append(reasons, "当前无健康在线实例")
-		}
-		if prefNode != "" {
-			hasPref := false
-			for _, an := range d.AvailableNodes {
-				if an == prefNode {
-					hasPref = true
-					break
-				}
-			}
-			if hasPref {
-				rerank += 0.05
-				reasons = append(reasons, fmt.Sprintf("已在 %s 就绪", strings.ToUpper(prefNode)))
-			}
-		}
-		if mode == "hybrid_bge_m3" && semScores[i] >= 0.45 {
-			reasons = append(reasons, fmt.Sprintf("语义高度相关 (%.0f%%)", semScores[i]*100))
-		}
-		if len(matchedTerms[i]) > 0 {
-			reasons = append(reasons, "关键词命中："+strings.Join(matchedTerms[i][:min(4, len(matchedTerms[i]))], "/"))
-		}
-		if len(reasons) == 0 {
-			reasons = append(reasons, "综合语境召回")
-		}
-
-		finalScore := math.Max(0, math.Min(1, baseScore+rerank))
-		mt := matchedTerms[i]
-		if mt == nil {
-			mt = []string{}
-		}
-		avail := d.AvailableNodes
-		if avail == nil {
-			avail = []string{}
-		}
-		cls := d.Clients
-		if cls == nil {
-			cls = []string{}
-		}
-		hits = append(hits, AIAssetsRecallHit{
-			Kind:               d.Kind,
-			Name:               d.Name,
-			Description:        d.Description,
-			DescriptionQuality: d.DescQuality,
-			Score:              round1(finalScore * 100),
-			SemanticScore:      round1(semScores[i] * 100),
-			LexicalScore:       round1(lexScores[i] * 100),
-			RerankDelta:        round1(rerank * 100),
-			MatchedTerms:       mt,
-			Reason:             strings.Join(reasons, " · "),
-			RecommendedNode:    d.Recommended,
-			AvailableNodes:     avail,
-			Clients:            cls,
-			Healthy:            d.Healthy,
-			Transport:          d.Transport,
-			SampleCommand:      d.SampleCommand,
-		})
-	}
-
-	sort.Slice(hits, func(i, j int) bool {
-		if hits[i].Score != hits[j].Score {
-			return hits[i].Score > hits[j].Score
-		}
-		return hits[i].Name < hits[j].Name
-	})
-	if len(hits) > topK {
-		hits = hits[:topK]
-	}
-	for i := range hits {
-		hits[i].Rank = i + 1
-	}
+	hits := scoreAndRankRecallHits(q, req.NodeID, mode, docs, semScores, lexScores, matchedTerms, topK)
 
 	return AIAssetsRecallResponse{
 		OK:             true,
@@ -724,6 +563,160 @@ func RecallAIAssets(ctx context.Context, dataDir string, snap AIAssetsFleetSnaps
 		WeakDescSkills: weakSkills,
 		Hits:           hits,
 	}, nil
+}
+
+func resolveRecallSemantics(
+	ctx context.Context,
+	dataDir, q string,
+	docs []aiRecallDoc,
+	reindex bool,
+	embedOverride string,
+) ([]float64, string, string, string, string, int) {
+	GlobalRecallCache.mu.Lock()
+	GlobalRecallCache.loadLocked(dataDir)
+	missingIdx := make([]int, 0)
+	if reindex {
+		for i := range docs {
+			missingIdx = append(missingIdx, i)
+		}
+	} else {
+		for i, d := range docs {
+			ent, ok := GlobalRecallCache.entries[d.ID]
+			if !ok || ent.Hash != d.DocHash || len(ent.Vec) == 0 {
+				missingIdx = append(missingIdx, i)
+			}
+		}
+	}
+	GlobalRecallCache.mu.Unlock()
+
+	embedInputs := make([]string, 0, 1+len(missingIdx))
+	embedInputs = append(embedInputs, q)
+	for _, idx := range missingIdx {
+		embedInputs = append(embedInputs, docs[idx].CardText)
+	}
+
+	mode := "lexical_fallback"
+	embedModel, embedEP, embedErrStr := "", "", ""
+	var queryVec []float32
+	vecs, emModel, emEP, emErr := fetchEmbeddingsWithFallback(ctx, embedInputs, embedOverride)
+	if emErr == nil && len(vecs) == len(embedInputs) {
+		mode = "hybrid_bge_m3"
+		embedModel, embedEP, queryVec = emModel, emEP, vecs[0]
+		if len(missingIdx) > 0 {
+			GlobalRecallCache.mu.Lock()
+			for j, idx := range missingIdx {
+				GlobalRecallCache.entries[docs[idx].ID] = cachedEmbedEntry{Hash: docs[idx].DocHash, Vec: vecs[j+1]}
+			}
+			GlobalRecallCache.saveLocked(dataDir)
+			GlobalRecallCache.mu.Unlock()
+		}
+	} else if emErr != nil {
+		embedErrStr = emErr.Error()
+	}
+
+	semScores := make([]float64, len(docs))
+	indexedVectors := 0
+	if mode == "hybrid_bge_m3" {
+		GlobalRecallCache.mu.Lock()
+		for i, d := range docs {
+			if ent, ok := GlobalRecallCache.entries[d.ID]; ok && len(ent.Vec) > 0 {
+				indexedVectors++
+				rawCos := cosineSim(queryVec, ent.Vec)
+				semScores[i] = math.Max(0, math.Min(1, (rawCos-0.25)/0.55))
+			}
+		}
+		GlobalRecallCache.mu.Unlock()
+	}
+	return semScores, mode, embedModel, embedEP, embedErrStr, indexedVectors
+}
+
+func scoreAndRankRecallHits(
+	q, nodeID, mode string,
+	docs []aiRecallDoc,
+	semScores, lexScores []float64,
+	matchedTerms [][]string,
+	topK int,
+) []AIAssetsRecallHit {
+	semRank := rankIndices(semScores)
+	lexRank := rankIndices(lexScores)
+	qLower := strings.ToLower(q)
+	prefNode := strings.ToLower(strings.TrimSpace(nodeID))
+
+	hits := make([]AIAssetsRecallHit, 0, len(docs))
+	for i, d := range docs {
+		rrf := 0.0
+		if mode == "hybrid_bge_m3" {
+			rrf = (1.0 / (20.0 + float64(semRank[i]+1))) + (1.0 / (20.0 + float64(lexRank[i]+1)))
+		}
+		baseScore := lexScores[i]
+		if mode == "hybrid_bge_m3" {
+			baseScore = 0.58*semScores[i] + 0.27*lexScores[i] + 0.15*math.Min(1.0, rrf*12.0)
+		}
+
+		rerank := 0.0
+		var reasons []string
+		if strings.Contains(qLower, strings.ToLower(d.Name)) {
+			rerank += 0.16
+			reasons = append(reasons, "名称精确命中")
+		}
+		if d.Healthy {
+			rerank += 0.05
+		} else {
+			rerank -= 0.10
+			reasons = append(reasons, "当前无健康在线实例")
+		}
+		if prefNode != "" {
+			for _, an := range d.AvailableNodes {
+				if an == prefNode {
+					rerank += 0.05
+					reasons = append(reasons, fmt.Sprintf("已在 %s 就绪", strings.ToUpper(prefNode)))
+					break
+				}
+			}
+		}
+		if mode == "hybrid_bge_m3" && semScores[i] >= 0.45 {
+			reasons = append(reasons, fmt.Sprintf("语义高度相关 (%.0f%%)", semScores[i]*100))
+		}
+		if len(matchedTerms[i]) > 0 {
+			reasons = append(reasons, "关键词命中："+strings.Join(matchedTerms[i][:min(4, len(matchedTerms[i]))], "/"))
+		}
+		if len(reasons) == 0 {
+			reasons = append(reasons, "综合语境召回")
+		}
+
+		mt, avail, cls := matchedTerms[i], d.AvailableNodes, d.Clients
+		if mt == nil {
+			mt = []string{}
+		}
+		if avail == nil {
+			avail = []string{}
+		}
+		if cls == nil {
+			cls = []string{}
+		}
+		hits = append(hits, AIAssetsRecallHit{
+			Kind: d.Kind, Name: d.Name, Description: d.Description, DescriptionQuality: d.DescQuality,
+			Score: round1(math.Max(0, math.Min(1, baseScore+rerank)) * 100),
+			SemanticScore: round1(semScores[i] * 100), LexicalScore: round1(lexScores[i] * 100),
+			RerankDelta: round1(rerank * 100), MatchedTerms: mt, Reason: strings.Join(reasons, " · "),
+			RecommendedNode: d.Recommended, AvailableNodes: avail, Clients: cls,
+			Healthy: d.Healthy, Transport: d.Transport, SampleCommand: d.SampleCommand,
+		})
+	}
+
+	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].Score != hits[j].Score {
+			return hits[i].Score > hits[j].Score
+		}
+		return hits[i].Name < hits[j].Name
+	})
+	if len(hits) > topK {
+		hits = hits[:topK]
+	}
+	for i := range hits {
+		hits[i].Rank = i + 1
+	}
+	return hits
 }
 
 func rankIndices(scores []float64) []int {

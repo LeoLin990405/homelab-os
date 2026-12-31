@@ -275,6 +275,17 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 	}
 
 	// 3. Auto-discover from fleetNodes that expose a webUrl (or http(s) url)
+	items = appendFleetNodePortalApps(items, site, onlineByID, seen, seenURL)
+	return items
+}
+
+func appendFleetNodePortalApps(
+	items []PortalAppItem,
+	site *config.SiteConfig,
+	onlineByID map[string]bool,
+	seen map[string]bool,
+	seenURL map[string]bool,
+) []PortalAppItem {
 	for _, n := range site.FleetNodes {
 		id := strings.TrimSpace(n.ID)
 		if id == "" || !rePortalID.MatchString(id) || seen[id] {
@@ -288,11 +299,7 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 		if !ok || isPortalBlocked(site, id, u.Hostname()) || isPortalBlocked(site, id, n.Host) {
 			continue
 		}
-		if seenURL[normalizedPortalURL(rawURL)] {
-			continue
-		}
-		// Skip raw JSON health endpoints like /health unless explicitly declared in portalApps
-		if strings.HasSuffix(strings.ToLower(u.Path), "/health") {
+		if seenURL[normalizedPortalURL(rawURL)] || strings.HasSuffix(strings.ToLower(u.Path), "/health") {
 			continue
 		}
 		grp := strings.TrimSpace(n.Group)
@@ -325,7 +332,6 @@ func (h servicesRoutes) resolvePortalApps() []PortalAppItem {
 		seen[id] = true
 		seenURL[normalizedPortalURL(rawURL)] = true
 	}
-
 	return items
 }
 

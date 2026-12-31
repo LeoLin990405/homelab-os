@@ -1,4 +1,4 @@
-package main
+package models
 
 import (
 	"encoding/json"
@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"homelab-agent/internal/incidents"
 )
 
 const (
@@ -276,7 +278,7 @@ func newModelMonitorStore() *ModelMonitorStore {
 	}
 }
 
-var globalModelMonitor = newModelMonitorStore()
+var GlobalMonitor = newModelMonitorStore()
 
 func (s *ModelMonitorStore) ensureLoadedLocked(dataDir string) {
 	dir := strings.TrimSpace(dataDir)
@@ -419,7 +421,7 @@ func (s *ModelMonitorStore) Ingest(dataDir string, snap ModelNodeSnapshot, now t
 	}
 	augmentServerAnomalies(&snap)
 
-	var toReport []IncidentReportInput
+	var toReport []incidents.IncidentReportInput
 	var toResolve []string
 
 	s.mu.Lock()
@@ -446,7 +448,7 @@ func (s *ModelMonitorStore) Ingest(dataDir string, snap ModelNodeSnapshot, now t
 		s.clearStreaks[fp] = 0
 		s.anomalyStreaks[fp]++
 		if s.anomalyStreaks[fp] >= modelMonitorConfirmThreshold {
-			toReport = append(toReport, IncidentReportInput{
+			toReport = append(toReport, incidents.IncidentReportInput{
 				Fingerprint: fp,
 				Severity:    a.Severity,
 				Category:    "local-model",
@@ -488,7 +490,7 @@ func (s *ModelMonitorStore) Ingest(dataDir string, snap ModelNodeSnapshot, now t
 		AnomalyCount: len(snap.Anomalies),
 	}
 	for _, rep := range toReport {
-		inc, created, err := globalIncidentBus.Report(dataDir, rep, now)
+		inc, created, err := incidents.GlobalBus.Report(dataDir, rep, now)
 		if err == nil && inc.ID != "" {
 			s.mu.Lock()
 			s.activeIncidents[rep.Fingerprint] = inc.ID
@@ -499,7 +501,7 @@ func (s *ModelMonitorStore) Ingest(dataDir string, snap ModelNodeSnapshot, now t
 		}
 	}
 	for _, incID := range toResolve {
-		if _, _, _, err := globalIncidentBus.Resolve(dataDir, IncidentResolveInput{
+		if _, _, _, err := incidents.GlobalBus.Resolve(dataDir, incidents.IncidentResolveInput{
 			IncidentID: incID,
 			VerifyNote: "auto-resolved: local model probe healthy for 2 consecutive scans",
 			Force:      true,

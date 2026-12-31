@@ -1,4 +1,4 @@
-package main
+package aiassets
 
 import (
 	"encoding/json"
@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	aiAssetsDefaultTTLSec   = 600
-	aiAssetsMaxNodes        = 32
-	aiAssetsBaselineNodeID  = "m5"
+	aiAssetsDefaultTTLSec  = 600
+	aiAssetsMaxNodes       = 32
+	BaselineNodeID         = "m5"
 )
 
 type AIAssetClientInfo struct {
@@ -167,8 +167,12 @@ type AIAssetsStore struct {
 	nodes  map[string]AIAssetsNodeSnapshot
 }
 
-var globalAIAssetsStore = &AIAssetsStore{
-	nodes: make(map[string]AIAssetsNodeSnapshot),
+var GlobalStore = NewStore()
+
+func NewStore() *AIAssetsStore {
+	return &AIAssetsStore{
+		nodes: make(map[string]AIAssetsNodeSnapshot),
+	}
 }
 
 func aiAssetsStorePath(dataDir string) string {
@@ -332,7 +336,7 @@ func (s *AIAssetsStore) Snapshot(dataDir string, now time.Time) AIAssetsFleetSna
 	})
 
 	summary := AIAssetsSummary{
-		BaselineNodeID: aiAssetsBaselineNodeID,
+		BaselineNodeID: BaselineNodeID,
 		TotalNodes:     len(nodes),
 	}
 	var baseline *AIAssetsNodeSnapshot
@@ -340,7 +344,7 @@ func (s *AIAssetsStore) Snapshot(dataDir string, now time.Time) AIAssetsFleetSna
 		if !nodes[i].Stale {
 			summary.OnlineNodes++
 		}
-		if nodes[i].NodeID == aiAssetsBaselineNodeID {
+		if nodes[i].NodeID == BaselineNodeID {
 			baseline = &nodes[i]
 		}
 	}

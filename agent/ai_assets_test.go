@@ -4,12 +4,13 @@ import (
 	"testing"
 	"time"
 
+	"homelab-agent/internal/aiassets"
 	"homelab-agent/internal/mcp"
 )
 
 func TestAIAssetsStoreIngestAndDriftMatrix(t *testing.T) {
 	dir := t.TempDir()
-	store := &AIAssetsStore{nodes: make(map[string]AIAssetsNodeSnapshot)}
+	store := aiassets.NewStore()
 	now := time.Now()
 
 	// Ingest M5 baseline

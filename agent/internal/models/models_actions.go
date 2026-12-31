@@ -1,4 +1,4 @@
-package main
+package models
 
 import (
 	"bytes"
@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -100,7 +101,9 @@ func (h *modelRouteHistoryStore) Clear(dataDir string) {
 	dir := strings.TrimSpace(dataDir)
 	h.loadedDir = dir
 	if dir != "" {
-		_ = atomicWriteFile(filepathJoin(dir, "models-route-history.json"), []byte("[]"), 0o600)
+		if err := atomicWriteFile(filepathJoin(dir, "models-route-history.json"), []byte("[]"), 0o600); err != nil {
+			log.Printf("models-route-history: failed to persist clear: %v", err)
+		}
 	}
 	h.mu.Unlock()
 }
@@ -147,7 +150,7 @@ func ExecuteModelAction(ctx context.Context, dataDir string, req ModelActionRequ
 
 	case "swap_lane_primary":
 		laneKey := strings.ToLower(strings.TrimSpace(req.LaneID))
-		pol := globalModelPolicy.Load(dataDir)
+		pol := GlobalPolicy.Load(dataDir)
 		idx := -1
 		for i := range pol.Lanes {
 			if strings.ToLower(strings.TrimSpace(pol.Lanes[i].ID)) == laneKey {
@@ -162,7 +165,7 @@ func ExecuteModelAction(ctx context.Context, dataDir string, req ModelActionRequ
 			return ModelActionResult{}, fmt.Errorf("lane %s has fewer than 2 targets to swap", laneKey)
 		}
 		pol.Lanes[idx].Targets[0], pol.Lanes[idx].Targets[1] = pol.Lanes[idx].Targets[1], pol.Lanes[idx].Targets[0]
-		saved, err := globalModelPolicy.Save(dataDir, pol)
+		saved, err := GlobalPolicy.Save(dataDir, pol)
 		if err != nil {
 			return ModelActionResult{}, err
 		}
@@ -178,7 +181,7 @@ func ExecuteModelAction(ctx context.Context, dataDir string, req ModelActionRequ
 
 	case "reset_policy":
 		def := defaultModelRoutingPolicy()
-		if _, err := globalModelPolicy.Save(dataDir, def); err != nil {
+		if _, err := GlobalPolicy.Save(dataDir, def); err != nil {
 			return ModelActionResult{}, err
 		}
 		return ModelActionResult{
@@ -188,7 +191,7 @@ func ExecuteModelAction(ctx context.Context, dataDir string, req ModelActionRequ
 		}, nil
 
 	case "clear_route_history":
-		globalModelRouteHistory.Clear(dataDir)
+		GlobalRouteHistory.Clear(dataDir)
 		return ModelActionResult{
 			OK:      true,
 			Action:  act,
@@ -239,7 +242,7 @@ func ExecuteCoolerModelAction(ctx context.Context, bus *cp.ActionBus, req ModelA
 			msg = payload.Message
 		}
 		if payload.Mode != "" {
-			globalModelMonitor.UpdateNodeCoolingMode(nodeKey, payload.ObservedModeTitle, payload.Mode, payload.Label)
+			GlobalMonitor.UpdateNodeCoolingMode(nodeKey, payload.ObservedModeTitle, payload.Mode, payload.Label)
 		}
 	}
 	return ModelActionResult{
@@ -293,7 +296,7 @@ func ExecuteCoolerPolicyAction(ctx context.Context, bus *cp.ActionBus, req Model
 			msg = payload.Message
 		}
 		if payload.Policy != nil {
-			globalModelMonitor.UpdateNodeCoolingPolicy(nodeKey, payload.Policy, req.ClearHold)
+			GlobalMonitor.UpdateNodeCoolingPolicy(nodeKey, payload.Policy, req.ClearHold)
 		}
 	}
 	return ModelActionResult{

@@ -342,67 +342,58 @@ func attachMachineInterfaces(
 			}
 		}
 
-		if primaryIP != "" && !seenIP[primaryIP] {
-			kind := "wired"
-			ifaceLabel := "主接口"
-			if strings.HasPrefix(primaryIP, "100.") {
-				kind = "tailscale"
-				ifaceLabel = "Tailscale"
-			}
-			ifaces = append(ifaces, model.FleetInterfaceTelemetry{
-				Label:   ifaceLabel,
-				IP:      primaryIP,
-				MAC:     strings.ToUpper(strings.TrimSpace(node.MAC)),
-				Kind:    kind,
-				Online:  node.Online,
-				Primary: true,
-			})
-			seenIP[primaryIP] = true
-		}
-		if matchedPeer != nil && matchedPeer.TailscaleIP != "" && !seenIP[matchedPeer.TailscaleIP] {
-			uplink := "Tailscale 直连"
-			if matchedPeer.DirectIP == "" && matchedPeer.Relay != "" {
-				uplink = "Tailscale 中继"
-			}
-			ifaces = append(ifaces, model.FleetInterfaceTelemetry{
-				Label:  "Tailscale 隧道",
-				IP:     matchedPeer.TailscaleIP,
-				Kind:   "tailscale",
-				Uplink: uplink,
-				Online: matchedPeer.Online,
-			})
-			seenIP[matchedPeer.TailscaleIP] = true
-		}
-		for _, extra := range cfg.ExtraIPs {
-			eip := hostIPOnly(extra)
-			if eip != "" && !seenIP[eip] {
-				kind := "wired"
-				label := "扩展网口"
-				if strings.HasPrefix(eip, "100.") {
-					kind = "tailscale"
-					label = "Tailscale 隧道"
-				}
-				ifaces = append(ifaces, model.FleetInterfaceTelemetry{
-					Label:  label,
-					IP:     eip,
-					Kind:   kind,
-					Online: false,
-				})
-				seenIP[eip] = true
-			}
-		}
-		if oob, ok := oobByParent[lowID]; ok {
-			oobIP := hostIPOnly(oob.Host)
-			if oobIP != "" && !seenIP[oobIP] {
-				ifaces = append(ifaces, model.FleetInterfaceTelemetry{
-					Label:  "iLO 带外",
-					IP:     oobIP,
-					MAC:    oob.MAC,
-					Kind:   "oob",
-					Online: oob.Online,
-				})
-			}
-		}
-		node.Interfaces = ifaces
+		node.Interfaces = appendFallbackMachineInterfaces(ifaces, seenIP, *node, cfg, primaryIP, matchedPeer, oobByParent[lowID])
 	}
+}
+
+func appendFallbackMachineInterfaces(
+	ifaces []model.FleetInterfaceTelemetry,
+	seenIP map[string]bool,
+	node FleetNodeTelemetry,
+	cfg config.FleetNodeConfig,
+	primaryIP string,
+	matchedPeer *tailscalePeerEntry,
+	oob FleetNodeTelemetry,
+) []model.FleetInterfaceTelemetry {
+	if primaryIP != "" && !seenIP[primaryIP] {
+		kind, ifaceLabel := "wired", "主接口"
+		if strings.HasPrefix(primaryIP, "100.") {
+			kind, ifaceLabel = "tailscale", "Tailscale"
+		}
+		ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+			Label: ifaceLabel, IP: primaryIP, MAC: strings.ToUpper(strings.TrimSpace(node.MAC)),
+			Kind: kind, Online: node.Online, Primary: true,
+		})
+		seenIP[primaryIP] = true
+	}
+	if matchedPeer != nil && matchedPeer.TailscaleIP != "" && !seenIP[matchedPeer.TailscaleIP] {
+		uplink := "Tailscale 直连"
+		if matchedPeer.DirectIP == "" && matchedPeer.Relay != "" {
+			uplink = "Tailscale 中继"
+		}
+		ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+			Label: "Tailscale 隧道", IP: matchedPeer.TailscaleIP, Kind: "tailscale",
+			Uplink: uplink, Online: matchedPeer.Online,
+		})
+		seenIP[matchedPeer.TailscaleIP] = true
+	}
+	for _, extra := range cfg.ExtraIPs {
+		eip := hostIPOnly(extra)
+		if eip != "" && !seenIP[eip] {
+			kind, label := "wired", "扩展网口"
+			if strings.HasPrefix(eip, "100.") {
+				kind, label = "tailscale", "Tailscale 隧道"
+			}
+			ifaces = append(ifaces, model.FleetInterfaceTelemetry{Label: label, IP: eip, Kind: kind, Online: false})
+			seenIP[eip] = true
+		}
+	}
+	if oob.ID != "" {
+		if oobIP := hostIPOnly(oob.Host); oobIP != "" && !seenIP[oobIP] {
+			ifaces = append(ifaces, model.FleetInterfaceTelemetry{
+				Label: "iLO 带外", IP: oobIP, MAC: oob.MAC, Kind: "oob", Online: oob.Online,
+			})
+		}
+	}
+	return ifaces
 }

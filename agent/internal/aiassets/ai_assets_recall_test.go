@@ -1,4 +1,4 @@
-package main
+package aiassets
 
 import (
 	"context"
@@ -57,10 +57,10 @@ func TestRecallAIAssetsHybridAndLexicalFallback(t *testing.T) {
 	defer srv.Close()
 
 	// Reset global cache cleanly for test isolation.
-	globalAIRecallCache.mu.Lock()
-	globalAIRecallCache.loaded = ""
-	globalAIRecallCache.entries = make(map[string]cachedEmbedEntry)
-	globalAIRecallCache.mu.Unlock()
+	GlobalRecallCache.mu.Lock()
+	GlobalRecallCache.loaded = ""
+	GlobalRecallCache.entries = make(map[string]cachedEmbedEntry)
+	GlobalRecallCache.mu.Unlock()
 
 	res, err := RecallAIAssets(context.Background(), dir, snap, AIAssetsRecallRequest{
 		Query: "帮我解析一份扫描版 PDF 文档识别成文字",

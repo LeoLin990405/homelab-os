@@ -12,22 +12,6 @@ import (
 	"homelab-agent/internal/model"
 )
 
-type SmartInsightAction struct {
-	Label  string         `json:"label"`
-	Action string         `json:"action"`
-	Args   map[string]any `json:"args,omitempty"`
-}
-
-type SmartInsightItem struct {
-	ID       string              `json:"id"`
-	Severity string              `json:"severity"` // "critical" | "warn" | "info"
-	Category string              `json:"category"` // "thermal" | "node" | "storage" | "k3s" | "vps" | "ops" | "knowledge"
-	NodeID   string              `json:"nodeId,omitempty"`
-	Title    string              `json:"title"`
-	Summary  string              `json:"summary"`
-	Cause    string              `json:"cause,omitempty"`
-	Action   *SmartInsightAction `json:"action,omitempty"`
-}
 
 type LiveInsightsResponse struct {
 	GeneratedAt int64              `json:"generatedAt"`

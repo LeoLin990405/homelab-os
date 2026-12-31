@@ -1,4 +1,4 @@
-package main
+package models
 
 import (
 	"context"
@@ -9,14 +9,15 @@ import (
 	"time"
 
 	cp "homelab-agent/internal/controlplane"
+	"homelab-agent/internal/incidents"
 )
 
 func TestModelMonitorIngestSummaryAndIncidentAutoLifecycle(t *testing.T) {
 	tmpDir := t.TempDir()
 	store := newModelMonitorStore()
-	origBus := globalIncidentBus
-	globalIncidentBus = &IncidentBus{}
-	defer func() { globalIncidentBus = origBus }()
+	origBus := incidents.GlobalBus
+	incidents.GlobalBus = &incidents.IncidentBus{}
+	defer func() { incidents.GlobalBus = origBus }()
 
 	base := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	badSnap := ModelNodeSnapshot{
@@ -220,13 +221,13 @@ func TestEvaluateModelRouteCrossMachineAndFailover(t *testing.T) {
 
 func TestExecuteModelActionsSwapResetClearAndUnload(t *testing.T) {
 	dir := t.TempDir()
-	origPolicy := globalModelPolicy
-	origHist := globalModelRouteHistory
-	globalModelPolicy = &modelPolicyStore{}
-	globalModelRouteHistory = &modelRouteHistoryStore{}
+	origPolicy := GlobalPolicy
+	origHist := GlobalRouteHistory
+	GlobalPolicy = &modelPolicyStore{}
+	GlobalRouteHistory = &modelRouteHistoryStore{}
 	defer func() {
-		globalModelPolicy = origPolicy
-		globalModelRouteHistory = origHist
+		GlobalPolicy = origPolicy
+		GlobalRouteHistory = origHist
 	}()
 
 	// 1. swap_lane_primary flips embedding from m4a -> m5 and persists.
@@ -238,18 +239,18 @@ func TestExecuteModelActionsSwapResetClearAndUnload(t *testing.T) {
 	if _, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "reset_policy"}, ""); err != nil {
 		t.Fatalf("reset_policy failed: %v", err)
 	}
-	pol := globalModelPolicy.Load(dir)
+	pol := GlobalPolicy.Load(dir)
 	for _, l := range pol.Lanes {
 		if l.ID == "embedding" && l.Targets[0].NodeID != "m4a" {
 			t.Fatalf("expected embedding primary restored to m4a, got %s", l.Targets[0].NodeID)
 		}
 	}
 	// 3. clear_route_history wipes events.
-	globalModelRouteHistory.Record(dir, "mcp", "orca", ModelRouteDecision{Lane: "embedding", Decision: "local_direct"}, time.Now())
+	GlobalRouteHistory.Record(dir, "mcp", "orca", ModelRouteDecision{Lane: "embedding", Decision: "local_direct"}, time.Now())
 	if _, err := ExecuteModelAction(context.Background(), dir, ModelActionRequest{Action: "clear_route_history"}, ""); err != nil {
 		t.Fatalf("clear_route_history failed: %v", err)
 	}
-	if _, evs := globalModelRouteHistory.Snapshot(dir, time.Now()); len(evs) != 0 {
+	if _, evs := GlobalRouteHistory.Snapshot(dir, time.Now()); len(evs) != 0 {
 		t.Fatalf("expected 0 events after clear, got %d", len(evs))
 	}
 	// 4. unload_ollama posts keep_alive=0 to mock Ollama.

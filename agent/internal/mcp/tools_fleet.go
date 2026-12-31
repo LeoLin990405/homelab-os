@@ -83,6 +83,13 @@ func (s *Server) handleFleetReadToolCall(ctx context.Context, reqID json.RawMess
 			return toolTextResult(reqID, map[string]any{"error": err.Error()}, true, modern)
 		}
 		return toolTextResult(reqID, res, false, modern)
+	default:
+		return s.handleFleetReadModelsAndAssets(ctx, reqID, name, args, modern)
+	}
+}
+
+func (s *Server) handleFleetReadModelsAndAssets(ctx context.Context, reqID json.RawMessage, name string, args json.RawMessage, modern bool) rpcResponse {
+	switch name {
 	case "homelab_topology_home":
 		res, err := s.Backend.TopologyHome(ctx)
 		if err != nil {
@@ -297,6 +304,13 @@ func (s *Server) handleOpsToolCall(ctx context.Context, reqID json.RawMessage, n
 	case "homelab_incident_report", "homelab_incident_claim", "homelab_incident_update", "homelab_incident_resolve":
 		return s.handleIncidentOpsToolCall(ctx, reqID, name, args, tok, actor, modern)
 
+	default:
+		return s.handleOpsModelsAndAssets(ctx, reqID, name, args, tok, actor, modern)
+	}
+}
+
+func (s *Server) handleOpsModelsAndAssets(ctx context.Context, reqID json.RawMessage, name string, args json.RawMessage, tok *auth.TokenInfo, actor registry.Actor, modern bool) rpcResponse {
+	switch name {
 	case "homelab_ap_action":
 		var in APActionRequest
 		if err := json.Unmarshal(args, &in); err != nil {

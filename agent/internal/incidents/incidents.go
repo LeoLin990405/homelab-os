@@ -1,4 +1,4 @@
-package main
+package incidents
 
 import (
 	"encoding/json"
@@ -107,7 +107,7 @@ type IncidentBus struct {
 	clearStreaks  map[string]int // fingerprint -> consecutive clear scans
 }
 
-var globalIncidentBus = &IncidentBus{}
+var GlobalBus = &IncidentBus{}
 
 func isIncidentActiveStatus(st string) bool {
 	return st == "open" || st == "triaging" || st == "escalated" || st == "verifying"

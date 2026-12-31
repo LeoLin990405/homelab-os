@@ -1,4 +1,4 @@
-package main
+package netdevices
 
 import (
 	"context"
@@ -103,7 +103,7 @@ func TestMiWiFiOfficialAPICollectAndActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	site := &config.SiteConfig{APNodes: []config.APNode{ap}}
-	clients, radios, statuses := collectAllMiWiFiTelemetry(context.Background(), site, pwdDir)
+	clients, radios, statuses := CollectAllMiWiFiTelemetry(context.Background(), site, pwdDir)
 	if len(statuses) != 1 || statuses[0].AuthStatus != "authenticated" || statuses[0].MemUsagePct != 42.0 {
 		t.Fatalf("unexpected authenticated status: %+v", statuses)
 	}
@@ -115,12 +115,12 @@ func TestMiWiFiOfficialAPICollectAndActions(t *testing.T) {
 	}
 
 	// 3. Official set_wifi & reboot actions
-	if _, err := executeMiWiFiAction(context.Background(), site, pwdDir, MiWiFiActionRequest{
+	if _, err := ExecuteMiWiFiAction(context.Background(), site, pwdDir, MiWiFiActionRequest{
 		APID: "ap-downstairs", Action: "set_wifi", WifiIndex: 2, Channel: 149, TxPower: "mid",
 	}); err != nil || !sawSetWiFi {
 		t.Fatalf("set_wifi failed: err=%v saw=%v", err, sawSetWiFi)
 	}
-	if _, err := executeMiWiFiAction(context.Background(), site, pwdDir, MiWiFiActionRequest{
+	if _, err := ExecuteMiWiFiAction(context.Background(), site, pwdDir, MiWiFiActionRequest{
 		APID: "ap-downstairs", Action: "reboot",
 	}); err != nil || !sawReboot {
 		t.Fatalf("reboot failed: err=%v saw=%v", err, sawReboot)

@@ -1,4 +1,4 @@
-package main
+package netdevices
 
 import (
 	"context"
@@ -621,7 +621,7 @@ func collectMercurySwitchStatus(ctx context.Context, sw config.SwitchNode, dataD
 	return st
 }
 
-func collectAllMercurySwitches(parent context.Context, site *config.SiteConfig, dataDir string) []SwitchDetailedStatus {
+func CollectAllMercurySwitches(parent context.Context, site *config.SiteConfig, dataDir string) []SwitchDetailedStatus {
 	nodes := resolveMercurySwitchNodes(site)
 	if len(nodes) == 0 {
 		return []SwitchDetailedStatus{}
@@ -650,7 +650,7 @@ func collectAllMercurySwitches(parent context.Context, site *config.SiteConfig, 
 	return out
 }
 
-func executeMercurySwitchAction(ctx context.Context, site *config.SiteConfig, dataDir string, req MercurySwitchActionRequest) (map[string]any, error) {
+func ExecuteMercurySwitchAction(ctx context.Context, site *config.SiteConfig, dataDir string, req MercurySwitchActionRequest) (map[string]any, error) {
 	if site == nil {
 		return nil, errors.New("site config unavailable")
 	}

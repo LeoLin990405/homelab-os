@@ -16,6 +16,7 @@ import (
 
 	"homelab-agent/internal/auth"
 	"homelab-agent/internal/config"
+	cp "homelab-agent/internal/controlplane"
 	"homelab-agent/internal/httpx"
 	"homelab-agent/internal/model"
 )
@@ -249,74 +250,7 @@ func buildPowerModePayload(ctx context.Context, a *Agent, refresh bool) PowerMod
 		}
 	}
 
-	spindownByHost := make(map[string]config.NASSpindownConfig)
-	if site != nil && site.PowerProfiles != nil {
-		for _, sc := range site.PowerProfiles.NASSpindown {
-			spindownByHost[strings.ToLower(strings.TrimSpace(sc.Host))] = sc
-		}
-	}
-
-	cfgByID := make(map[string]config.FleetNodeConfig)
-	if site != nil {
-		for _, cfg := range site.FleetNodes {
-			cfgByID[strings.ToLower(strings.TrimSpace(cfg.ID))] = cfg
-		}
-	}
-
-	var nasStorage []PowerModeNASSummary
-	hddActive, hddStandby, hddTotal := 0, 0, 0
-	if spoke != nil {
-		for _, nas := range spoke.NAS {
-			pid := strings.ToLower(strings.TrimSpace(nas.Profile))
-			sc, hasSpindown := spindownByHost[pid]
-			live := fleetByID[pid]
-			cfg := cfgByID[pid]
-			isAllFlash := !hasSpindown && (slices.Contains(cfg.Tags, "all-flash") || slices.Contains(live.Tags, "all-flash"))
-			sum := PowerModeNASSummary{
-				Host:            nas.Profile,
-				Name:            firstNonEmptyStr(cfg.Name, live.Name, nas.Name, strings.ToUpper(nas.Profile)),
-				Online:          nas.Online || live.Online,
-				AllFlash:        isAllFlash,
-				LowPowerDockers: sc.LowPowerStopDockers,
-			}
-			for _, d := range nas.Disks {
-				low := strings.ToLower(strings.TrimSpace(d.Name))
-				if strings.HasPrefix(low, "md") || strings.HasPrefix(low, "dm-") || strings.HasPrefix(low, "loop") || strings.HasPrefix(low, "zram") || strings.HasPrefix(low, "mmcblk") {
-					continue
-				}
-				ps := strings.ToLower(strings.TrimSpace(d.PowerState))
-				if isAllFlash {
-					if strings.HasPrefix(low, "nvme") {
-						sum.Disks = append(sum.Disks, PowerModeNASDisk{Name: d.Name, Model: d.Model, PowerState: "nvme"})
-					}
-					continue
-				}
-				if strings.HasPrefix(low, "nvme") {
-					sum.Disks = append(sum.Disks, PowerModeNASDisk{Name: d.Name, Model: d.Model, PowerState: "nvme"})
-					continue
-				}
-				// Skip non-rotational SSDs / USB boot sticks when Spoke has zero-wake spindown telemetry
-				// (fleet-hdd-spindown reports only ROTA=1 SATA/SAS disks).
-				if hasSpindown && ps == "" {
-					continue
-				}
-				if ps == "" {
-					ps = "active/idle"
-				}
-				sum.TotalDisks++
-				hddTotal++
-				if ps == "standby" || ps == "sleeping" {
-					sum.StandbyDisks++
-					hddStandby++
-				} else {
-					sum.ActiveDisks++
-					hddActive++
-				}
-				sum.Disks = append(sum.Disks, PowerModeNASDisk{Name: d.Name, Model: d.Model, PowerState: ps})
-			}
-			nasStorage = append(nasStorage, sum)
-		}
-	}
+	nasStorage, hddActive, hddStandby, hddTotal := summarizePowerModeNAS(site, spoke, fleetByID)
 
 	if elastic == nil {
 		elastic = []PowerModeElasticNode{}
@@ -343,6 +277,75 @@ func buildPowerModePayload(ctx context.Context, a *Agent, refresh bool) PowerMod
 		NASStorage:     nasStorage,
 		LastRun:        st.LastRun,
 	}
+}
+
+func summarizePowerModeNAS(
+	site *config.SiteConfig,
+	spoke *model.SpokeSnapshot,
+	fleetByID map[string]FleetNodeTelemetry,
+) ([]PowerModeNASSummary, int, int, int) {
+	spindownByHost := make(map[string]config.NASSpindownConfig)
+	if site != nil && site.PowerProfiles != nil {
+		for _, sc := range site.PowerProfiles.NASSpindown {
+			spindownByHost[strings.ToLower(strings.TrimSpace(sc.Host))] = sc
+		}
+	}
+	cfgByID := make(map[string]config.FleetNodeConfig)
+	if site != nil {
+		for _, cfg := range site.FleetNodes {
+			cfgByID[strings.ToLower(strings.TrimSpace(cfg.ID))] = cfg
+		}
+	}
+	var nasStorage []PowerModeNASSummary
+	hddActive, hddStandby, hddTotal := 0, 0, 0
+	if spoke == nil {
+		return nasStorage, 0, 0, 0
+	}
+	for _, nas := range spoke.NAS {
+		pid := strings.ToLower(strings.TrimSpace(nas.Profile))
+		sc, hasSpindown := spindownByHost[pid]
+		live := fleetByID[pid]
+		cfg := cfgByID[pid]
+		isAllFlash := !hasSpindown && (slices.Contains(cfg.Tags, "all-flash") || slices.Contains(live.Tags, "all-flash"))
+		sum := PowerModeNASSummary{
+			Host:            nas.Profile,
+			Name:            firstNonEmptyStr(cfg.Name, live.Name, nas.Name, strings.ToUpper(nas.Profile)),
+			Online:          nas.Online || live.Online,
+			AllFlash:        isAllFlash,
+			LowPowerDockers: sc.LowPowerStopDockers,
+		}
+		for _, d := range nas.Disks {
+			low := strings.ToLower(strings.TrimSpace(d.Name))
+			if strings.HasPrefix(low, "md") || strings.HasPrefix(low, "dm-") || strings.HasPrefix(low, "loop") || strings.HasPrefix(low, "zram") || strings.HasPrefix(low, "mmcblk") {
+				continue
+			}
+			ps := strings.ToLower(strings.TrimSpace(d.PowerState))
+			if isAllFlash || strings.HasPrefix(low, "nvme") {
+				if strings.HasPrefix(low, "nvme") {
+					sum.Disks = append(sum.Disks, PowerModeNASDisk{Name: d.Name, Model: d.Model, PowerState: "nvme"})
+				}
+				continue
+			}
+			if hasSpindown && ps == "" {
+				continue
+			}
+			if ps == "" {
+				ps = "active/idle"
+			}
+			sum.TotalDisks++
+			hddTotal++
+			if ps == "standby" || ps == "sleeping" {
+				sum.StandbyDisks++
+				hddStandby++
+			} else {
+				sum.ActiveDisks++
+				hddActive++
+			}
+			sum.Disks = append(sum.Disks, PowerModeNASDisk{Name: d.Name, Model: d.Model, PowerState: ps})
+		}
+		nasStorage = append(nasStorage, sum)
+	}
+	return nasStorage, hddActive, hddStandby, hddTotal
 }
 
 func applyPowerMode(ctx context.Context, a *Agent, req PowerModeApplyRequest, actor string) (PowerModeResponse, error) {
@@ -386,88 +389,7 @@ func applyPowerMode(ctx context.Context, a *Agent, req PowerModeApplyRequest, ac
 	var steps []PowerModeStep
 
 	if rawMode == PowerModeLowPower {
-		// 1. Order elastic nodes: k3s-s5 (reverse order) -> win-s3 / linux-s5 / linux-s3 -> macos-lowpower
-		var k3sNodes, otherSleep, macLow []config.FleetNodeConfig
-		if site != nil {
-			for _, cfg := range site.FleetNodes {
-				switch strings.ToLower(strings.TrimSpace(cfg.SleepMethod)) {
-				case "k3s-s5":
-					k3sNodes = append(k3sNodes, cfg)
-				case "win-s3", "linux-s5", "linux-s3":
-					otherSleep = append(otherSleep, cfg)
-				case "macos-lowpower":
-					macLow = append(macLow, cfg)
-				}
-			}
-		}
-		slices.Reverse(k3sNodes)
-		for _, n := range append(k3sNodes, otherSleep...) {
-			t0 := time.Now()
-			if !fleetOnline[strings.ToLower(n.ID)] {
-				steps = append(steps, PowerModeStep{
-					Step: "sleep:" + n.SleepMethod, Target: n.ID, Status: "skipped", Detail: "already offline/standby",
-				})
-				continue
-			}
-			_, err := bus.Dispatch(ctx, "machine.power", map[string]any{
-				"host":    n.ID,
-				"action":  strings.ToLower(strings.TrimSpace(n.SleepMethod)),
-				"confirm": true,
-			}, actor)
-			if err != nil {
-				steps = append(steps, PowerModeStep{
-					Step: "sleep:" + n.SleepMethod, Target: n.ID, Status: "error", Detail: err.Error(), DurationMs: time.Since(t0).Milliseconds(),
-				})
-			} else {
-				steps = append(steps, PowerModeStep{
-					Step: "sleep:" + n.SleepMethod, Target: n.ID, Status: "ok", Detail: "scheduled graceful shutdown/sleep", DurationMs: time.Since(t0).Milliseconds(),
-				})
-			}
-		}
-		for _, n := range macLow {
-			t0 := time.Now()
-			_, err := bus.Dispatch(ctx, "machine.power", map[string]any{
-				"host":    n.ID,
-				"action":  "macos-lowpower-on",
-				"confirm": true,
-			}, actor)
-			if err != nil {
-				steps = append(steps, PowerModeStep{
-					Step: "macos-lowpower-on", Target: n.ID, Status: "error", Detail: err.Error(), DurationMs: time.Since(t0).Milliseconds(),
-				})
-			} else {
-				steps = append(steps, PowerModeStep{
-					Step: "macos-lowpower-on", Target: n.ID, Status: "ok", Detail: "lowpowermode=1 enabled", DurationMs: time.Since(t0).Milliseconds(),
-				})
-			}
-		}
-		if site != nil && site.PowerProfiles != nil {
-			for _, sc := range site.PowerProfiles.NASSpindown {
-				t0 := time.Now()
-				idleM := sc.LowPowerIdleMinutes
-				if idleM <= 0 {
-					idleM = 10
-				}
-				_, err := bus.Dispatch(ctx, "nas.spindown", map[string]any{
-					"host":        sc.Host,
-					"action":      "low-power",
-					"idleMinutes": idleM,
-					"containers":  sc.LowPowerStopDockers,
-					"timers":      sc.LowPowerPauseTimers,
-				}, actor)
-				if err != nil {
-					steps = append(steps, PowerModeStep{
-						Step: "nas.spindown", Target: sc.Host, Status: "error", Detail: err.Error(), DurationMs: time.Since(t0).Milliseconds(),
-					})
-				} else {
-					steps = append(steps, PowerModeStep{
-						Step: "nas.spindown", Target: sc.Host, Status: "ok",
-						Detail:     fmt.Sprintf("paused %d HDD container(s), idle=%dm, standby requested", len(sc.LowPowerStopDockers), idleM),
-						DurationMs: time.Since(t0).Milliseconds(),
-					})
-				}
-			}
-		}
+		steps = executeLowPowerSteps(ctx, site, fleetOnline, bus, actor)
 	} else {
 		// Full mode: wake all elastic nodes via WoL, restore macos-lowpower, resume NAS containers & normal idle timer.
 		sender := sendMagicPacketUDP
@@ -601,7 +523,7 @@ func (h servicesRoutes) handleV2PowerModeApply(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req PowerModeApplyRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+	if err := decodeJSONBody(w, r, &req, 4096); err != nil {
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid JSON body")
 		return
 	}
@@ -616,4 +538,89 @@ func (h servicesRoutes) handleV2PowerModeApply(w http.ResponseWriter, r *http.Re
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, res)
+}
+
+func executeLowPowerSteps(
+	ctx context.Context,
+	site *config.SiteConfig,
+	fleetOnline map[string]bool,
+	bus *cp.ActionBus,
+	actor string,
+) []PowerModeStep {
+	var steps []PowerModeStep
+	var k3sNodes, otherSleep, macLow []config.FleetNodeConfig
+	if site != nil {
+		for _, cfg := range site.FleetNodes {
+			switch strings.ToLower(strings.TrimSpace(cfg.SleepMethod)) {
+			case "k3s-s5":
+				k3sNodes = append(k3sNodes, cfg)
+			case "win-s3", "linux-s5", "linux-s3":
+				otherSleep = append(otherSleep, cfg)
+			case "macos-lowpower":
+				macLow = append(macLow, cfg)
+			}
+		}
+	}
+	slices.Reverse(k3sNodes)
+	for _, n := range append(k3sNodes, otherSleep...) {
+		t0 := time.Now()
+		if !fleetOnline[strings.ToLower(n.ID)] {
+			steps = append(steps, PowerModeStep{
+				Step: "sleep:" + n.SleepMethod, Target: n.ID, Status: "skipped", Detail: "already offline/standby",
+			})
+			continue
+		}
+		_, err := bus.Dispatch(ctx, "machine.power", map[string]any{
+			"host": n.ID, "action": strings.ToLower(strings.TrimSpace(n.SleepMethod)), "confirm": true,
+		}, actor)
+		if err != nil {
+			steps = append(steps, PowerModeStep{
+				Step: "sleep:" + n.SleepMethod, Target: n.ID, Status: "error", Detail: err.Error(), DurationMs: time.Since(t0).Milliseconds(),
+			})
+		} else {
+			steps = append(steps, PowerModeStep{
+				Step: "sleep:" + n.SleepMethod, Target: n.ID, Status: "ok", Detail: "scheduled graceful shutdown/sleep", DurationMs: time.Since(t0).Milliseconds(),
+			})
+		}
+	}
+	for _, n := range macLow {
+		t0 := time.Now()
+		_, err := bus.Dispatch(ctx, "machine.power", map[string]any{
+			"host": n.ID, "action": "macos-lowpower-on", "confirm": true,
+		}, actor)
+		if err != nil {
+			steps = append(steps, PowerModeStep{
+				Step: "macos-lowpower-on", Target: n.ID, Status: "error", Detail: err.Error(), DurationMs: time.Since(t0).Milliseconds(),
+			})
+		} else {
+			steps = append(steps, PowerModeStep{
+				Step: "macos-lowpower-on", Target: n.ID, Status: "ok", Detail: "lowpowermode=1 enabled", DurationMs: time.Since(t0).Milliseconds(),
+			})
+		}
+	}
+	if site != nil && site.PowerProfiles != nil {
+		for _, sc := range site.PowerProfiles.NASSpindown {
+			t0 := time.Now()
+			idleM := sc.LowPowerIdleMinutes
+			if idleM <= 0 {
+				idleM = 10
+			}
+			_, err := bus.Dispatch(ctx, "nas.spindown", map[string]any{
+				"host": sc.Host, "action": "low-power", "idleMinutes": idleM,
+				"containers": sc.LowPowerStopDockers, "timers": sc.LowPowerPauseTimers,
+			}, actor)
+			if err != nil {
+				steps = append(steps, PowerModeStep{
+					Step: "nas.spindown", Target: sc.Host, Status: "error", Detail: err.Error(), DurationMs: time.Since(t0).Milliseconds(),
+				})
+			} else {
+				steps = append(steps, PowerModeStep{
+					Step: "nas.spindown", Target: sc.Host, Status: "ok",
+					Detail:     fmt.Sprintf("paused %d HDD container(s), idle=%dm, standby requested", len(sc.LowPowerStopDockers), idleM),
+					DurationMs: time.Since(t0).Milliseconds(),
+				})
+			}
+		}
+	}
+	return steps
 }
