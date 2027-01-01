@@ -536,9 +536,10 @@ func pickBestNodeForTaskGuarded(
 			blockedByReservation = true
 			continue
 		}
-		// Rank favors idle score, free slots, remaining memory, and non-battery all-flash/server hosts.
-		// Dedicated K3s Linux compile nodes (leo-03 i5-12500T > leo-01/02 i7-8700T) take priority for heavy builds
-		// so M5 stays cool and free for local AI models.
+		// Rank favors idle score, free slots, remaining memory, and OS-dedicated nodes:
+		// - Linux heavy builds: leo-03 > leo-01/02 > flash > nucbox (M5/M4a protected)
+		// - Windows tests/builds: dedicated Win11 test node n305 (+150)
+		// - macOS local tests: local M5 workstation (+180), keeping M4a dedicated to 24x7 small AI models (-180)
 		rank := n.IdleScore*10 + hr.FreeSlots*25 + int(hr.RemainingMemGB)
 		if t.Weight == "heavy" || t.NeedSlots >= 2 {
 			switch id {
@@ -550,8 +551,23 @@ func pickBestNodeForTaskGuarded(
 				rank -= 60
 			}
 		}
-		if n.BatteryPct != nil || id == "m5" {
-			rank -= 220
+		if wantOS == "windows" && id == "n305" {
+			rank += 150
+		}
+		if wantOS == "macos" {
+			switch id {
+			case "m5":
+				rank += 180
+			case "m4a":
+				rank -= 180
+			}
+		} else {
+			if n.BatteryPct != nil || id == "m5" {
+				rank -= 220
+			}
+			if id == "m4a" {
+				rank -= 150
+			}
 		}
 		if n.SpinningHDDs {
 			rank -= 150

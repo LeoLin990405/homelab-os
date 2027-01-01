@@ -101,7 +101,7 @@ func TestComputeSchedulerLifecyclePromoteAndTTLExpiry(t *testing.T) {
 	sched := &ComputeScheduler{nowFn: func() time.Time { return cur }}
 	nodes := testComputeNodesFixture()
 
-	// 1. Submit a macOS task -> prefers always-on m4a over battery laptop m5!
+	// 1. Submit a macOS task -> prefers local M5 workstation (keeps M4a dedicated to 24x7 small models).
 	t1, meta1, err := sched.Submit(dir, TaskSubmitInput{
 		Title: "homelab-os macos test", Repo: "homelab-os",
 		Weight: "medium", NeedOS: "macos", NeedTools: []string{"go", "node"},
@@ -110,8 +110,8 @@ func TestComputeSchedulerLifecyclePromoteAndTTLExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("submit t1: %v", err)
 	}
-	if !meta1["claimed"].(bool) || t1.AssignedHost != "m4a" {
-		t.Fatalf("expected m4a claimed over battery m5, got status=%s host=%s", t1.Status, t1.AssignedHost)
+	if !meta1["claimed"].(bool) || t1.AssignedHost != "m5" {
+		t.Fatalf("expected m5 claimed for macos local tests over m4a, got status=%s host=%s", t1.Status, t1.AssignedHost)
 	}
 
 	// 2. Fill flash's 4 slots with two heavy Linux tasks (2 slots each).
@@ -473,5 +473,59 @@ func TestComputeSchedulerCompleteAndHeartbeatOwnershipGuards(t *testing.T) {
 	if enriched[0].UsedSlots != 0 || enriched[0].FreeSlots != enriched[0].MaxSlots {
 		t.Fatalf("slot accounting drifted after duplicate complete: used=%d free=%d max=%d",
 			enriched[0].UsedSlots, enriched[0].FreeSlots, enriched[0].MaxSlots)
+	}
+}
+
+func TestComputeSchedulerOSRoutingN305WindowsAndM5MacOS(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	sched := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	bat := 90
+	nodes := []computeNodeCapacity{
+		{
+			ID: "n305", Name: "Win11 测试节点 N305", OS: "windows", Online: true,
+			Cores: 8, MemTotalGB: 16, MemAvailGB: 11, Status: "idle", IdleScore: 84,
+			Tools: []string{"git", "go", "node", "npm", "pnpm", "python3", "uv"},
+		},
+		{
+			ID: "m4a", Name: "Mac mini M4a", OS: "macos", Online: true,
+			Cores: 10, MemTotalGB: 16, MemAvailGB: 12, Status: "idle", IdleScore: 88,
+			Tools: []string{"git", "go", "node", "python3", "uv"},
+		},
+		{
+			ID: "m5", Name: "MacBook Pro M5", OS: "macos", Online: true,
+			Cores: 14, MemTotalGB: 128, MemAvailGB: 64, Status: "idle", IdleScore: 76,
+			BatteryPct: &bat,
+			Tools:      []string{"git", "go", "node", "pnpm", "python3", "uv"},
+		},
+		{
+			ID: "leo-03", Name: "Ubuntu K3s-C", OS: "linux", Online: true,
+			Cores: 12, MemTotalGB: 32, MemAvailGB: 24, Status: "idle", IdleScore: 85,
+			Tools: []string{"cargo", "git", "go", "node", "pnpm", "python3", "uv"},
+		},
+	}
+
+	winTask, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "win-ci", Weight: "medium", NeedOS: "windows", NeedTools: []string{"go", "uv"},
+		SubmittedBy: "pipeline", AutoClaim: true,
+	}, nodes)
+	if err != nil || winTask.AssignedHost != "n305" {
+		t.Fatalf("expected windows task routed to n305, got host=%s err=%v", winTask.AssignedHost, err)
+	}
+
+	macTask, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "mac-local", Weight: "medium", NeedOS: "macos", NeedTools: []string{"go"},
+		SubmittedBy: "pipeline", AutoClaim: true,
+	}, nodes)
+	if err != nil || macTask.AssignedHost != "m5" {
+		t.Fatalf("expected macos task routed locally to m5 (protecting m4a small-model hub), got host=%s err=%v", macTask.AssignedHost, err)
+	}
+
+	linuxTask, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "linux-heavy", Weight: "heavy", NeedOS: "linux", NeedTools: []string{"go"},
+		SubmittedBy: "pipeline", AutoClaim: true,
+	}, nodes)
+	if err != nil || linuxTask.AssignedHost != "leo-03" {
+		t.Fatalf("expected linux heavy task routed to leo-03, got host=%s err=%v", linuxTask.AssignedHost, err)
 	}
 }

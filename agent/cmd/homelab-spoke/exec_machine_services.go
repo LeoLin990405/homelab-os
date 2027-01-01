@@ -29,6 +29,8 @@ func encodePowerShellUTF16LE(script string) string {
 
 func probeWindowsHostServices(ctx context.Context, host, sshTarget string) (*model.SpokeHostDetail, error) {
 	ps := `
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
 $totMemB = if ($os -and $os.TotalVisibleMemorySize) { [double]$os.TotalVisibleMemorySize * 1KB } else { 16GB }
 $freeMemB = if ($os -and $os.FreePhysicalMemory) { [double]$os.FreePhysicalMemory * 1KB } else { 0 }
@@ -53,11 +55,30 @@ $ports = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Wher
 $procs = Get-Process -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 | ForEach-Object {
   @{ pid = [int]$_.Id; name = $_.ProcessName; cpuPct = 0.0; memPct = [math]::Round(($_.WorkingSet64 / $totMemB) * 100, 1) }
 }
+$extraPaths = @(
+  "$env:USERPROFILE\.local\bin", "$env:USERPROFILE\.local\go\bin", "$env:USERPROFILE\.cargo\bin",
+  "$env:APPDATA\npm", "$env:LOCALAPPDATA\pnpm",
+  "$env:ProgramFiles\Git\cmd", "$env:ProgramFiles\Go\bin", "$env:ProgramFiles\nodejs", "$env:ProgramFiles\CMake\bin",
+  "$env:LOCALAPPDATA\Programs\Python\Python313", "$env:LOCALAPPDATA\Programs\Python\Python312", "$env:LOCALAPPDATA\Programs\Python\Python311"
+) | Where-Object { $_ -and (Test-Path $_) }
+$env:PATH = (($extraPaths -join ';') + ';' + $env:PATH)
+$toolSet = New-Object System.Collections.Generic.List[string]
+foreach ($b in @('git','python3','uv','pytest','go','node','npm','pnpm','cargo','rustc','cmake','ninja','gcc','docker','wsl','dotnet')) {
+  $probe = if ($b -eq 'python3') { @('python3','python') } else { @($b) }
+  $hit = $false
+  foreach ($p in $probe) {
+    $c = Get-Command $p -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*WindowsApps*' } | Select-Object -First 1
+    if ($c) { $hit = $true; break }
+  }
+  if ($hit) { $toolSet.Add($b) }
+}
 $out = @{
   hostname = $env:COMPUTERNAME; os = 'Windows'; arch = $env:PROCESSOR_ARCHITECTURE;
+  cores = [int][Environment]::ProcessorCount;
   memUsedGb = $usedMemGb; memTotalGb = $totMemGb;
   diskUsedGb = $diskUsedGb; diskTotalGb = $diskTotGb; diskPct = $diskPct;
   uptimeSec = $uptimeSec;
+  tools = @($toolSet);
   services = @($svcs); ports = @($ports); topProcs = @($procs)
 }
 $out | ConvertTo-Json -Depth 4 -Compress

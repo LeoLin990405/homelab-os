@@ -604,8 +604,26 @@ def run_on_windows(
     if p_ssh.returncode != 0:
         raise RuntimeError(f"Windows tar-over-ssh sync failed (rc={p_ssh.returncode}): {ssh_err.decode(errors='replace')[:300]} {tar_err.decode(errors='replace')[:200]}")
 
-    # 3. Execute test command via PowerShell (-EncodedCommand) inside win_dir
-    exec_ps = f"Set-Location '{win_dir}'; $ErrorActionPreference = 'Continue'; {run_cmd}; exit $LASTEXITCODE"
+    # 3. Execute test command via PowerShell (-EncodedCommand) inside win_dir with warm C:\ci-cache
+    exec_ps = (
+        "$ProgressPreference = 'SilentlyContinue'; "
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+        "$extra = @("
+        "\"$env:USERPROFILE\\.local\\bin\",\"$env:USERPROFILE\\.local\\go\\bin\",\"$env:USERPROFILE\\.cargo\\bin\","
+        "\"$env:APPDATA\\npm\",\"$env:LOCALAPPDATA\\pnpm\","
+        "\"$env:ProgramFiles\\Git\\cmd\",\"$env:ProgramFiles\\Go\\bin\",\"$env:ProgramFiles\\nodejs\","
+        "\"$env:LOCALAPPDATA\\Programs\\Python\\Python313\",\"$env:LOCALAPPDATA\\Programs\\Python\\Python312\",\"$env:LOCALAPPDATA\\Programs\\Python\\Python311\""
+        ") | Where-Object { $_ -and (Test-Path $_) }; "
+        "$env:PATH = (($extra -join ';') + ';' + $env:PATH); "
+        "$env:GOCACHE = 'C:\\ci-cache\\go-build'; "
+        "$env:GOMODCACHE = 'C:\\ci-cache\\go-mod'; "
+        "$env:PNPM_STORE_DIR = 'C:\\ci-cache\\pnpm'; "
+        "$env:UV_CACHE_DIR = 'C:\\ci-cache\\uv'; "
+        "$env:PIP_CACHE_DIR = 'C:\\ci-cache\\pip'; "
+        f"Set-Location '{win_dir}'; $ErrorActionPreference = 'Continue'; "
+        f"{run_cmd}; "
+        "if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+    )
     proc = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", ssh_alias, ps_encoded_command(exec_ps)],
         capture_output=True,
