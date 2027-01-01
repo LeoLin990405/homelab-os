@@ -405,7 +405,7 @@ export function SiliconAccelerationPanel() {
                     <IconTriangleAlert size={15} className="text-[var(--u5-warn)]" />
                   )}
                   <span className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {tr("形式化验证证明账本（Waves 1–14）")}
+                    {tr("形式化验证证明账本（Waves 1–15）")}
                   </span>
                   <span className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
                     {tr("Z3 ×{0} · TLA+ TLC ×{1} · Quint ×{2} · Hypothesis 活码模糊", vf.z3Checks ?? 0, vf.tlcChecks ?? 0, vf.quintChecks ?? 0)}

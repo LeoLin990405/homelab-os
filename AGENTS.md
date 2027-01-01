@@ -74,3 +74,14 @@
   3. **零溢出与零遮挡**：任意视口下无意外横向滚动条（`scrollWidth <= clientWidth`），悬浮底栏滚动收起居中展示且不遮挡底部可交互控件。
   4. **零 AI Slop 与去重**：无重复标题/型号、无重复跳转入口、无静态教学废话与冗余灰色小字堆叠、无 `ⓘ` 感叹号、无 `·` 中点、无无告警橙色误导横幅，所有设备列表必带真实设备图标（`HardwareGlyph` / `ContainerLogo`）。
 - 发现同类问题时必须横向排查全站所有同类页面并一次性修齐，修完后在三台设备视口上重截复验通过再发布。
+
+
+## Library-First Composition & 5-Layer Engineering Flywheel (Mandatory)
+
+1. **Library-First Composition**: Never hand-roll solved infrastructure primitives (circuit breakers, exponential backoff, token-bucket rate limiters, expirable LRU caches, UUIDs, UI modals/primitives). Compose mature, lightweight, zero-CGO third-party libraries (e.g., `sony/gobreaker/v2`, `cenkalti/backoff/v4`, `golang.org/x/time/rate`, `hashicorp/golang-lru/v2`, `google/uuid`, `modernc.org/sqlite`, `radix-ui`) through thin domain adapters. See `docs/ARCHITECTURE_SDD.md`.
+2. **5-Layer Flywheel (SDD → Verification-First → TDD → EDD → AIDD)**:
+   - **SDD**: Update `verify/spec.md` & `docs/ARCHITECTURE_SDD.md` before changing core architecture.
+   - **Verification-First**: Run `verify-first run .` (Z3, Hypothesis, Quint v1/v2, TLA+ TLC) with `verdict=PASS` and explicit v1 falsification witnesses.
+   - **TDD**: Weld every contract and counterexample into native `go test -race`, `go test -fuzz`, `TestArch*`, and `pnpm lint && pnpm build`.
+   - **EDD**: Run `python3 verify/edd_benchmark.py` against frozen ground-truth `verify/edd_dataset.json` to score empirical quality (`NDCG@3`, `Top-1`, JSON validity, P95, ECO compliance) into `verify/edd_report.json`.
+   - **AIDD**: Log counterexamples, assumptions, unverified boundaries, and lessons via `verify-first log`.

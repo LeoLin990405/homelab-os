@@ -136,22 +136,35 @@ func TestWorkQueueConcurrentClaimZeroDoubleBookAndCircuitBreaker(t *testing.T) {
 		}
 	}
 
-	// Circuit breaker: 3 failures -> OPEN -> routes to fallback -> after 30s HALF_OPEN -> success closes.
+	// Circuit breaker (Sony gobreaker/v2): 3 failures -> OPEN -> routes to fallback -> after timeout HALF_OPEN -> success closes.
+	e.cbTimeout = 40 * time.Millisecond
+	e.cbMu.Lock()
+	e.breakers["flash-rerank"] = e.newManagedBreaker("flash-rerank", "lexical-fallback", 3)
+	e.cbMu.Unlock()
+
 	for i := 0; i < 3; i++ {
 		e.RecordBackendCall("flash-rerank", false, 50, "timeout")
 	}
 	sel, deg, st := e.ResolveBackend("flash-rerank")
 	if !deg || sel != "lexical-fallback" || st != "open" {
-		t.Fatalf("expected open fallback, got sel=%s deg=%v st=%s", sel, deg, st)
+		t.Fatalf("expected Sony gobreaker open fallback, got sel=%s deg=%v st=%s", sel, deg, st)
 	}
-	now = now.Add(31 * time.Second)
+	time.Sleep(55 * time.Millisecond)
 	sel2, deg2, st2 := e.ResolveBackend("flash-rerank")
 	if deg2 || sel2 != "flash-rerank" || st2 != "half_open" {
-		t.Fatalf("expected half_open probe, got sel=%s deg=%v st=%s", sel2, deg2, st2)
+		t.Fatalf("expected Sony gobreaker half_open probe, got sel=%s deg=%v st=%s", sel2, deg2, st2)
 	}
 	e.RecordBackendCall("flash-rerank", true, 12, "")
 	_, deg3, st3 := e.ResolveBackend("flash-rerank")
 	if deg3 || st3 != "closed" {
-		t.Fatalf("expected closed after recovery, got deg=%v st=%s", deg3, st3)
+		t.Fatalf("expected Sony gobreaker closed after recovery, got deg=%v st=%s", deg3, st3)
+	}
+
+	// Verify cenkalti/backoff/v4 jittered backoff stays within strict bounds [0.75*base, 1.25*cap].
+	for att := 1; att <= 10; att++ {
+		ms := ComputeBackoffMs(att, 2000, 60000)
+		if ms < 1500 || ms > 75000 {
+			t.Fatalf("backoff attempt=%d out of bounds: %dms", att, ms)
+		}
 	}
 }

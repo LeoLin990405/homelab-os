@@ -276,6 +276,15 @@ export function WorkQueueMonitorPanel() {
             </div>
           )}
         </div>
+
+        {(snap.composedLibraries?.length ?? 0) > 0 && (
+          <div className="u5-mono flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--u5-hairline)] pt-2 text-[10px] text-[var(--u5-ink-3)]">
+            <span className="font-sans font-medium text-[var(--u5-ink-2)]">{tr("底层组合三方库")}</span>
+            {snap.composedLibraries!.map((lib) => (
+              <span key={lib}>{lib.split(" ")[0]}</span>
+            ))}
+          </div>
+        )}
       </div>
     </InstrumentPanel>
   );

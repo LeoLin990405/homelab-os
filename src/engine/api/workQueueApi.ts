@@ -75,6 +75,7 @@ export interface WorkQueueEvent {
 
 export interface WorkQueueSnapshot {
   ok: boolean;
+  composedLibraries?: string[];
   lanes: WorkQueueLaneMetrics[];
   breakers: WorkQueueBreaker[];
   videoBoost: WorkQueueVideoBoost;

@@ -1,0 +1,80 @@
+{
+  "version": "1.0.0",
+  "description": "Frozen Ground-Truth EDD Evaluation Dataset for HomeLab OS (Wave 15)",
+  "thresholds": {
+    "rerank_top1_min": 1.0,
+    "rerank_ndcg3_min": 0.95,
+    "rerank_p95_ms_max": 1200.0,
+    "micro_json_valid_min": 0.80,
+    "micro_severity_acc_min": 0.65,
+    "workqueue_checks_pass_min": 1.0
+  },
+  "rerank_cases": [
+    {
+      "id": "rk-1",
+      "query": "如何防止机械硬盘在飞牛 NAS 上被 4 分钟元数据探针反复唤醒？",
+      "documents": [
+        "macOS M5 Max 配备双 ProRes 媒体编解码引擎",
+        "HA500 与 Gen8 启用零写入且读取不超过 32 扇区的抗噪空闲判定，过滤 fnOS 8 扇区元数据读后 5 分钟自动 hdparm -y 休眠",
+        "OpenWrt 软路由配置 160MHz 信道 36 消除 DFS 雷达退避",
+        "今天晚饭吃什么比较健康"
+      ],
+      "relevance": [0, 3, 1, 0]
+    },
+    {
+      "id": "rk-2",
+      "query": "看海外 4K 在线视频怎样避免卡顿和污染 AI 出口？",
+      "documents": [
+        "SQLite WAL 模式使用 busy_timeout 防止并发写锁报错",
+        "将 YouTube 和 Netflix 流媒体通过 sing-box bulk 组走 bwg-hy2 QUIC UDP 出口，与 ai 组隔离，并开启观影优先模式挂起 L4 后台",
+        "全闪 NAS 使用 Intel i5-9300H 运行 Qdrant 向量数据库",
+        "Windows 节点支持 S3 休眠与 WoL 唤醒"
+      ],
+      "relevance": [0, 3, 0, 0]
+    },
+    {
+      "id": "rk-3",
+      "query": "分布式后台任务队列如何防止超时僵尸 Worker 覆盖新结果？",
+      "documents": [
+        "每次 Claim 单调递增 Kleppmann fencing token，旧 Worker 带着过期 fence_token 回写时返回 409 拒绝覆盖",
+        "使用 Intel N100 的 RapidOCR 处理离线图片文字识别",
+        "小米 AX6000 无线 AP 调整发射功率避免同频干扰",
+        "Bilibili 国内视频直连家宽无需代理"
+      ],
+      "relevance": [3, 0, 0, 0]
+    },
+    {
+      "id": "rk-4",
+      "query": "NucBox N100 为什么平时锁 800MHz 而跑任务时要提频？",
+      "documents": [
+        "N100 基频 800MHz，平时关睿频仅约 6W 静音省电；任务到来时按需解锁 3.4GHz 并受 82°C CPU / 72°C NVMe 红线保护，结束瞬回省电态",
+        "Git 分支合并冲突解决步骤",
+        "Apple Silicon 统一内存带宽达到 546 GB/s",
+        "Shadowrocket 手机分流规则模板"
+      ],
+      "relevance": [3, 0, 1, 0]
+    }
+  ],
+  "micro_triage_cases": [
+    {
+      "id": "mt-1",
+      "log": "nvme-pci-0200 Sensor 2 temperature reached 81.5C critical threshold, throttling turbo immediately",
+      "expected_severities": ["crit", "warn"]
+    },
+    {
+      "id": "mt-2",
+      "log": "systemd unit homelab-cpu-rerank started cleanly and passed health check in 12ms",
+      "expected_severities": ["info"]
+    },
+    {
+      "id": "mt-3",
+      "log": "kernel: EXT4-fs error (device md0): I/O failure on sector 982341, remounting read-only",
+      "expected_severities": ["crit"]
+    },
+    {
+      "id": "mt-4",
+      "log": "gobreaker: backend flash-rerank tripped OPEN after 3 consecutive timeouts, routing to lexical-fallback",
+      "expected_severities": ["warn", "crit"]
+    }
+  ]
+}

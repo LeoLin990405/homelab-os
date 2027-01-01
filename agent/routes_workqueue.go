@@ -131,14 +131,15 @@ func (h servicesRoutes) handleV2WorkQueue(w http.ResponseWriter, r *http.Request
 
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
-		"ok":         true,
-		"lanes":      lanes,
-		"breakers":   eng.BreakersSnapshot(),
-		"videoBoost": vBoost,
-		"videoRoute": vRoute,
-		"jobs":       jobs,
-		"dlq":        dlq,
-		"events":     events,
+		"ok":                true,
+		"composedLibraries": workqueue.ComposedLibraries,
+		"lanes":             lanes,
+		"breakers":          eng.BreakersSnapshot(),
+		"videoBoost":        vBoost,
+		"videoRoute":        vRoute,
+		"jobs":              jobs,
+		"dlq":               dlq,
+		"events":            events,
 	})
 }
 

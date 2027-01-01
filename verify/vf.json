@@ -48,6 +48,7 @@
     "verify_decoupling_parity.py": ["--mode", "v2"],
     "verify_cpu_micro_tier.py": ["--mode", "v2"],
     "verify_elastic_governor.py": ["--mode", "v2"],
-    "verify_workqueue_fencing.py": ["--mode", "v2"]
+    "verify_workqueue_fencing.py": ["--mode", "v2"],
+    "verify_library_composition.py": ["--mode", "v2"]
   }
 }

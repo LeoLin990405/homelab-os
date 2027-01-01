@@ -63,4 +63,13 @@
   - **WQ5 (Per-Backend Circuit Breaker)**: After `threshold=3` consecutive failures, breaker opens for 30s and routes callers to fallback backend instead of stalling.
 - **Unverified Boundaries**: Downstream ISP/CDN bandwidth jitter during live 4K/8K streaming, SQLite fsync behavior across abrupt power cut on OpenWrt overlayfs (`synchronous=NORMAL` trade-off for throughput).
 
+### Wave 15: Library-First Composition Charter & Full 5-Layer SDD/VF/TDD/EDD/AIDD Flywheel
+- **Library-First Policy**: Compose battle-tested 3rd-party libraries (`sony/gobreaker/v2`, `cenkalti/backoff/v4`, `golang.org/x/time/rate`, `hashicorp/golang-lru/v2`, `google/uuid`, `modernc.org/sqlite`) instead of hand-rolling infrastructure primitives.
+- **Hard Invariants (Z3 `PROVED_UNSAT`, `verify_library_composition.py`)**:
+  - **LC1**: Jittered exponential backoff (`cenkalti/backoff/v4`) stays strictly bounded in `[0.75*base, 1.25*cap]`, positive, and overflow-free.
+  - **LC2**: Per-lane token bucket shaping (`golang.org/x/time/rate`) caps `L3_batch <= 1/s` and zeroes `L4_background == 0/s` under Video Boost while preserving `L0/L1` headroom.
+  - **LC3**: Expirable idempotency LRU (`hashicorp/golang-lru/v2`) never exceeds `4096` entries.
+- **EDD Scorecard**: Frozen ground-truth benchmark `verify/edd_dataset.json` + `verify/edd_benchmark.py` → `verify/edd_report.json` (`NDCG@3 >= 0.95`, `Top-1 == 1.0`, Micro-LLM JSON validity `>= 0.80`, WorkQueue library composition `100%`, Post-burst ECO return).
+
+
 

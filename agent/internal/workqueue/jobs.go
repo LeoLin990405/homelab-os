@@ -2,20 +2,18 @@ package workqueue
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 func newJobID() string {
-	var b [6]byte
-	_, _ = rand.Read(b[:])
-	return "wq_" + hex.EncodeToString(b[:])
+	return "wq_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 }
 
 func scanJobRow(scanner interface{ Scan(dest ...any) error }) (Job, error) {
@@ -66,6 +64,11 @@ func (e *Engine) Enqueue(ctx context.Context, in EnqueueInput) (Job, bool, error
 		runAfter += in.DelayMs
 	}
 	idemKey := strings.TrimSpace(in.IdempotencyKey)
+	if idemKey != "" && e.idemCache != nil {
+		if cached, hit := e.idemCache.Get(idemKey); hit {
+			return cached, true, nil
+		}
+	}
 	var idemArg any
 	if idemKey != "" {
 		idemArg = idemKey
@@ -76,6 +79,9 @@ func (e *Engine) Enqueue(ctx context.Context, in EnqueueInput) (Job, bool, error
 		row := e.db.QueryRowContext(ctx, `SELECT `+jobSelectCols+` FROM jobs WHERE idempotency_key = ?`, idemKey)
 		if existing, err := scanJobRow(row); err == nil {
 			e.writeMu.Unlock()
+			if e.idemCache != nil {
+				e.idemCache.Add(idemKey, existing)
+			}
 			return existing, true, nil
 		}
 	}
@@ -104,6 +110,9 @@ func (e *Engine) Enqueue(ctx context.Context, in EnqueueInput) (Job, bool, error
 	e.writeMu.Unlock()
 	if err != nil {
 		return Job{}, false, err
+	}
+	if idemKey != "" && e.idemCache != nil {
+		e.idemCache.Add(idemKey, j)
 	}
 
 	_, _ = e.AppendEvent(ctx, Event{
@@ -162,7 +171,7 @@ func (e *Engine) ClaimNext(ctx context.Context, workerID string, leaseTTLMs int6
 		return Job{}, false, err
 	}
 
-	// Enforce Video Boost batch cap: at most 1 concurrent L3_batch job while watching online video.
+	// Enforce Video Boost batch cap & golang.org/x/time/rate lane token bucket.
 	if videoBoost && j.Priority == 3 {
 		var batchRunning int
 		_ = e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status = 'running' AND priority = 3`).Scan(&batchRunning)
@@ -170,6 +179,10 @@ func (e *Engine) ClaimNext(ctx context.Context, workerID string, leaseTTLMs int6
 			e.writeMu.Unlock()
 			return Job{}, false, nil
 		}
+	}
+	if lim := e.laneLimiter(j.Lane); lim != nil && !lim.Allow() {
+		e.writeMu.Unlock()
+		return Job{}, false, nil
 	}
 
 	nextFence := j.FenceToken + 1
@@ -399,7 +412,14 @@ func (e *Engine) LaneStats(ctx context.Context) ([]LaneMetrics, error) {
 	lanes := []string{LaneRealtime, LaneVideo, LaneInteractive, LaneBatch, LaneBackground}
 	byLane := make(map[string]*LaneMetrics, len(lanes))
 	for i, l := range lanes {
-		byLane[l] = &LaneMetrics{Lane: l, Priority: i}
+		limVal := 0.0
+		if lim := e.laneLimiter(l); lim != nil {
+			limVal = float64(lim.Limit())
+			if math.IsInf(limVal, 0) {
+				limVal = 999
+			}
+		}
+		byLane[l] = &LaneMetrics{Lane: l, Priority: i, RateLimit: limVal}
 	}
 	rows, err := e.db.QueryContext(ctx, `SELECT lane, status, COUNT(*) FROM jobs GROUP BY lane, status`)
 	if err == nil {

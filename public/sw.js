@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "homelab-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v6`;
+const CACHE_NAME = `${CACHE_PREFIX}v7`;
 const SHELL_ASSETS = [
   "/manifest.json",
   "/manifest-en.json",
