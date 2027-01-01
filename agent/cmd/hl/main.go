@@ -50,6 +50,20 @@ func runCLI(args []string, stdout, stderr io.Writer, envFile string) int {
 	subcmd := strings.ToLower(strings.TrimSpace(rest[0]))
 	subArgs := rest[1:]
 
+	// Local zero-dependency fleet/tidal policy engine requires no Hub connection.
+	if subcmd == "fleet" {
+		app := &appContext{
+			out:    stdout,
+			errOut: stderr,
+			json:   g.jsonOut,
+		}
+		if err := app.cmdFleet(subArgs); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
 	// Allow L2 guard and usage checks before requiring live Hub config only when helpful,
 	// while keeping standard commands strictly config-validated.
 	cfg, err := loadConfig(g.hub, g.timeoutSec, g.jsonOut, envFile)
@@ -98,6 +112,8 @@ func dispatchCommand(ctx context.Context, app *appContext, subcmd string, args [
 		return app.cmdEnergy(ctx, args)
 	case "mode":
 		return app.cmdMode(ctx, args)
+	case "fleet":
+		return app.cmdFleet(args)
 	case "vector":
 		return app.cmdVector(ctx, args)
 	case "egress":
@@ -358,6 +374,8 @@ Commands:
   upgrade <host|--all-ready> [--confirm]           Trigger safe package upgrade jobs via Hub update center
   energy [--refresh]                               Real-time rack power, energy cost, and smart plugs (alias: power)
   mode [status|low-power|full] [--confirm]         Global Homelab power mode (full work vs low-power sleep) and NAS HDD standby
+  fleet <profiles|burst-plan|sleep-filter|tidal-eval> [flags]
+                                                   Local formally verified fleet tuning, elastic QSV burst, and tidal gate policies
   vector <status|run> [lancedb|memfw|tunnel_reconnect] [--scope all|memory|knowledge]
                                                    Knowledge/memory vectorization workflow status and manual trigger
 

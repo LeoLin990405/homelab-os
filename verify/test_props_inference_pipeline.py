@@ -39,17 +39,42 @@ def test_sleep_after_never_touches_always_on(hosts):
         assert h not in ALWAYS_ON_PROTECTED_NODES
 
 
+PROTECTED_S5_HOSTS = ("nucbox", "flash", "m4a", "m5", "ha500", "gen8", "n100")
+ALLOWED_S5_LINUX_HOSTS = frozenset({"leo-01", "leo-02", "leo-03"})
+
+
+def _assert_pipeline_sleep_guard(script_path: Path) -> None:
+    src = script_path.read_text(encoding="utf-8", errors="ignore")
+    m = re.search(r"if\s+hl\s+not\s+in\s+\(([^)]+)\):", src)
+    assert m is not None, f"Expected elastic sleep allowlist in {script_path}"
+    allowlist_expr = m.group(1)
+    for protected in PROTECTED_S5_HOSTS:
+        assert protected not in allowlist_expr, (
+            f"Always-on node {protected!r} leaked into S5 sleep allowlist in {script_path}"
+        )
+    parsed_hosts = set(re.findall(r'["\']([^"\']+)["\']', allowlist_expr))
+    assert parsed_hosts, f"Empty S5 sleep allowlist in {script_path}"
+    assert parsed_hosts.issubset(ALLOWED_S5_LINUX_HOSTS), (
+        f"Unexpected non-elastic host(s) {parsed_hosts - ALLOWED_S5_LINUX_HOSTS} in {script_path}"
+    )
+
+
+def test_repo_homelab_pipeline_script_excludes_always_on():
+    """Direct in-repo source guard against regression in scripts/homelab_pipeline.py."""
+    repo_script = SCRIPTS_DIR / "homelab_pipeline.py"
+    assert repo_script.is_file(), f"Missing version-controlled pipeline script: {repo_script}"
+    _assert_pipeline_sleep_guard(repo_script)
+
+
 def test_live_homelab_pipeline_script_excludes_nucbox():
-    """Direct source guard against regression in ~/bin/homelab-pipeline."""
+    """Direct source guard against regression in ~/bin/homelab-pipeline (and symlink parity)."""
     p = Path.home() / "bin" / "homelab-pipeline"
     if not p.exists():
         return
-    src = p.read_text(encoding="utf-8", errors="ignore")
-    m = re.search(r'if\s+hl\s+not\s+in\s+\(([^)]+)\):', src)
-    assert m is not None, "Expected elastic sleep allowlist in ~/bin/homelab-pipeline"
-    allowlist_expr = m.group(1)
-    for protected in ("nucbox", "flash", "m4a", "m5", "ha500", "gen8", "n100"):
-        assert protected not in allowlist_expr, f"Always-on node {protected!r} leaked into S5 sleep allowlist"
+    _assert_pipeline_sleep_guard(p)
+    repo_script = (SCRIPTS_DIR / "homelab_pipeline.py").resolve()
+    if p.is_symlink():
+        assert p.resolve() == repo_script, f"~/bin/homelab-pipeline points to {p.resolve()}, expected {repo_script}"
 
 
 @given(
