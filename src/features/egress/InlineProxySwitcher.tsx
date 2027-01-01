@@ -22,7 +22,7 @@ export function InlineProxySwitcher({
 
   const activeGroup = groups.find((g) => g.name === expandedGroup) ?? null;
   const cliExample = activeGroup
-    ? `hl action run network.proxy_select '{"group":"${activeGroup.name}","node":"<节点名>"}'`
+    ? `hl action run network.proxy_select '{"group":"${activeGroup.name}","node":"<node>"}'`
     : "";
 
   const copyCli = async (groupName: string, cmd: string) => {

@@ -64,11 +64,15 @@ def evaluate_hdd_idle_step(
 
 
 def mdstat_busy() -> bool:
+    p = Path("/proc/mdstat")
+    if not p.exists():
+        return False
     try:
-        txt = Path("/proc/mdstat").read_text(encoding="utf-8", errors="ignore").lower()
+        txt = p.read_text(encoding="utf-8", errors="ignore").lower()
         return any(k in txt for k in ("resync =", "recovery =", "check =", "reshape ="))
     except Exception:
-        return False
+        # Fail-closed (U6): if /proc/mdstat exists but cannot be read, treat RAID as busy
+        return True
 
 
 def read_diskstats() -> dict[str, tuple[int, int]]:
@@ -111,6 +115,7 @@ def main() -> int:
     now = int(time.time())
     stats = read_diskstats()
     md_busy = mdstat_busy()
+    had_error = False
 
     for blk in sorted(Path("/sys/block").glob("sd*")):
         name = blk.name
@@ -154,8 +159,17 @@ def main() -> int:
                     ["logger", "-t", "fleet-hdd-idle", f"{name} {action} (dr={cur_r-prev_r}, dw={cur_w-prev_w})"],
                     check=False,
                 )
+            else:
+                had_error = True
+                # HL-15: never mark standby on failed hdparm; preserve retryability with bounded 60s retry backoff
+                next_flag = "standby_failed" if prev_flag != "standby" else "standby_retry"
+                next_reissue = max(0, now - (REISSUE_MIN * 60 - 60))
+                subprocess.run(
+                    ["logger", "-t", "fleet-hdd-idle", f"{name} {action}_FAILED (dr={cur_r-prev_r}, dw={cur_w-prev_w})"],
+                    check=False,
+                )
         st_file.write_text(f"{cur_r}+{cur_w} {next_since} {next_flag} {next_reissue}\n")
-    return 0
+    return 1 if had_error else 0
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ def verify_traffic_counters(mode: str) -> dict:
     tx, prev_tx = Int("tx"), Int("prev_tx")
     dt = Real("dt")
     s1 = Solver()
+    s1.set("timeout", 10000)
     s1.add(tx >= 0, tx <= MAX_UINT64, prev_tx >= 0, prev_tx <= MAX_UINT64)
     s1.add(tx >= prev_tx)
     s1.add(dt >= RealVal("0.2"), dt <= RealVal("6"))
@@ -63,6 +64,7 @@ def verify_traffic_counters(mode: str) -> dict:
     cur_bv = BitVec("cur", 64)
     prev_bv = BitVec("prev", 64)
     s2 = Solver()
+    s2.set("timeout", 10000)
     s2.add(ULT(cur_bv, prev_bv))
     delta_bv = If(UGT(cur_bv, prev_bv), cur_bv - prev_bv, BitVecVal(0, 64))
     s2.add(Or(delta_bv != BitVecVal(0, 64), UGE(cur_bv, prev_bv)))
@@ -85,6 +87,7 @@ def verify_traffic_counters(mode: str) -> dict:
     excess = BitVec("excess", 64)
     p_share_raw = BitVec("p_share_raw", 64)
     s3 = Solver()
+    s3.set("timeout", 10000)
     s3.add(UGT(excess, BitVecVal(1 << 53, 64)), ULT(excess, BitVecVal(1 << 63, 64)))
     s3.add(Or(ULE(p_share_raw, excess), p_share_raw == excess + BitVecVal(1, 64)))
 
@@ -110,6 +113,7 @@ def verify_traffic_counters(mode: str) -> dict:
     # ------------------------------------------------------------------
     raw_dt = Real("raw_dt")
     s4 = Solver()
+    s4.set("timeout", 10000)
     s4.add(raw_dt < RealVal(0))
     if mode == "v1":
         gap_detected = raw_dt > RealVal(15)
@@ -132,6 +136,7 @@ def verify_traffic_counters(mode: str) -> dict:
     # ------------------------------------------------------------------
     v_mbps = Real("v_mbps")
     s5 = Solver()
+    s5.set("timeout", 10000)
     s5.add(v_mbps >= RealVal(0), v_mbps <= RealVal(1000000))  # up to 1 Tbps synthetic burst
     scaled = v_mbps * RealVal(10000) + RealVal("0.5")
     if mode == "v1":
@@ -154,6 +159,7 @@ def verify_traffic_counters(mode: str) -> dict:
     # ------------------------------------------------------------------
     raw_dt6 = Real("raw_dt6")
     s6 = Solver()
+    s6.set("timeout", 10000)
     dt_sec6 = If(raw_dt6 <= RealVal("0.2"), RealVal("2.0"), raw_dt6)
     s6.add(dt_sec6 <= RealVal(0))
     r6 = s6.check()

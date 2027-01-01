@@ -9,23 +9,43 @@ export type AssetsActionExecutor = (
   successLabel: string,
 ) => Promise<void>;
 
-export const MCP_COMPUTE_LANES: Record<string, { laneId: string; shortLabel: string }> = {
-  ocr: { laneId: "ocr_document", shortLabel: "OCR 算力通道" },
-  blurt: { laneId: "omni_realtime", shortLabel: "实时语音 / Omni" },
-  asr: { laneId: "voice_dictation", shortLabel: "听译语音通道" },
-  memfw: { laneId: "embedding", shortLabel: "向量嵌入通道" },
-  "homelab-os": { laneId: "decision", shortLabel: "决策调度通道" },
-};
+export function getMcpComputeLane(name: string): { laneId: string; shortLabel: string } | undefined {
+  switch (name.toLowerCase()) {
+    case "ocr":
+      return { laneId: "ocr_document", shortLabel: tr("OCR 算力通道") };
+    case "blurt":
+      return { laneId: "omni_realtime", shortLabel: tr("实时语音 / Omni") };
+    case "asr":
+      return { laneId: "voice_dictation", shortLabel: tr("听译语音通道") };
+    case "memfw":
+      return { laneId: "embedding", shortLabel: tr("向量嵌入通道") };
+    case "homelab-os":
+      return { laneId: "decision", shortLabel: tr("决策调度通道") };
+    default:
+      return undefined;
+  }
+}
 
-export const CLIENT_LABELS: Record<string, string> = {
-  "antigravity-config": "Antigravity 全局",
-  antigravity: "Antigravity 应用",
-  claude: "Claude Code",
-  codex: "Codex",
-  gemini: "Gemini CLI",
-  cursor: "Cursor",
-  opencode: "OpenCode",
-};
+export function getClientLabel(client: string): string {
+  switch (client) {
+    case "antigravity-config":
+      return tr("Antigravity 全局");
+    case "antigravity":
+      return tr("Antigravity 应用");
+    case "claude":
+      return "Claude Code";
+    case "codex":
+      return "Codex";
+    case "gemini":
+      return "Gemini CLI";
+    case "cursor":
+      return "Cursor";
+    case "opencode":
+      return "OpenCode";
+    default:
+      return client;
+  }
+}
 
 export const SKILL_CLIENT_LIST: ReadonlyArray<{ id: string; label: string }> = [
   { id: "gemini", label: "Antigravity / Gemini" },

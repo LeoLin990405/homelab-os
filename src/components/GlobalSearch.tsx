@@ -553,7 +553,7 @@ function SearchLayer({
     } catch (err) {
       const msg = err instanceof Error ? err.message : tr("操作失败");
       setCmdResult({ title: cmd.label, data: { error: msg } });
-      notify.error(`${cmd.label}：${msg}`);
+      notify.error(`${cmd.label}: ${msg}`);
     } finally {
       setBusyCmd(null);
     }

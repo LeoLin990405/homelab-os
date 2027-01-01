@@ -60,25 +60,92 @@ def http_json(url: str, payload: dict[str, Any] | None = None, headers: dict[str
         return resp.status, ms, json.loads(raw) if raw else {}
 
 
-def ndcg_at_k(relevances: list[int], k: int = 3) -> float:
+EXPECTED_LANES = {"L0_realtime", "L1_video", "L2_interactive", "L3_batch", "L4_background"}
+VALID_SEVERITIES = {"info", "warn", "crit"}
+
+
+def ndcg_at_k(relevances: list[int], k: int = 3, ideal_relevances: list[int] | None = None) -> float:
     def dcg(vals: list[int]) -> float:
         return sum((2**r - 1) / math.log2(i + 2) for i, r in enumerate(vals[:k]))
 
-    ideal = sorted(relevances, reverse=True)
+    ideal_src = ideal_relevances if ideal_relevances is not None else relevances
+    ideal = sorted(ideal_src, reverse=True)
     idcg = dcg(ideal)
     return 1.0 if idcg == 0 else dcg(relevances) / idcg
 
 
+def score_rerank_results(results: list[dict[str, Any]], ground_truth_rel: list[int], k: int = 3) -> tuple[bool, int, float]:
+    """HL-21: validate unique in-range indices and compute IDCG over full candidate ground truth."""
+    n = len(ground_truth_rel)
+    if not isinstance(results, list) or len(results) < min(k, n):
+        return (False, 0, 0.0)
+    ordered_idx: list[int] = []
+    seen: set[int] = set()
+    for r in results:
+        if not isinstance(r, dict) or "index" not in r or isinstance(r["index"], bool):
+            return (False, 0, 0.0)
+        try:
+            idx = int(r["index"])
+        except Exception:
+            return (False, 0, 0.0)
+        if idx < 0 or idx >= n or idx in seen:
+            return (False, 0, 0.0)
+        seen.add(idx)
+        ordered_idx.append(idx)
+    ordered_rel = [ground_truth_rel[i] for i in ordered_idx]
+    best_rel = max(ground_truth_rel)
+    hit = 1 if (ordered_rel and ordered_rel[0] == best_rel) else 0
+    ndcg = round(ndcg_at_k(ordered_rel, k=k, ideal_relevances=ground_truth_rel), 4)
+    return (True, hit, ndcg)
+
+
 def extract_json_obj(text: str) -> dict[str, Any] | None:
-    text = text.strip()
-    m = re.search(r"\{[^{}]*\}", text, re.S)
-    if not m:
-        return None
+    """HL-22: strict full-document JSON parse (no regex carving out of surrounding prose)."""
+    raw = text.strip()
+    if raw.startswith("```"):
+        lines = raw.splitlines()
+        if len(lines) >= 3 and lines[-1].strip() == "```":
+            raw = "\n".join(lines[1:-1]).strip()
     try:
-        obj = json.loads(m.group(0))
+        obj = json.loads(raw)
         return obj if isinstance(obj, dict) else None
     except Exception:
         return None
+
+
+def validate_micro_triage_output(text: str, expected_severities: list[str]) -> tuple[bool, bool, str]:
+    """HL-22: require strict JSON object with exact severity enum and non-empty reason."""
+    obj = extract_json_obj(text)
+    if obj is None:
+        return (False, False, "")
+    raw_sev = obj.get("severity")
+    raw_reason = obj.get("reason")
+    if not isinstance(raw_sev, str) or not isinstance(raw_reason, str) or not raw_reason.strip():
+        return (False, False, str(raw_sev or "").strip().lower())
+    sev = raw_sev.strip().lower()
+    if sev not in VALID_SEVERITIES:
+        return (False, False, sev)
+    expected = {e.strip().lower() for e in expected_severities}
+    return (True, sev in expected, sev)
+
+
+def validate_workqueue_lanes(lanes: Any) -> bool:
+    """HL-23: require all 5 distinct canonical lane IDs with numeric counters."""
+    if not isinstance(lanes, list) or len(lanes) != len(EXPECTED_LANES):
+        return False
+    seen: set[str] = set()
+    for item in lanes:
+        if not isinstance(item, dict):
+            return False
+        lane = item.get("lane")
+        if not isinstance(lane, str) or lane not in EXPECTED_LANES or lane in seen:
+            return False
+        for num_field in ("priority", "queued", "running", "completed"):
+            val = item.get(num_field)
+            if not isinstance(val, (int, float)) or isinstance(val, bool):
+                return False
+        seen.add(lane)
+    return seen == EXPECTED_LANES
 
 
 def main() -> int:
@@ -98,15 +165,11 @@ def main() -> int:
             timeout=20.0,
         )
         assert code == 200 and resp.get("ok"), f"rerank failed: {case['id']}"
-        ordered_idx = [int(r["index"]) for r in resp.get("results", [])]
-        ordered_rel = [case["relevance"][i] for i in ordered_idx]
-        best_rel = max(case["relevance"])
-        hit = 1 if (ordered_rel and ordered_rel[0] == best_rel) else 0
-        ndcg = round(ndcg_at_k(ordered_rel, k=3), 4)
+        shape_ok, hit, ndcg = score_rerank_results(resp.get("results", []), case["relevance"], k=3)
         rk_top1_hits += hit
         rk_ndcgs.append(ndcg)
         rk_latencies.append(ms)
-        rk_details.append({"id": case["id"], "top1Hit": bool(hit), "ndcg3": ndcg, "wallMs": ms})
+        rk_details.append({"id": case["id"], "shapeOk": shape_ok, "top1Hit": bool(hit), "ndcg3": ndcg, "wallMs": ms})
 
     rk_top1 = round(rk_top1_hits / len(ds["rerank_cases"]), 4)
     rk_ndcg_avg = round(sum(rk_ndcgs) / len(rk_ndcgs), 4)
@@ -140,10 +203,7 @@ def main() -> int:
             timeout=25.0,
         )
         content = (((resp.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
-        obj = extract_json_obj(content)
-        valid = obj is not None and "severity" in obj
-        sev = str((obj or {}).get("severity", "")).lower().strip()
-        sev_match = valid and any(sev.startswith(exp) for exp in case["expected_severities"])
+        valid, sev_match, sev = validate_micro_triage_output(content, case["expected_severities"])
         if valid:
             mt_json_ok += 1
         if sev_match:
@@ -166,7 +226,7 @@ def main() -> int:
         "usesHashicorpLRU": "hashicorp/golang-lru" in lib_names,
         "usesModerncSQLite": "modernc.org/sqlite" in lib_names,
         "videoBulkQuicReady": (wq.get("videoRoute") or {}).get("udpEnabled") is True,
-        "fiveLanesPresent": len(wq.get("lanes") or []) == 5,
+        "fiveLanesPresent": validate_workqueue_lanes(wq.get("lanes")),
     }
     wq_pass_rate = round(sum(1 for v in wq_checks.values() if v) / len(wq_checks), 4)
 

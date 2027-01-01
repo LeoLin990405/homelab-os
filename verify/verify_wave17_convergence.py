@@ -26,36 +26,59 @@ def check_nas_union_preservation(mode: str) -> bool:
     prev_only = Int("prev_only")
     shared = Int("shared")
     cur_only = Int("cur_only")
-    s.add(prev_only >= 0, shared >= 0, cur_only >= 0)
+    same_spoke = Bool("same_spoke")
+    cur_online = Bool("cur_online")
+    offline_streak = Int("offline_streak")
+    s.add(prev_only >= 0, shared >= 0, cur_only >= 0, offline_streak >= 0)
     prev_total = prev_only + shared
     cur_total = shared + cur_only
 
     if mode == "v1":
-        # Buggy v1: iterates only over cur, dropping prev_only profiles (flash/ha500/gen8)
-        merged = If(cur_total == 0, prev_total, cur_total)
-    else:
-        # Verified v2: union prev ∪ cur preserves every profile from both spokes
+        # Buggy v1 (HL-09): preserves prev online forever even when same spoke reports offline repeatedly!
         merged = prev_only + shared + cur_only
+        resolved_online = True
+    else:
+        # Verified v2 (M1 + HL-09): union preserves distinct-spoke entries AND same-spoke >=2 offline expires stale online
+        merged = prev_only + shared + cur_only
+        resolved_online = If(And(same_spoke, Not(cur_online), offline_streak >= 2), False, True)
 
-    s.add(Or(merged < prev_total, merged < cur_total))
-    return prove_or_fail("nas_union_preservation_M1", s, mode)
+    unsafe = Or(
+        merged < prev_total,
+        merged < cur_total,
+        And(same_spoke, Not(cur_online), offline_streak >= 2, resolved_online),
+    )
+    s.add(unsafe)
+    return prove_or_fail("nas_union_and_offline_expiry_M1", s, mode)
 
 
 def check_single_sink_event_convergence(mode: str) -> bool:
+    """M2 + HL-04 + HL-05: Shared transactional durability between task state and event_store."""
     s = Solver()
     via_http = Bool("via_http")
     via_mcp = Bool("via_mcp")
-    s.add(via_http != via_mcp)  # exactly one entry path invoked
+    task_write_ok = Bool("task_write_ok")
+    event_write_ok = Bool("event_write_ok")
+    tx_commit_ok = Bool("tx_commit_ok")
+    s.add(via_http != via_mcp)  # exactly one transport invoked
 
     if mode == "v1":
-        # Buggy v1: emits only on HTTP handler (MCP emits 0!)
-        emitted = If(via_http, 1, 0)
+        # Buggy v1 (HL-04 / HL-05): independent writes where submit_ack ignores disk/event failures
+        submit_ack = True
+        persisted_tasks = If(task_write_ok, 1, 0)
+        persisted_events = If(event_write_ok, 1, 0)
     else:
-        # Verified v2: emits from ComputeScheduler core sink (both HTTP & MCP emit exactly 1)
-        emitted = 1
+        # Verified v2: single atomic transaction commits BOTH task and outbox event or rolls back BOTH
+        submit_ack = tx_commit_ok
+        persisted_tasks = If(tx_commit_ok, 1, 0)
+        persisted_events = If(tx_commit_ok, 1, 0)
 
-    s.add(emitted != 1)
-    return prove_or_fail("unified_event_sink_M2", s, mode)
+    # Safety: acked submit MUST have exact 1 persisted task AND exact 1 persisted event; unacked MUST have 0 of both
+    unsafe = Or(
+        And(submit_ack, Or(persisted_tasks != 1, persisted_events != 1)),
+        And(Not(submit_ack), Or(persisted_tasks != 0, persisted_events != 0)),
+    )
+    s.add(unsafe)
+    return prove_or_fail("transactional_task_event_commit_M2", s, mode)
 
 
 def main() -> int:

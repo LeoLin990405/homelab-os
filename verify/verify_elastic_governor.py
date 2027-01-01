@@ -36,7 +36,10 @@ def prove_or_fail(name: str, s: Solver, mode: str) -> bool:
 
 def check_elastic_sleep_safety(mode: str) -> bool:
     s = Solver()
-    protected = Bool("protected")
+    always_on_mode = Bool("always_on_mode")
+    fixed_24x7 = Bool("fixed_24x7")
+    pinned = Bool("pinned")
+    has_sleep_method = Bool("has_sleep_method")
     online = Bool("online")
     leases = Int("leases")
     queued_os = Int("queued_os")
@@ -54,13 +57,27 @@ def check_elastic_sleep_safety(mode: str) -> bool:
     s.add(leases >= 0, queued_os >= 0, interactive >= 0)
     s.add(idle_grace >= 180, min_awake >= 180, wake_cool >= 60)
 
+    # True protection is independent of SleepMethod capability (HL-01)
+    true_protected = Or(always_on_mode, fixed_24x7, pinned, Not(has_sleep_method))
+
     if mode == "v1":
-        # Buggy v1: ignores protected flag & anti-flap min_awake/wake_cool
-        will_sleep = And(online, leases == 0, load1 < idle_load_max, idle_sec >= idle_grace)
+        # Buggy v1 (HL-01): derives AlwaysOn solely from Not(has_sleep_method), allowing always-on nodes with sleep_method!
+        v1_protected = Or(fixed_24x7, pinned, Not(has_sleep_method))
+        will_sleep = And(
+            online,
+            Not(v1_protected),
+            leases == 0,
+            queued_os == 0,
+            interactive == 0,
+            load1 < idle_load_max,
+            awake_sec >= min_awake,
+            idle_sec >= idle_grace,
+            since_wake >= wake_cool,
+        )
     else:
         will_sleep = And(
             online,
-            Not(protected),
+            Not(true_protected),
             leases == 0,
             queued_os == 0,
             interactive == 0,
@@ -74,7 +91,7 @@ def check_elastic_sleep_safety(mode: str) -> bool:
         will_sleep,
         Or(
             Not(online),
-            protected,
+            true_protected,
             leases > 0,
             queued_os > 0,
             interactive > 0,
@@ -93,19 +110,27 @@ def check_thermal_boost_ceiling(mode: str) -> bool:
     active_leases = Int("active_leases")
     pkg_c = Real("pkg_c")
     nvme_c = Real("nvme_c")
-    pkg_cap = RealVal("82.0")
-    nvme_cap = RealVal("72.0")
+    policy_pkg_cap = Real("policy_pkg_cap")
+    policy_nvme_cap = Real("policy_nvme_cap")
+    hard_pkg_cap = RealVal("82.0")
+    hard_nvme_cap = RealVal("72.0")
     s.add(active_leases >= 0)
+    s.add(policy_pkg_cap >= RealVal("60.0"), policy_pkg_cap <= RealVal("95.0"))
+    s.add(policy_nvme_cap >= RealVal("50.0"), policy_nvme_cap <= RealVal("85.0"))
 
     if mode == "v1":
-        # Buggy v1: boosts whenever active_leases > 0 without checking NVMe/CPU thermal ceiling
-        no_turbo = If(active_leases > 0, 0, 1)
+        # Buggy v1 (HL-10): compares against unclamped user policy threshold (up to 95C/85C)
+        hot = Or(pkg_c >= policy_pkg_cap, nvme_c >= policy_nvme_cap)
+        no_turbo = If(Or(hot, active_leases <= 0), 1, 0)
     else:
-        hot = Or(pkg_c >= pkg_cap, nvme_c >= nvme_cap)
+        # Verified v2 (HL-10): clamps effective ceiling to min(policy, hard_cap)
+        eff_pkg_cap = If(policy_pkg_cap < hard_pkg_cap, policy_pkg_cap, hard_pkg_cap)
+        eff_nvme_cap = If(policy_nvme_cap < hard_nvme_cap, policy_nvme_cap, hard_nvme_cap)
+        hot = Or(pkg_c >= eff_pkg_cap, nvme_c >= eff_nvme_cap)
         no_turbo = If(Or(hot, active_leases <= 0), 1, 0)
 
     unsafe = Or(
-        And(Or(pkg_c >= pkg_cap, nvme_c >= nvme_cap), no_turbo == 0),
+        And(Or(pkg_c >= hard_pkg_cap, nvme_c >= hard_nvme_cap), no_turbo == 0),
         And(active_leases <= 0, no_turbo == 0),
     )
     s.add(unsafe)

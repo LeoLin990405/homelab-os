@@ -14,14 +14,16 @@ import {
   type AIAssetsRecallResponse,
 } from "../../engine/api/controlPlaneApi";
 
-const PRESET_PROMPTS: ReadonlyArray<string> = [
-  "帮我把重型编译和测试分流到全网空闲机，避免 M5 过热",
-  "解析一份扫描版 PDF 文档并转成 Markdown 文字",
-  "帮我打开登录态网页抓取数据并填写表单",
-  "排查 OpenWrt 路由断流、代理分流和无线信道",
-  "找回上次跨对话讨论的架构决定和记忆",
-  "逆向分析一个 macOS 二进制程序并对比实现",
-];
+function getPresetPrompts(): ReadonlyArray<string> {
+  return [
+    tr("帮我把重型编译和测试分流到全网空闲机，避免 M5 过热"),
+    tr("解析一份扫描版 PDF 文档并转成 Markdown 文字"),
+    tr("帮我打开登录态网页抓取数据并填写表单"),
+    tr("排查 OpenWrt 路由断流、代理分流和无线信道"),
+    tr("找回上次跨对话讨论的架构决定和记忆"),
+    tr("逆向分析一个 macOS 二进制程序并对比实现"),
+  ];
+}
 
 function scoreVisuals(score: number): { bar: string; text: string; tone: TelemetryTone } {
   if (score >= 70) return { bar: "bg-[var(--u5-ok)]", text: "text-[var(--u5-ok)]", tone: "ok" };
@@ -180,7 +182,8 @@ function RecallHitCard({ hit }: { hit: AIAssetsRecallHit }) {
 }
 
 export function AIAssetsRecallPanel({ nodes }: { nodes: AIAssetsNodeSnapshot[] }) {
-  const [prompt, setPrompt] = useState(PRESET_PROMPTS[0]);
+  const presetPrompts = getPresetPrompts();
+  const [prompt, setPrompt] = useState(() => getPresetPrompts()[0]);
   const [opts, setOpts] = useState<{ kind: "all" | "skill" | "mcp"; nodeId: string; topK: number }>({
     kind: "all",
     nodeId: "",
@@ -294,7 +297,7 @@ export function AIAssetsRecallPanel({ nodes }: { nodes: AIAssetsNodeSnapshot[] }
 
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("示例提示词：")}</span>
-          {PRESET_PROMPTS.map((sample) => (
+          {presetPrompts.map((sample) => (
             <button
               key={sample}
               type="button"
@@ -324,7 +327,7 @@ export function AIAssetsRecallPanel({ nodes }: { nodes: AIAssetsNodeSnapshot[] }
           tone={result.mode === "hybrid_bge_m3" ? "ok" : "warn"}
           badge={
             result.mode === "hybrid_bge_m3"
-              ? `${result.embedEndpoint || "bge-m3"} 混合语义 + 重排`
+              ? tr("{0} 混合语义 + 重排", result.embedEndpoint || "bge-m3")
               : tr("词法 BM25 降级模式")
           }
           badgeTone={result.mode === "hybrid_bge_m3" ? "ok" : "warn"}

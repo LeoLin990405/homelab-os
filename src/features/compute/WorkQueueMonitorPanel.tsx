@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { tr } from "../../i18n/index.ts";
+import { httpEventSource } from "../../lib/http.ts";
 import {
   fetchWorkQueue,
   replayDeadLetterJob,
@@ -9,13 +10,22 @@ import {
 } from "../../engine/api/workQueueApi";
 import { InstrumentPanel } from "../../components/v5/UniFiPrimitives";
 
-const LANE_META: Record<string, { label: string; apps: string }> = {
-  L0_realtime: { label: "L0 实时交互", apps: "Blurt ASR · SenseNova" },
-  L1_video: { label: "L1 在线视频", apps: "YouTube QUIC · B站直连 · QSV" },
-  L2_interactive: { label: "L2 检索推理", apps: "Orca · MemFW · Flash 精排" },
-  L3_batch: { label: "L3 编译批处理", apps: "CI Pipeline · NucBox OCR" },
-  L4_background: { label: "L4 潮汐后台", apps: "夜间索引 · 备份归档" },
-};
+function getLaneMeta(lane: string): { label: string; apps: string } {
+  switch (lane) {
+    case "L0_realtime":
+      return { label: tr("L0 实时交互"), apps: "Blurt ASR · SenseNova" };
+    case "L1_video":
+      return { label: tr("L1 在线视频"), apps: tr("YouTube QUIC · B站直连 · QSV") };
+    case "L2_interactive":
+      return { label: tr("L2 检索推理"), apps: tr("Orca · MemFW · Flash 精排") };
+    case "L3_batch":
+      return { label: tr("L3 编译批处理"), apps: "CI Pipeline · NucBox OCR" };
+    case "L4_background":
+      return { label: tr("L4 潮汐后台"), apps: tr("夜间索引 · 备份归档") };
+    default:
+      return { label: lane, apps: "" };
+  }
+}
 
 function fmtTime(tsMs: number): string {
   const d = new Date(tsMs);
@@ -26,19 +36,30 @@ export function WorkQueueMonitorPanel() {
   const [snap, setSnap] = useState<WorkQueueSnapshot | null>(null);
   const [events, setEvents] = useState<WorkQueueEvent[]>([]);
   const [laneFilter, setLaneFilter] = useState("all");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [sseLive, setSseLive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showBreakers, setShowBreakers] = useState(false);
+  const reqSeqRef = useRef(0);
+  const activeLaneRef = useRef(laneFilter);
+  activeLaneRef.current = laneFilter;
 
   const load = useCallback(async (lane = laneFilter) => {
+    const seq = ++reqSeqRef.current;
     try {
       const res = await fetchWorkQueue(lane, 40);
+      // HL-18: drop stale out-of-order response if user switched lane or newer fetch completed
+      if (seq !== reqSeqRef.current || lane !== activeLaneRef.current) return;
       if (res?.ok) {
         setSnap(res);
         setEvents(res.events ?? []);
+        setLoadError(null);
+      } else {
+        setLoadError(tr("事件队列接口返回异常"));
       }
-    } catch {
-      // silent retry on next interval
+    } catch (err) {
+      if (seq !== reqSeqRef.current || lane !== activeLaneRef.current) return;
+      setLoadError(err instanceof Error && err.message ? err.message : tr("无法连接事件队列服务"));
     }
   }, [laneFilter]);
 
@@ -50,23 +71,27 @@ export function WorkQueueMonitorPanel() {
     return () => window.clearInterval(id);
   }, [load, laneFilter]);
 
-  // Live SSE real-time push from n100 SQLite WAL event_store
+  // Live SSE real-time push from n100 SQLite WAL event_store (via unified httpEventSource)
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
-    const url = `/api/v2/workqueue/events/stream?lane=${encodeURIComponent(laneFilter)}`;
-    const es = new EventSource(url);
-    es.addEventListener("ready", () => setSseLive(true));
-    es.addEventListener("workqueue", (msg) => {
-      try {
-        const ev = JSON.parse((msg as MessageEvent).data) as WorkQueueEvent;
+    const targetLane = laneFilter;
+    const url = `/api/v2/workqueue/events/stream?lane=${encodeURIComponent(targetLane)}`;
+    const handle = httpEventSource<WorkQueueEvent>(url, {
+      eventName: "workqueue",
+      checkAuthOnError: false,
+      onReady: () => {
+        if (activeLaneRef.current === targetLane) setSseLive(true);
+      },
+      onMessage: (ev) => {
+        if (activeLaneRef.current !== targetLane) return;
+        if (targetLane !== "all" && ev.lane !== targetLane) return;
         setEvents((prev) => [ev, ...prev.filter((x) => x.seq !== ev.seq)].slice(0, 60));
-      } catch {
-        // ignore malformed frame
-      }
+      },
+      onError: () => setSseLive(false),
+      onClose: () => setSseLive(false),
     });
-    es.onerror = () => setSseLive(false);
     return () => {
-      es.close();
+      handle.close();
       setSseLive(false);
     };
   }, [laneFilter]);
@@ -92,7 +117,29 @@ export function WorkQueueMonitorPanel() {
     }
   };
 
-  if (!snap) return null;
+  if (!snap) {
+    if (!loadError) return null;
+    return (
+      <InstrumentPanel
+        title={tr("高并发事件库 · 5 车道分流与在线视频加速")}
+        badge={tr("加载失败")}
+        badgeTone="warn"
+        actions={
+          <button
+            type="button"
+            onClick={() => void load(laneFilter)}
+            className="u5-btn u5-btn-secondary h-[26px] px-2.5 text-[11px]"
+          >
+            {tr("重试")}
+          </button>
+        }
+      >
+        <div className="py-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+          {tr("事件队列加载失败：{0}", loadError)}
+        </div>
+      </InstrumentPanel>
+    );
+  }
 
   const totalDlq = snap.dlq?.length ?? 0;
   const openBreakers = (snap.breakers ?? []).filter((b) => b.state === "open").length;
@@ -153,7 +200,7 @@ export function WorkQueueMonitorPanel() {
         {/* 5-Lane Priority QoS Matrix */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
           {(snap.lanes ?? []).map((m) => {
-            const meta = LANE_META[m.lane] ?? { label: m.lane, apps: "" };
+            const meta = getLaneMeta(m.lane);
             const active = laneFilter === m.lane;
             const preempted = snap.videoBoost.active && m.lane === "L4_background";
             return (
@@ -169,7 +216,7 @@ export function WorkQueueMonitorPanel() {
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink)]">{meta.label}</span>
-                  {preempted && <span className="u5-mono text-[10px] text-[var(--u5-warn)]">{tr("已让路")}</span>}
+                  {preempted && <span className="u5-mono text-[11px] text-[var(--u5-warn)]">{tr("已让路")}</span>}
                 </div>
                 <span className="truncate text-[11px] text-[var(--u5-ink-3)]">{meta.apps}</span>
                 <div className="u5-mono mt-1 flex items-center justify-between text-[11px] text-[var(--u5-ink-2)]">
@@ -237,7 +284,7 @@ export function WorkQueueMonitorPanel() {
               {tr("实时事件库流水")}
               {laneFilter !== "all" && (
                 <span className="ml-2 font-normal text-[var(--u5-ink-3)]">
-                  ({LANE_META[laneFilter]?.label ?? laneFilter})
+                  ({getLaneMeta(laneFilter).label})
                 </span>
               )}
             </span>
@@ -278,7 +325,7 @@ export function WorkQueueMonitorPanel() {
         </div>
 
         {(snap.composedLibraries?.length ?? 0) > 0 && (
-          <div className="u5-mono flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--u5-hairline)] pt-2 text-[10px] text-[var(--u5-ink-3)]">
+          <div className="u5-mono flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--u5-hairline)] pt-2 text-[11px] text-[var(--u5-ink-3)]">
             <span className="font-sans font-medium text-[var(--u5-ink-2)]">{tr("底层组合三方库")}</span>
             {snap.composedLibraries!.map((lib) => (
               <span key={lib}>{lib.split(" ")[0]}</span>

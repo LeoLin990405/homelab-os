@@ -1052,7 +1052,7 @@ def sync_skill_from_m5(target_id: str, skill_name: str, clients_csv: str) -> dic
         names = [skill_name]
 
     # Pack cleanly with COPYFILE_DISABLE=1 and -h (dereference symlinks in ~/.agents/skills
-    # so target hosts with different $HOME never receive dead /Users/leo/... symlinks).
+    # so target hosts with different $HOME never receive dead $HOME/... symlinks).
     env = dict(os.environ)
     env["COPYFILE_DISABLE"] = "1"
     tar_proc = subprocess.Popen(
@@ -1239,7 +1239,7 @@ def acquire_pid_lock(lock_path: str) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Homelab OS Fleet MCP & Skills Manager")
     ap.add_argument("--url", default=os.environ.get("HOMELAB_URL", "https://leo-rt-n100.tail47c47e.ts.net:8443"))
-    ap.add_argument("--fallback-url", default=os.environ.get("HOMELAB_FALLBACK_URL", "https://192.168.101.1:4443"))
+    ap.add_argument("--fallback-url", default=os.environ.get("HOMELAB_FALLBACK_URL", ""))
     ap.add_argument("--auth-file", default="")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

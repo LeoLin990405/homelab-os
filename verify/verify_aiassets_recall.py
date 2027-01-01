@@ -47,6 +47,7 @@ def verify_aiassets_recall(mode: str) -> dict:
     rSemA, rSemB, rLexA, rLexB, nDocs = [Int(n) for n in ("rSemA", "rSemB", "rLexA", "rLexB", "nDocs")]
 
     s1 = Solver()
+    s1.set("timeout", 10000)
     s1.add(nDocs >= 2, nDocs <= 200)
     s1.add(semA >= RealVal(0), semA <= RealVal(1), semB >= RealVal(0), semB <= RealVal(1))
     s1.add(lexA >= RealVal(0), lexA <= RealVal(1), lexB >= RealVal(0), lexB <= RealVal(1))
@@ -85,6 +86,7 @@ def verify_aiassets_recall(mode: str) -> dict:
     # Property 2 (Z3 Universal): Tie Symmetry (identical signals => identical baseScore)
     # ------------------------------------------------------------------
     s2 = Solver()
+    s2.set("timeout", 10000)
     s2.add(nDocs >= 2, nDocs <= 200)
     s2.add(semA >= RealVal(0), semA <= RealVal(1), lexA >= RealVal(0), lexA <= RealVal(1))
     s2.add(semB == semA, lexB == lexA)
@@ -113,6 +115,7 @@ def verify_aiassets_recall(mode: str) -> dict:
     # baseScore must be 0 (not inflated by phantom RRF rank bonuses).
     # ------------------------------------------------------------------
     s3 = Solver()
+    s3.set("timeout", 10000)
     s3.add(rSemA >= 0, rLexA >= 0)
     rrfZero = rrf_term_z3(RealVal(0), rSemA, mode) + rrf_term_z3(RealVal(0), rLexA, mode)
     baseZero = RealVal("0.15") * clamp_real(rrfZero * RealVal(12), RealVal(0), RealVal(1))
@@ -129,6 +132,7 @@ def verify_aiassets_recall(mode: str) -> dict:
     # Over all valid unit signals, ranks >= 0, and boolean rerank signals.
     # ------------------------------------------------------------------
     s4 = Solver()
+    s4.set("timeout", 10000)
     sem, lex = Real("sem"), Real("lex")
     rSem, rLex = Int("rSem"), Int("rLex")
     nameHit, healthy, prefHit = Int("nameHit"), Int("healthy"), Int("prefHit")

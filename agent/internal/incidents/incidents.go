@@ -189,20 +189,22 @@ func (b *IncidentBus) pruneLocked() {
 	}
 }
 
-func (b *IncidentBus) persistLocked(dataDir string) {
+func (b *IncidentBus) persistLocked(dataDir string) error {
 	b.pruneLocked()
 	dir := strings.TrimSpace(dataDir)
 	if dir == "" {
-		return
+		return nil
 	}
 	raw, err := json.Marshal(b.incidents)
 	if err != nil {
 		log.Printf("incidents: marshal failed: %v", err)
-		return
+		return err
 	}
 	if err := atomicWriteFile(filepath.Join(dir, "incidents.json"), raw, 0o600); err != nil {
 		log.Printf("incidents: persist failed: %v", err)
+		return err
 	}
+	return nil
 }
 
 func (b *IncidentBus) SyncFromInsights(dataDir string, items []SmartInsightItem, now time.Time) {
@@ -336,6 +338,7 @@ func (b *IncidentBus) Report(dataDir string, in IncidentReportInput, now time.Ti
 	for i := range b.incidents {
 		inc := &b.incidents[i]
 		if inc.Fingerprint == fp && isIncidentActiveStatus(inc.Status) {
+			prevInc := *inc
 			delete(b.clearStreaks, fp)
 			inc.LastSeenAt = nowSec
 			inc.UpdatedAt = nowSec
@@ -347,7 +350,10 @@ func (b *IncidentBus) Report(dataDir string, in IncidentReportInput, now time.Ti
 			if c := strings.TrimSpace(in.Cause); c != "" {
 				inc.Cause = c
 			}
-			b.persistLocked(dataDir)
+			if err := b.persistLocked(dataDir); err != nil {
+				*inc = prevInc
+				return Incident{}, false, err
+			}
 			return *inc, false, nil
 		}
 	}
@@ -370,8 +376,12 @@ func (b *IncidentBus) Report(dataDir string, in IncidentReportInput, now time.Ti
 		UpdatedAt:    nowSec,
 		LastSeenAt:   nowSec,
 	}
+	prevSnapshot := append([]Incident(nil), b.incidents...)
 	b.incidents = append(b.incidents, inc)
-	b.persistLocked(dataDir)
+	if err := b.persistLocked(dataDir); err != nil {
+		b.incidents = prevSnapshot
+		return Incident{}, false, err
+	}
 	return inc, true, nil
 }
 

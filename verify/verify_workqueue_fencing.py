@@ -56,17 +56,22 @@ def check_video_boost_preemption(mode: str) -> bool:
     s.add(hi_active >= 0, batch_running >= 0, job_prio >= 0, job_prio <= 4)
 
     if mode == "v1":
-        # Buggy v1: lets L4_background and unlimited L3_batch run during Video Boost
-        admitted = True
-    else:
+        # Buggy v1: only throttles L3 when video_boost is manually on, ignoring active L0/L1 hi_active
         max_prio = If(Or(video_boost, hi_active > 0), 3, 4)
         batch_ok = If(And(video_boost, job_prio == 3), batch_running < 1, True)
+        admitted = And(job_prio <= max_prio, batch_ok)
+    else:
+        # Verified v2 (HL-07): BOTH video_boost AND hi_active > 0 yield L4 and cap L3_batch <= 1
+        hi_pressure = Or(video_boost, hi_active > 0)
+        max_prio = If(hi_pressure, 3, 4)
+        batch_ok = If(And(hi_pressure, job_prio == 3), batch_running < 1, True)
         admitted = And(job_prio <= max_prio, batch_ok)
 
     unsafe = Or(
         And(video_boost, job_prio == 4, admitted),
         And(hi_active > 0, job_prio == 4, admitted),
         And(video_boost, job_prio == 3, batch_running >= 1, admitted),
+        And(hi_active > 0, job_prio == 3, batch_running >= 1, admitted),
     )
     s.add(unsafe)
     return prove_or_fail("video_boost_preemption_WQ4", s, mode)

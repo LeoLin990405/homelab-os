@@ -126,7 +126,7 @@ export function BrandCustomizeModal({ onClose }: { onClose: () => void }) {
             value={tagline}
             onChange={(e) => setTagline(e.target.value)}
             maxLength={48}
-            placeholder="Leo · 超级中台"
+            placeholder={tr("Leo · 超级中台")}
             className="u5-input h-8 px-2.5 text-[length:var(--u5-fs-sm)]"
           />
         </label>

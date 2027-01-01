@@ -193,7 +193,7 @@ Every bug below was reproduced **first** via formal falsifier (Z3 / Quint / regr
    - Writing a safety invariant like `clock > stormWindowStart + 5 implies not(stormActive)` is easy, and writing a tautological `autoClaimBlockedAfterRecovery` flag is an easy trap.
    - **Recommendation**: Document the **Reachability Witness pattern** (`val witnessNoRecovery = not(recoveredFlag)` run via `quint run --invariant=witnessNoRecovery` expecting `[violation]`) in `references/patterns.md` so agents prove recovery is genuinely reachable without inventing tautological failure flags.
 3. **Shared Python venv path discovery**:
-   - `PATH="$HOME/.elan/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"` does not put the `verify-lab/.venv/bin` `python`/`pytest` on `PATH`, so raw `pytest` failed with `pytest not found` until `verify-first doctor` revealed `/Users/leo/.gemini/antigravity/scratch/verify-lab/.venv/bin/python`.
+   - `PATH="$HOME/.elan/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH"` does not put the `verify-lab/.venv/bin` `python`/`pytest` on `PATH`, so raw `pytest` failed with `pytest not found` until `verify-first doctor` revealed `~/.gemini/antigravity/scratch/verify-lab/.venv/bin/python`.
    - **Recommendation**: Either document `$(verify-first python)` / symlink `vf-pytest` in `~/.local/bin`, or note the exact venv path right in the `CLI Quick Reference` section of `SKILL.md`.
 4. **Subtlety with `verify/spec.md` & `vf.json` in multi-agent parallel waves**:
    - `SKILL.md` mandates updating `verify/spec.md`, `verify/verification_report.json`, and `verify-first log`, which conflicts when multiple parallel worktree agents own disjoint slices without touching shared `verify/vf.json` / `verify/spec.md`.

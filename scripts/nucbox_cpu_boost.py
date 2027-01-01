@@ -47,21 +47,45 @@ def evaluate_nucbox_boost(
     return ("boost", profile, 0, pct, False)
 
 
-def _write_sys(path: Path, val: str) -> None:
+def _write_sys(path: Path, val: str) -> tuple[bool, str | None]:
+    if not path.exists():
+        return (False, f"missing:{path.name}")
     try:
-        if path.exists():
-            path.write_text(val + "\n")
+        path.write_text(val + "\n")
+    except Exception as exc:
+        return (False, f"write_failed:{path.name}:{exc}")
+    try:
+        actual = path.read_text().strip()
+        if actual != str(val):
+            return (False, f"readback_mismatch:{path.name}:want={val},got={actual}")
+    except Exception as exc:
+        return (False, f"readback_failed:{path.name}:{exc}")
+    return (True, None)
+
+
+def _read_sys(path: Path, default: str = "?") -> str:
+    try:
+        return path.read_text().strip()
     except Exception:
-        pass
+        return default
 
 
-def _set_profile(name: str) -> None:
-    subprocess.run(
-        ["powerprofilesctl", "set", name],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
+def _set_profile(name: str) -> tuple[bool, str | None]:
+    try:
+        res = subprocess.run(
+            ["powerprofilesctl", "set", name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            return (False, f"powerprofilesctl_exit={res.returncode}:{(res.stderr or '').strip()[:120]}")
+        return (True, None)
+    except FileNotFoundError:
+        return (True, None)
+    except Exception as exc:
+        return (False, f"powerprofilesctl_err:{exc}")
 
 
 def pkg_temp_c() -> float | None:
@@ -122,20 +146,38 @@ def _apply(leases: dict) -> dict:
     req_pct = max((int(v.get("pct", BOOST_DEFAULT_PCT)) for v in active.values()), default=BOOST_DEFAULT_PCT)
     pt, nt = pkg_temp_c(), max_nvme_temp_c()
     mode, profile, no_turbo, pct, throttled = evaluate_nucbox_boost(len(active), req_pct, pt, nt)
-    _set_profile(profile)
-    _write_sys(PSTATE / "no_turbo", str(no_turbo))
-    _write_sys(PSTATE / "max_perf_pct", str(pct))
+    errors: list[str] = []
+    ok_prof, err_prof = _set_profile(profile)
+    if not ok_prof and err_prof:
+        errors.append(err_prof)
+    ok_nt, err_nt = _write_sys(PSTATE / "no_turbo", str(no_turbo))
+    if not ok_nt and err_nt:
+        errors.append(err_nt)
+    ok_pct, err_pct = _write_sys(PSTATE / "max_perf_pct", str(pct))
+    if not ok_pct and err_pct:
+        errors.append(err_pct)
+
+    actual_nt = _read_sys(PSTATE / "no_turbo", "?")
+    actual_pct = _read_sys(PSTATE / "max_perf_pct", "?")
+    # Strict verification: thermal throttle / idle ECO MUST verify actual no_turbo == "1"
+    sysfs_ok = ok_nt and ok_pct and actual_nt == str(no_turbo) and actual_pct == str(pct)
+    all_ok = ok_prof and sysfs_ok
     return {
-        "ok": True,
-        "mode": mode,
+        "ok": all_ok,
+        "degraded": not all_ok,
+        "mode": mode if all_ok else f"degraded:{mode}",
         "profile": profile,
-        "no_turbo": str(no_turbo),
-        "max_perf_pct": pct,
+        "expected_no_turbo": str(no_turbo),
+        "no_turbo": actual_nt,
+        "expected_max_perf_pct": pct,
+        "max_perf_pct": int(actual_pct) if actual_pct.isdigit() else actual_pct,
         "active_leases": len(active),
         "avg_freq_mhz": avg_freq_mhz(),
         "pkg_temp_c": pt,
         "nvme_temp_c": nt,
-        "thermal_throttled": throttled,
+        "thermal_throttled": throttled and actual_nt == "1",
+        "thermal_throttle_requested": throttled,
+        "errors": errors,
     }
 
 
@@ -184,7 +226,7 @@ def main() -> int:
                 "nvme_temp_c": max_nvme_temp_c(),
             }
     print(json.dumps(res))
-    return 0
+    return 0 if res.get("ok", False) else 1
 
 
 if __name__ == "__main__":

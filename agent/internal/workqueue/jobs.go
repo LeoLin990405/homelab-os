@@ -66,6 +66,12 @@ func (e *Engine) Enqueue(ctx context.Context, in EnqueueInput) (Job, bool, error
 	idemKey := strings.TrimSpace(in.IdempotencyKey)
 	if idemKey != "" && e.idemCache != nil {
 		if cached, hit := e.idemCache.Get(idemKey); hit {
+			// WQ1 contract: return stable jobId + current authoritative DB state (not stale queued cache)
+			row := e.db.QueryRowContext(ctx, `SELECT `+jobSelectCols+` FROM jobs WHERE id = ?`, cached.ID)
+			if live, err := scanJobRow(row); err == nil {
+				e.idemCache.Add(idemKey, live)
+				return live, true, nil
+			}
 			return cached, true, nil
 		}
 	}
@@ -137,14 +143,21 @@ func (e *Engine) ClaimNext(ctx context.Context, workerID string, leaseTTLMs int6
 
 	e.writeMu.Lock()
 
-	// Reclaim expired leases first inside the same critical section.
-	_, _ = e.reapExpiredLocked(ctx, now)
+	// Reclaim expired leases first inside the same critical section (HL-08: propagate errors).
+	if _, err := e.reapExpiredLocked(ctx, now); err != nil {
+		e.writeMu.Unlock()
+		return Job{}, false, err
+	}
 
-	// Check if L0_realtime or L1_video currently has running jobs -> preempt L4_background.
+	// Check if L0_realtime or L1_video currently has running jobs -> preempt L4_background & cap L3_batch (HL-07).
 	var hiActive int
-	_ = e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status = 'running' AND priority <= 1`).Scan(&hiActive)
+	if err := e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status = 'running' AND priority <= 1`).Scan(&hiActive); err != nil {
+		e.writeMu.Unlock()
+		return Job{}, false, err
+	}
+	hiPressure := videoBoost || hiActive > 0
 	maxAllowedPrio := 4
-	if videoBoost || hiActive > 0 {
+	if hiPressure {
 		maxAllowedPrio = 3 // Yield L4_background completely while Video Boost or L0/L1 realtime active!
 	}
 
@@ -171,10 +184,13 @@ func (e *Engine) ClaimNext(ctx context.Context, workerID string, leaseTTLMs int6
 		return Job{}, false, err
 	}
 
-	// Enforce Video Boost batch cap & golang.org/x/time/rate lane token bucket.
-	if videoBoost && j.Priority == 3 {
+	// Enforce Video Boost OR L0/L1 high-priority batch cap & golang.org/x/time/rate lane token bucket (HL-07).
+	if hiPressure && j.Priority == 3 {
 		var batchRunning int
-		_ = e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status = 'running' AND priority = 3`).Scan(&batchRunning)
+		if err := e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE status = 'running' AND priority = 3`).Scan(&batchRunning); err != nil {
+			e.writeMu.Unlock()
+			return Job{}, false, err
+		}
 		if batchRunning >= 1 {
 			e.writeMu.Unlock()
 			return Job{}, false, nil
@@ -360,11 +376,19 @@ func (e *Engine) reapExpiredLocked(ctx context.Context, now int64) (int, error) 
 	var items []expItem
 	for rows.Next() {
 		var it expItem
-		if rows.Scan(&it.id, &it.attempt, &it.maxAtt) == nil {
-			items = append(items, it)
+		if err := rows.Scan(&it.id, &it.attempt, &it.maxAtt); err != nil {
+			_ = rows.Close()
+			return 0, err
 		}
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
 	}
 	_ = rows.Close()
+
+	reaped := 0
 	for _, it := range items {
 		nextSt := "dead_letter"
 		runAfter := now
@@ -372,12 +396,18 @@ func (e *Engine) reapExpiredLocked(ctx context.Context, now int64) (int, error) 
 			nextSt = "queued"
 			runAfter = now + ComputeBackoffMs(it.attempt, DefaultBackoffBase, DefaultBackoffCap)
 		}
-		_, _ = e.db.ExecContext(ctx,
+		res, err := e.db.ExecContext(ctx,
 			`UPDATE jobs SET status=?, lease_until_ms=0, run_after_ms=?, last_error='lease_expired', updated_at_ms=? WHERE id=? AND status='running'`,
 			nextSt, runAfter, now, it.id,
 		)
+		if err != nil {
+			return reaped, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			reaped += int(n)
+		}
 	}
-	return len(items), nil
+	return reaped, nil
 }
 
 func (e *Engine) ListJobs(ctx context.Context, status string, limit int) ([]Job, error) {

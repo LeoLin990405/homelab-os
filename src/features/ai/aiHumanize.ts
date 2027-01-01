@@ -163,7 +163,7 @@ export const AI_ACTION_META: Record<string, HumanActionMeta> = {
     title: () => tr("手动新增权威记忆条目"),
     summary: () => tr("由人工直接向指定层级写入新的长期记忆文档"),
     category: "knowledge",
-    cliExample: "hl action run memfw.add '{\"title\":\"<标题>\",\"body\":\"<正文>\",\"layer\":\"current\"}'",
+    cliExample: "hl action run memfw.add '{\"title\":\"<title>\",\"body\":\"<body>\",\"layer\":\"current\"}'",
   },
   "memfw.layer_set": {
     title: () => tr("调整记忆层级归属"),

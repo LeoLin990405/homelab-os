@@ -453,6 +453,10 @@ var noticeEnglish = map[string]string{
 	"测试通知":             "Test notification",
 	"发现未确认设备":          "Unconfirmed device found",
 	"发现使用私有 MAC 的陌生设备": "Unknown device with a private MAC found",
+	"全力工作模式 (full)":      "Full Performance Mode (full)",
+	"低功耗休眠模式 (low-power)": "Low-Power Sleep Mode (low-power)",
+	"扩展网口":               "Extension Port",
+	"Tailscale 隧道":        "Tailscale Tunnel",
 }
 
 func (c *NotifyConfig) localized(label string) string {

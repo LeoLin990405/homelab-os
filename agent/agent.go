@@ -219,6 +219,7 @@ type agentTelemetryCaches struct {
 	sataLastIO     time.Time
 	diskIOPrev     map[string]diskIOSample
 	diskIORates    map[string]diskIORate
+	nasTrack       map[string]nasProfileTrack
 	publishMu      sync.Mutex
 	cachedTelem    atomic.Pointer[cachedTelemetryPayload]
 	refreshTelemCh chan struct{}

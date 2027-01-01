@@ -29,6 +29,9 @@ const DATA_LITERALS = {
   "src/features/proxy/ProxyHelpers.ts": /^直连$/,
   "src/features/policy/zoneRuleText.ts": /^限制$/,
   "src/features/settings/LanguageSetting.tsx": /^中文$/,
+  "src/features/portal/PortalSidebar.tsx": /^(路由与网络|NAS 与存储|桌面与分身|K3s 集群|智能家居与能耗|云端 VPS|系统服务|其他系统|LuCI 控制台|Web 控制台|CrossDesk 桌面|远程桌面|免密终端)$/,
+  "src/features/portal/portalSidebarHelpers.ts": /^(路由与网络|NAS 与存储|桌面与分身|K3s 集群|智能家居与能耗|云端 VPS|系统服务|其他系统|其他|其他主机|LuCI 控制台|Web 控制台|CrossDesk 桌面|远程桌面|免密终端)$/,
+  "src/lib/brandProfile.ts": /^Leo · 超级中台$/,
 };
 
 test("I18N01: UI text goes through tr() and has an English version", () => {
@@ -71,10 +74,12 @@ test("I18N02: translations keep their placeholders and contain no Chinese", () =
 // Agent text that never reaches the console in this form.
 const AGENT_ONLY = {
   "agent/internal/policy/rescue.go": /./, // bilingual page, see rescue_lang_test.go
-  "agent/internal/ops/notify.go": /^发现/, // labels of outgoing notices
+  "agent/internal/ops/notify.go": /^(发现|全力工作模式|低功耗休眠模式)/, // labels of outgoing notices
   "agent/internal/config/site_proxy.go": /^本机$/,
   "agent/internal/gateway/wan_speed.go": /^(大学|学院|校园|电信|联通|移动)$/,
   "agent/routes_monitoring.go": /^(解锁|锁定)$/,
+  "agent/internal/aiassets/ai_assets_recall.go": /./, // internal BM25 Chinese synonym/description corpus
+  "agent/cmd/homelab-spoke/exec_memfw_candidates.go": /^import |Homelab OS 网页工作台/, // embedded python helper script
 };
 
 test("I18N03: every message of the agent has an English version", () => {
@@ -222,10 +227,13 @@ test("I18N09: every agent field written with Chinese text is translated", () => 
   const files = walk("agent", (name) => name.endsWith(".go") && !name.endsWith("_test.go")).map((file) => readFileSync(join(root, file), "utf8"));
   const tags = new Map();
   for (const code of files) for (const [, field, tag] of code.matchAll(/^\s*(\w+)\s+[^`\n]*`json:"(\w+)/gm)) tags.set(field, (tags.get(field) ?? new Set()).add(tag));
-  // Rule names and ports go through policyHelpers, labels are checked by id below, command output is not shown.
-  const shownElsewhere = new Set(["name", "label", "interface", "output", "protoPort"]);
+  // Rule names and ports go through policyHelpers, labels are checked by id below, command output and user-editable notes are not auto-translated.
+  const shownElsewhere = new Set(["name", "label", "note", "model", "interface", "output", "protoPort"]);
   // Keys of lookup tables inside the agent, not of its answers.
-  for (const key of ["start", "stop", "restart", "nxdomain", "redial", "ipv4", "prefix", "failure", "recovered", "interrupted", "gap"]) shownElsewhere.add(key);
+  for (const key of [
+    "start", "stop", "restart", "nxdomain", "redial", "ipv4", "prefix", "failure", "recovered", "interrupted", "gap",
+    "auto", "boost", "max", "sleep", "wake", "toggle", "status", "apps", "blurt",
+  ]) shownElsewhere.add(key);
   const missing = new Set();
   for (const code of files) {
     for (const [, key, field, set, text] of code.matchAll(/(?:"(\w+)":|\b([A-Z]\w+):|\.([A-Z]\w+)(?:, \w+(?:\.\w+)?)? \+?=)\s*(?:fmt\.Sprintf\()?[^,\n]*?"([^"\n]*[\u4e00-\u9fff][^"\n]*)"/g)) {

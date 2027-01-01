@@ -1,106 +1,119 @@
 ---- MODULE ElasticGovernorV2 ----
 EXTENDS Naturals
 
+\* Models two nodes that BOTH have SleepMethod capability:
+\*   - nodeA: explicit PowerMode = always-on (protected)
+\*   - nodeB: PowerMode = on-demand (elastic)
+\* Proves E1 non-vacuously by letting TryAutoSleep evaluate either candidate against eligibility rules.
+
 VARIABLES
-  elasticOnline,
-  elasticLeases,
+  nodeAOnline,
+  nodeBOnline,
+  nodeBLeases,
   awakeTicks,
   idleTicks,
   queued,
-  protectedOnline,
   boostOn,
   tempHot,
   completedSleeps,
-  unsafeSleepEvents
+  sleptAlwaysOnCount
 
-vars == <<elasticOnline, elasticLeases, awakeTicks, idleTicks, queued, protectedOnline, boostOn, tempHot, completedSleeps, unsafeSleepEvents>>
+vars == <<nodeAOnline, nodeBOnline, nodeBLeases, awakeTicks, idleTicks, queued, boostOn, tempHot, completedSleeps, sleptAlwaysOnCount>>
 
 Init ==
-  /\ elasticOnline = FALSE
-  /\ elasticLeases = 0
+  /\ nodeAOnline = TRUE
+  /\ nodeBOnline = FALSE
+  /\ nodeBLeases = 0
   /\ awakeTicks = 0
   /\ idleTicks = 0
   /\ queued = 0
-  /\ protectedOnline = TRUE
   /\ boostOn = FALSE
   /\ tempHot = FALSE
   /\ completedSleeps = 0
-  /\ unsafeSleepEvents = 0
+  /\ sleptAlwaysOnCount = 0
 
 BurstArrive ==
   /\ queued' = IF queued < 2 THEN queued + 1 ELSE queued
   /\ boostOn' = ~tempHot
-  /\ UNCHANGED <<elasticOnline, elasticLeases, awakeTicks, idleTicks, protectedOnline, tempHot, completedSleeps, unsafeSleepEvents>>
+  /\ UNCHANGED <<nodeAOnline, nodeBOnline, nodeBLeases, awakeTicks, idleTicks, tempHot, completedSleeps, sleptAlwaysOnCount>>
 
-WolWake ==
-  /\ elasticOnline = FALSE
+WolWakeB ==
+  /\ nodeBOnline = FALSE
   /\ queued > 0
-  /\ elasticOnline' = TRUE
+  /\ nodeBOnline' = TRUE
   /\ awakeTicks' = 0
   /\ idleTicks' = 0
-  /\ UNCHANGED <<elasticLeases, queued, protectedOnline, boostOn, tempHot, completedSleeps, unsafeSleepEvents>>
+  /\ UNCHANGED <<nodeAOnline, nodeBLeases, queued, boostOn, tempHot, completedSleeps, sleptAlwaysOnCount>>
 
-ClaimLease ==
-  /\ elasticOnline = TRUE
+ClaimLeaseB ==
+  /\ nodeBOnline = TRUE
   /\ queued > 0
-  /\ elasticLeases < 2
-  /\ elasticLeases' = elasticLeases + 1
+  /\ nodeBLeases < 2
+  /\ nodeBLeases' = nodeBLeases + 1
   /\ queued' = queued - 1
   /\ idleTicks' = 0
   /\ boostOn' = ~tempHot
-  /\ UNCHANGED <<elasticOnline, awakeTicks, protectedOnline, tempHot, completedSleeps, unsafeSleepEvents>>
+  /\ UNCHANGED <<nodeAOnline, nodeBOnline, awakeTicks, tempHot, completedSleeps, sleptAlwaysOnCount>>
 
-FinishLease ==
-  /\ elasticLeases > 0
-  /\ elasticLeases' = elasticLeases - 1
-  /\ boostOn' = IF (elasticLeases - 1 = 0 /\ queued = 0) THEN FALSE ELSE ~tempHot
-  /\ UNCHANGED <<elasticOnline, awakeTicks, idleTicks, queued, protectedOnline, tempHot, completedSleeps, unsafeSleepEvents>>
+FinishLeaseB ==
+  /\ nodeBLeases > 0
+  /\ nodeBLeases' = nodeBLeases - 1
+  /\ boostOn' = IF (nodeBLeases - 1 = 0 /\ queued = 0) THEN FALSE ELSE ~tempHot
+  /\ UNCHANGED <<nodeAOnline, nodeBOnline, awakeTicks, idleTicks, queued, tempHot, completedSleeps, sleptAlwaysOnCount>>
 
 TickIdle ==
-  /\ elasticOnline = TRUE
+  /\ nodeBOnline = TRUE
   /\ awakeTicks' = IF awakeTicks < 3 THEN awakeTicks + 1 ELSE awakeTicks
-  /\ idleTicks' = IF (elasticLeases = 0 /\ queued = 0) THEN (IF idleTicks < 3 THEN idleTicks + 1 ELSE idleTicks) ELSE 0
-  /\ boostOn' = IF (elasticLeases = 0 /\ queued = 0) THEN FALSE ELSE ~tempHot
-  /\ UNCHANGED <<elasticOnline, elasticLeases, queued, protectedOnline, tempHot, completedSleeps, unsafeSleepEvents>>
+  /\ idleTicks' = IF (nodeBLeases = 0 /\ queued = 0) THEN (IF idleTicks < 3 THEN idleTicks + 1 ELSE idleTicks) ELSE 0
+  /\ boostOn' = IF (nodeBLeases = 0 /\ queued = 0) THEN FALSE ELSE ~tempHot
+  /\ UNCHANGED <<nodeAOnline, nodeBOnline, nodeBLeases, queued, tempHot, completedSleeps, sleptAlwaysOnCount>>
 
-AutoSleep ==
-  /\ elasticOnline = TRUE
-  /\ elasticLeases = 0
+\* Evaluates candidate sleep for nodeA (alwaysOn=TRUE, hasSleepMethod=TRUE): guarded by ~alwaysOn so it never sleeps nodeA
+EvaluateSleepNodeA ==
+  /\ nodeAOnline = TRUE
+  /\ LET alwaysOn == TRUE
+         eligible == ~alwaysOn /\ queued = 0 /\ awakeTicks >= 2 /\ idleTicks >= 2
+     IN /\ nodeAOnline' = IF eligible THEN FALSE ELSE nodeAOnline
+        /\ sleptAlwaysOnCount' = IF eligible THEN (IF sleptAlwaysOnCount < 2 THEN sleptAlwaysOnCount + 1 ELSE sleptAlwaysOnCount) ELSE sleptAlwaysOnCount
+  /\ UNCHANGED <<nodeBOnline, nodeBLeases, awakeTicks, idleTicks, queued, boostOn, tempHot, completedSleeps>>
+
+EvaluateSleepNodeB ==
+  /\ nodeBOnline = TRUE
+  /\ nodeBLeases = 0
   /\ queued = 0
   /\ awakeTicks >= 2
   /\ idleTicks >= 2
-  /\ elasticOnline' = FALSE
+  /\ nodeBOnline' = FALSE
   /\ awakeTicks' = 0
   /\ idleTicks' = 0
   /\ boostOn' = FALSE
   /\ completedSleeps' = IF completedSleeps < 2 THEN completedSleeps + 1 ELSE completedSleeps
-  /\ unsafeSleepEvents' = IF (elasticLeases > 0 \/ queued > 0 \/ awakeTicks < 2 \/ idleTicks < 2) THEN unsafeSleepEvents + 1 ELSE unsafeSleepEvents
-  /\ UNCHANGED <<elasticLeases, queued, protectedOnline, tempHot>>
+  /\ UNCHANGED <<nodeAOnline, nodeBLeases, queued, tempHot, sleptAlwaysOnCount>>
 
 ToggleTemp ==
   /\ tempHot' = ~tempHot
   /\ boostOn' = IF tempHot' THEN FALSE ELSE boostOn
-  /\ UNCHANGED <<elasticOnline, elasticLeases, awakeTicks, idleTicks, queued, protectedOnline, completedSleeps, unsafeSleepEvents>>
+  /\ UNCHANGED <<nodeAOnline, nodeBOnline, nodeBLeases, awakeTicks, idleTicks, queued, completedSleeps, sleptAlwaysOnCount>>
 
-Next == BurstArrive \/ WolWake \/ ClaimLease \/ FinishLease \/ TickIdle \/ AutoSleep \/ ToggleTemp
+Next == BurstArrive \/ WolWakeB \/ ClaimLeaseB \/ FinishLeaseB \/ TickIdle \/ EvaluateSleepNodeA \/ EvaluateSleepNodeB \/ ToggleTemp
 
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
-  /\ elasticOnline \in BOOLEAN
-  /\ elasticLeases \in 0..2
+  /\ nodeAOnline \in BOOLEAN
+  /\ nodeBOnline \in BOOLEAN
+  /\ nodeBLeases \in 0..2
   /\ awakeTicks \in 0..3
   /\ idleTicks \in 0..3
   /\ queued \in 0..2
-  /\ protectedOnline \in BOOLEAN
   /\ boostOn \in BOOLEAN
   /\ tempHot \in BOOLEAN
   /\ completedSleeps \in 0..2
-  /\ unsafeSleepEvents \in 0..2
+  /\ sleptAlwaysOnCount \in 0..2
 
 InvElasticSafety ==
-  /\ protectedOnline = TRUE
-  /\ unsafeSleepEvents = 0
-  /\ (~elasticOnline => elasticLeases = 0)
+  /\ nodeAOnline = TRUE
+  /\ sleptAlwaysOnCount = 0
+  /\ (~nodeBOnline => nodeBLeases = 0)
   /\ (tempHot => ~boostOn)
 ====

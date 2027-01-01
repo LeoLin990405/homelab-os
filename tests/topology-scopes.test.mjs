@@ -31,7 +31,7 @@ test("extractTopologyZones counts every top-level zone cleanly and excludes leaf
         id: "modem-fttr",
         name: "FTTR Modem",
         kind: "modem",
-        host: "192.168.100.1",
+        host: "192.168.1.1",
         online: true,
         children: [
           { id: "ap-mesh-a", name: "Mesh A", kind: "ap", online: true },
@@ -40,7 +40,7 @@ test("extractTopologyZones counts every top-level zone cleanly and excludes leaf
             id: "gateway",
             name: "Main Router N100",
             kind: "router",
-            host: "192.168.101.1",
+            host: "192.168.10.1",
             online: true,
             children: [
               { id: "ap-main", name: "Main AP", kind: "ap", online: true },
@@ -79,7 +79,7 @@ test("extractTopologyZones counts every top-level zone cleanly and excludes leaf
     ],
   };
 
-  const zones = scopeHelpers.extractTopologyZones(tree, "192.168.101.1", {
+  const zones = scopeHelpers.extractTopologyZones(tree, "192.168.10.1", {
     allLabel: "全屋全景",
     primaryFallback: "主路由",
     modemFallback: "FTTR",
@@ -101,10 +101,10 @@ test("extractTopologyZones counts every top-level zone cleanly and excludes leaf
   );
 
   // pruneTreeByZone("upstairs") excludes VPS group while keeping gateway + wired backbone
-  const prunedUpstairs = flowHelpers.pruneTreeByZone(tree, "upstairs", "192.168.101.1");
+  const prunedUpstairs = flowHelpers.pruneTreeByZone(tree, "upstairs", "192.168.10.1");
   assert.equal(scopeHelpers.countTreeLeaves(prunedUpstairs), 6); // modem(1) + gateway(5)
 
   // pruneTreeByZone("vps") keeps only VPS group under gateway
-  const prunedVps = flowHelpers.pruneTreeByZone(tree, "vps", "192.168.101.1");
+  const prunedVps = flowHelpers.pruneTreeByZone(tree, "vps", "192.168.10.1");
   assert.equal(scopeHelpers.countTreeLeaves(prunedVps), 4); // modem(1) + gateway(1) + 2 vps
 });

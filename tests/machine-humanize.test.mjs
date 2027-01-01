@@ -17,7 +17,7 @@ test("noise processes and loopback router interfaces are filtered out", () => {
   assert.equal(isNoiseProcess("sh"), true);
   assert.equal(isNoiseProcess("sing-box"), false);
   assert.equal(isNoiseRouterIface("lo", "127.0.0.1/8"), true);
-  assert.equal(isNoiseRouterIface("eth0", "192.168.100.94/24"), false);
+  assert.equal(isNoiseRouterIface("eth0", "192.0.2.94/24"), false);
 });
 
 test("router interfaces, services, mounts, and ports translate into plain Chinese", () => {
@@ -28,8 +28,8 @@ test("router interfaces, services, mounts, and ports translate into plain Chines
   assert.equal(humanizeServiceOrProcess("dnsmasq").label, "DNS 与局域网分址");
   assert.equal(humanizeServiceOrProcess("sing-box").label, "智能分流引擎");
   assert.equal(humanizeServiceOrProcess("python3.12", "omlx-server").label, "oMLX 本地模型服务");
-  assert.equal(humanizeServiceOrProcess("python3.14", "/opt/python /home/u/.blurt/skill/scripts/transcribe.py serve").label, "Blurt 语音听写");
-  assert.equal(humanizeServiceOrProcess("python3.14", "/opt/python /home/u/.blurt/skill/scripts/polish.py serve").label, "Blurt 文本润色");
+  assert.equal(humanizeServiceOrProcess("python3.14", "/opt/python /srv/u/.blurt/skill/scripts/transcribe.py serve").label, "Blurt 语音听写");
+  assert.equal(humanizeServiceOrProcess("python3.14", "/opt/python /srv/u/.blurt/skill/scripts/polish.py serve").label, "Blurt 文本润色");
   assert.equal(humanizeServiceOrProcess("llama-omni-server", "/opt/llama-omni-server -m MiniCPM-o.gguf").label, "MiniCPM-o 多模态模型");
   assert.equal(humanizeServiceOrProcess("com.apple.Virtualization.VirtualMachine").label, "OrbStack / 虚拟化容器");
   assert.equal(humanizeServiceOrProcess("WindowServer").label, "macOS 窗口合成器");

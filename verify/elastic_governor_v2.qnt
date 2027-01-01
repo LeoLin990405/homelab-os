@@ -1,141 +1,159 @@
-// Wave 13 Verified v2 Elastic Full-Fleet Governor:
-// Models demand-driven WoL wake, lease execution, min-awake + idle-grace hysteresis,
-// safe auto-sleep (never busy, never early, never protected 24x7), and thermal-safe turbo boost.
+// Wave 18 Verified v2 Elastic Full-Fleet Governor (non-vacuous E1: two nodes both with sleepMethod, nodeA always-on, nodeB elastic)
 module elastic_governor_v2 {
-  var elasticOnline: bool
-  var elasticLeases: int
+  var nodeAOnline: bool
+  var nodeBOnline: bool
+  var nodeBLeases: int
   var awakeTicks: int
   var idleTicks: int
   var queued: int
-  var protectedOnline: bool
   var boostOn: bool
   var tempHot: bool
   var completedSleeps: int
-  var unsafeSleepEvents: int
+  var sleptAlwaysOnCount: int
 
   action init = all {
-    elasticOnline' = false,
-    elasticLeases' = 0,
+    nodeAOnline' = true,
+    nodeBOnline' = false,
+    nodeBLeases' = 0,
     awakeTicks' = 0,
     idleTicks' = 0,
     queued' = 0,
-    protectedOnline' = true,
     boostOn' = false,
     tempHot' = false,
     completedSleeps' = 0,
-    unsafeSleepEvents' = 0,
+    sleptAlwaysOnCount' = 0,
   }
 
   action burstArrive = all {
     queued' = if (queued < 2) queued + 1 else queued,
     boostOn' = not(tempHot),
-    elasticOnline' = elasticOnline,
-    elasticLeases' = elasticLeases,
+    nodeAOnline' = nodeAOnline,
+    nodeBOnline' = nodeBOnline,
+    nodeBLeases' = nodeBLeases,
     awakeTicks' = awakeTicks,
     idleTicks' = idleTicks,
-    protectedOnline' = protectedOnline,
     tempHot' = tempHot,
     completedSleeps' = completedSleeps,
-    unsafeSleepEvents' = unsafeSleepEvents,
+    sleptAlwaysOnCount' = sleptAlwaysOnCount,
   }
 
-  action wolWake = all {
-    elasticOnline == false,
+  action wolWakeB = all {
+    nodeBOnline == false,
     queued > 0,
-    elasticOnline' = true,
+    nodeBOnline' = true,
     awakeTicks' = 0,
     idleTicks' = 0,
-    elasticLeases' = elasticLeases,
+    nodeAOnline' = nodeAOnline,
+    nodeBLeases' = nodeBLeases,
     queued' = queued,
-    protectedOnline' = protectedOnline,
     boostOn' = boostOn,
     tempHot' = tempHot,
     completedSleeps' = completedSleeps,
-    unsafeSleepEvents' = unsafeSleepEvents,
+    sleptAlwaysOnCount' = sleptAlwaysOnCount,
   }
 
-  action claimLease = all {
-    elasticOnline == true,
+  action claimLeaseB = all {
+    nodeBOnline == true,
     queued > 0,
-    elasticLeases < 2,
-    elasticLeases' = elasticLeases + 1,
+    nodeBLeases < 2,
+    nodeBLeases' = nodeBLeases + 1,
     queued' = queued - 1,
     idleTicks' = 0,
     boostOn' = not(tempHot),
-    elasticOnline' = elasticOnline,
+    nodeAOnline' = nodeAOnline,
+    nodeBOnline' = nodeBOnline,
     awakeTicks' = awakeTicks,
-    protectedOnline' = protectedOnline,
     tempHot' = tempHot,
     completedSleeps' = completedSleeps,
-    unsafeSleepEvents' = unsafeSleepEvents,
+    sleptAlwaysOnCount' = sleptAlwaysOnCount,
   }
 
-  action finishLease = all {
-    elasticLeases > 0,
-    elasticLeases' = elasticLeases - 1,
-    boostOn' = if (elasticLeases - 1 == 0 and queued == 0) false else not(tempHot),
-    elasticOnline' = elasticOnline,
+  action finishLeaseB = all {
+    nodeBLeases > 0,
+    nodeBLeases' = nodeBLeases - 1,
+    boostOn' = if (nodeBLeases - 1 == 0 and queued == 0) false else not(tempHot),
+    nodeAOnline' = nodeAOnline,
+    nodeBOnline' = nodeBOnline,
     awakeTicks' = awakeTicks,
     idleTicks' = idleTicks,
     queued' = queued,
-    protectedOnline' = protectedOnline,
     tempHot' = tempHot,
     completedSleeps' = completedSleeps,
-    unsafeSleepEvents' = unsafeSleepEvents,
+    sleptAlwaysOnCount' = sleptAlwaysOnCount,
   }
 
   action tickIdle = all {
-    elasticOnline == true,
+    nodeBOnline == true,
     awakeTicks' = if (awakeTicks < 3) awakeTicks + 1 else awakeTicks,
-    idleTicks' = if (elasticLeases == 0 and queued == 0) (if (idleTicks < 3) idleTicks + 1 else idleTicks) else 0,
-    boostOn' = if (elasticLeases == 0 and queued == 0) false else not(tempHot),
-    elasticOnline' = elasticOnline,
-    elasticLeases' = elasticLeases,
+    idleTicks' = if (nodeBLeases == 0 and queued == 0) (if (idleTicks < 3) idleTicks + 1 else idleTicks) else 0,
+    boostOn' = if (nodeBLeases == 0 and queued == 0) false else not(tempHot),
+    nodeAOnline' = nodeAOnline,
+    nodeBOnline' = nodeBOnline,
+    nodeBLeases' = nodeBLeases,
     queued' = queued,
-    protectedOnline' = protectedOnline,
     tempHot' = tempHot,
     completedSleeps' = completedSleeps,
-    unsafeSleepEvents' = unsafeSleepEvents,
+    sleptAlwaysOnCount' = sleptAlwaysOnCount,
   }
 
-  action autoSleep = all {
-    elasticOnline == true,
-    elasticLeases == 0,
+  // Evaluate sleep on nodeA (alwaysOn=true, sleepMethod=linux-s5): eligibility check rejects always-on
+  action evaluateSleepNodeA = {
+    val alwaysOn = true
+    val eligible = not(alwaysOn) and queued == 0 and awakeTicks >= 2 and idleTicks >= 2
+    all {
+      nodeAOnline == true,
+      nodeAOnline' = if (eligible) false else nodeAOnline,
+      sleptAlwaysOnCount' = if (eligible and sleptAlwaysOnCount < 2) sleptAlwaysOnCount + 1 else sleptAlwaysOnCount,
+      nodeBOnline' = nodeBOnline,
+      nodeBLeases' = nodeBLeases,
+      awakeTicks' = awakeTicks,
+      idleTicks' = idleTicks,
+      queued' = queued,
+      boostOn' = boostOn,
+      tempHot' = tempHot,
+      completedSleeps' = completedSleeps,
+    }
+  }
+
+  action evaluateSleepNodeB = all {
+    nodeBOnline == true,
+    nodeBLeases == 0,
     queued == 0,
     awakeTicks >= 2,
     idleTicks >= 2,
-    elasticOnline' = false,
+    nodeBOnline' = false,
     awakeTicks' = 0,
     idleTicks' = 0,
     completedSleeps' = if (completedSleeps < 2) completedSleeps + 1 else completedSleeps,
-    unsafeSleepEvents' = if (or(elasticLeases > 0, queued > 0, awakeTicks < 2, idleTicks < 2)) unsafeSleepEvents + 1 else unsafeSleepEvents,
-    elasticLeases' = elasticLeases,
+    nodeAOnline' = nodeAOnline,
+    nodeBLeases' = nodeBLeases,
     queued' = queued,
-    protectedOnline' = protectedOnline,
     boostOn' = false,
     tempHot' = tempHot,
+    sleptAlwaysOnCount' = sleptAlwaysOnCount,
   }
 
   action toggleTemp = all {
     tempHot' = not(tempHot),
-    // Instant thermal throttle when tempHot transitions to true
     boostOn' = if (not(tempHot)) false else boostOn,
-    elasticOnline' = elasticOnline,
-    elasticLeases' = elasticLeases,
+    nodeAOnline' = nodeAOnline,
+    nodeBOnline' = nodeBOnline,
+    nodeBLeases' = nodeBLeases,
     awakeTicks' = awakeTicks,
     idleTicks' = idleTicks,
     queued' = queued,
-    protectedOnline' = protectedOnline,
     completedSleeps' = completedSleeps,
-    unsafeSleepEvents' = unsafeSleepEvents,
+    sleptAlwaysOnCount' = sleptAlwaysOnCount,
   }
 
-  action step = any { burstArrive, wolWake, claimLease, finishLease, tickIdle, autoSleep, toggleTemp }
+  action step = any { burstArrive, wolWakeB, claimLeaseB, finishLeaseB, tickIdle, evaluateSleepNodeA, evaluateSleepNodeB, toggleTemp }
 
   val invAll = and(
-    protectedOnline,
-    unsafeSleepEvents == 0,
-    (not(elasticOnline)) implies (elasticLeases == 0),
+    nodeAOnline,
+    sleptAlwaysOnCount == 0,
+    (not(nodeBOnline)) implies (nodeBLeases == 0),
     tempHot implies not(boostOn),
   )
+
+  val witnessNoSleep = completedSleeps == 0
 }

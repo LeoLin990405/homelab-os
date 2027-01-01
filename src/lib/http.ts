@@ -363,6 +363,10 @@ export interface HttpEventSourceOptions<T = unknown> {
   onMessage: (data: T, rawEvent: MessageEvent) => void;
   onError?: (reason: "error" | "timeout") => void;
   onClose?: () => void;
+  /** Optional named SSE event (e.g. "workqueue") instead of default "message". */
+  eventName?: string;
+  /** Optional callback fired on named "ready" SSE event. */
+  onReady?: () => void;
   signal?: AbortSignal;
   timeoutMs?: number;
   /** Inactivity watchdog in ms; resets on every incoming frame. */
@@ -421,6 +425,8 @@ export function httpEventSource<T = unknown>(
     onMessage,
     onError,
     onClose,
+    eventName,
+    onReady,
     signal,
     timeoutMs = 0,
     idleTimeoutMs = 0,
@@ -478,7 +484,7 @@ export function httpEventSource<T = unknown>(
   }
   resetIdleTimer();
 
-  es.onmessage = (ev) => {
+  const handleFrame = (ev: MessageEvent) => {
     if (done) return;
     resetIdleTimer();
     try {
@@ -489,6 +495,17 @@ export function httpEventSource<T = unknown>(
       console.warn("[httpEventSource] malformed frame:", err);
     }
   };
+
+  if (onReady) {
+    es.addEventListener("ready", () => {
+      if (!done) onReady();
+    });
+  }
+  if (eventName) {
+    es.addEventListener(eventName, (ev) => handleFrame(ev as MessageEvent));
+  } else {
+    es.onmessage = handleFrame;
+  }
 
   // Never let the browser auto-reconnect and silently restart server jobs.
   es.onerror = () => {

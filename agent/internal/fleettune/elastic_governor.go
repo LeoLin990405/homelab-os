@@ -74,10 +74,10 @@ func SanitizeElasticPolicy(p ElasticPolicy) ElasticPolicy {
 	if !isFinite(p.IdleLoadMax) || p.IdleLoadMax <= 0.05 || p.IdleLoadMax > 2.0 {
 		p.IdleLoadMax = DefaultIdleLoadMax
 	}
-	if !isFinite(p.ThermalAbortC) || p.ThermalAbortC < 65.0 || p.ThermalAbortC > 95.0 {
+	if !isFinite(p.ThermalAbortC) || p.ThermalAbortC < 65.0 || p.ThermalAbortC > DefaultBoostThermalCapC {
 		p.ThermalAbortC = DefaultBoostThermalCapC
 	}
-	if !isFinite(p.NvmeAbortC) || p.NvmeAbortC < 55.0 || p.NvmeAbortC > 82.0 {
+	if !isFinite(p.NvmeAbortC) || p.NvmeAbortC < 55.0 || p.NvmeAbortC > DefaultBoostNvmeCapC {
 		p.NvmeAbortC = DefaultBoostNvmeCapC
 	}
 	if p.MaxConcurrentWake < 1 {
@@ -156,8 +156,16 @@ type ElasticPlan struct {
 }
 
 func evalBoostNode(id string, n ElasticNodeState, pol ElasticPolicy) (string, ElasticNodeDecision) {
-	tempBad := !isFinite(n.TempC) || n.TempC >= pol.ThermalAbortC
-	nvmeBad := !isFinite(n.NvmeTempC) || (n.NvmeTempC > 0 && n.NvmeTempC >= pol.NvmeAbortC)
+	effThermalCap := DefaultBoostThermalCapC
+	if isFinite(pol.ThermalAbortC) && pol.ThermalAbortC >= 65.0 && pol.ThermalAbortC < effThermalCap {
+		effThermalCap = pol.ThermalAbortC
+	}
+	effNvmeCap := DefaultBoostNvmeCapC
+	if isFinite(pol.NvmeAbortC) && pol.NvmeAbortC >= 55.0 && pol.NvmeAbortC < effNvmeCap {
+		effNvmeCap = pol.NvmeAbortC
+	}
+	tempBad := !isFinite(n.TempC) || n.TempC >= effThermalCap
+	nvmeBad := !isFinite(n.NvmeTempC) || (n.NvmeTempC > 0 && n.NvmeTempC >= effNvmeCap)
 	if tempBad || nvmeBad {
 		return "eco_throttle", ElasticNodeDecision{
 			ID: id, Name: n.Name, Action: "clock_throttle",

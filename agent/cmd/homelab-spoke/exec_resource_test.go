@@ -203,7 +203,7 @@ func TestParseMacOSMemoryActivityMonitorAndTopMem(t *testing.T) {
 		"43878  587M  Microsoft PowerP",
 		"---PSARGS---",
 		"4627 omlx-server",
-		"38158 /Users/test/.cache/uv/python /Users/test/.blurt/skill/scripts/transcribe.py serve --preload",
+		"38158 /opt/test/.cache/uv/python /opt/test/.blurt/skill/scripts/transcribe.py serve --preload",
 		"1839 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine",
 		"97247 /opt/models/llama-omni-server -m MiniCPM-o-5_5-Q4_K_M.gguf --port 19095",
 		"43878 /Applications/Microsoft PowerPoint.app/Contents/MacOS/Microsoft PowerPoint",

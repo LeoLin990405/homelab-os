@@ -4,16 +4,16 @@ This directory is the structured handoff package prepared for the **Skills-Itera
 
 ## 1. Key Artifact & Log Locations
 
-| Artifact | Absolute Path | Purpose |
+| Artifact | Path | Purpose |
 |---|---|---|
-| **Cross-Project VF Ledger** | `/Users/leo/.local/share/verification-first/ledger.jsonl` | Append-only JSONL ledger read by `verify-first review` |
-| **Machine Verification Report** | `/Users/leo/.gemini/antigravity/scratch/homelab-os/verify/verification_report.json` | Latest `verify-first run` JSON report (Z3, SymPy, Hypothesis, Quint v1 witnesses + v2, TLA+ TLC) |
-| **Feasible Solution Space Spec** | `/Users/leo/.gemini/antigravity/scratch/homelab-os/verify/spec.md` | Unified Hard/Bounded Invariants, Assumptions & Unverified Boundaries across Waves 1–4 |
-| **Runner Config** | `/Users/leo/.gemini/antigravity/scratch/homelab-os/verify/vf.json` | `expect_fail` v1 witnesses, explicit Quint invariant lists, and v2 script args |
-| **Wave 4 Log — Policy & ZBF** | `/Users/leo/.gemini/antigravity/scratch/homelab-os/verify/iteration-logs/wave4-policy-zbf.md` | 9 real bugs; TLC 2.21M gen / 30,780 distinct states (no `-deadlock`) |
-| **Wave 4 Log — Compute & ActionBus** | `/Users/leo/.gemini/antigravity/scratch/homelab-os/verify/iteration-logs/wave4-compute-ops.md` | 10 real bugs; TLC 421K gen / 53,220 distinct states (no `-deadlock`) |
-| **Wave 4 Log — DNS, Bridge, Registry & Incidents** | `/Users/leo/.gemini/antigravity/scratch/homelab-os/verify/iteration-logs/wave4-dns-bridge-store.md` | 10 real bugs; Quint `witnessNoRecovery` reachability proof |
-| **Wave 4 Log — AI-Assets, MCP & Traffic** | `/Users/leo/.gemini/antigravity/scratch/homelab-os/verify/iteration-logs/wave4-ai-mcp-traffic.md` | 11 real bugs; SymPy BM25 proof + live 84-tool Go MCP catalog fuzzing |
+| **Cross-Project VF Ledger** | `~/.local/share/verification-first/ledger.jsonl` | Append-only JSONL ledger read by `verify-first review` |
+| **Machine Verification Report** | `verify/verification_report.json` | Latest `verify-first run` JSON report (Z3, SymPy, Hypothesis, Quint v1 witnesses + v2, TLA+ TLC) |
+| **Feasible Solution Space Spec** | `verify/spec.md` | Unified Hard/Bounded Invariants, Assumptions & Unverified Boundaries across Waves 1–4 |
+| **Runner Config** | `verify/vf.json` | `expect_fail` v1 witnesses, explicit Quint invariant lists, and v2 script args |
+| **Wave 4 Log — Policy & ZBF** | `verify/iteration-logs/wave4-policy-zbf.md` | 9 real bugs; TLC 2.21M gen / 30,780 distinct states (no `-deadlock`) |
+| **Wave 4 Log — Compute & ActionBus** | `verify/iteration-logs/wave4-compute-ops.md` | 10 real bugs; TLC 421K gen / 53,220 distinct states (no `-deadlock`) |
+| **Wave 4 Log — DNS, Bridge, Registry & Incidents** | `verify/iteration-logs/wave4-dns-bridge-store.md` | 10 real bugs; Quint `witnessNoRecovery` reachability proof |
+| **Wave 4 Log — AI-Assets, MCP & Traffic** | `verify/iteration-logs/wave4-ai-mcp-traffic.md` | 11 real bugs; SymPy BM25 proof + live 84-tool Go MCP catalog fuzzing |
 
 ## 2. Cumulative Real-Bug Yield (Waves 1–4)
 

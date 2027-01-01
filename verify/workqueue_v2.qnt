@@ -1,70 +1,94 @@
-// Wave 14 Verified v2 WorkQueue: Kleppmann monotonic fencing token + bounded retries -> DLQ + Video Boost L4 yield
+// Wave 18 Verified v2 WorkQueue: Two-worker Kleppmann fencing (non-vacuous) + bounded retries -> DLQ + Video Boost soft-pause yield
 module workqueue_v2 {
-  var status: int      // 0=queued, 1=running, 2=completed, 3=dead_letter
+  var status: int          // 0=queued, 1=running, 2=completed, 3=dead_letter
   var curFence: int
-  var staleFence: int
+  var w1Fence: int
+  var w2Fence: int
+  var lastCommitFence: int
+  var staleAttempts: int
   var attempt: int
   var videoBoost: bool
   var bgRunning: bool
-  var staleWriteOccurred: bool
+  var bgPauseRequested: bool
+  var bgAdmittedUnderVideo: bool
 
   action init = all {
     status' = 0,
     curFence' = 0,
-    staleFence' = 0,
+    w1Fence' = 0,
+    w2Fence' = 0,
+    lastCommitFence' = 0,
+    staleAttempts' = 0,
     attempt' = 0,
     videoBoost' = false,
     bgRunning' = false,
-    staleWriteOccurred' = false,
+    bgPauseRequested' = false,
+    bgAdmittedUnderVideo' = false,
   }
 
-  action claim = all {
+  action claimW1 = all {
     status == 0,
     attempt < 3,
     curFence < 4,
     status' = 1,
     curFence' = curFence + 1,
+    w1Fence' = curFence + 1,
     attempt' = attempt + 1,
-    staleFence' = staleFence,
+    w2Fence' = w2Fence,
+    lastCommitFence' = lastCommitFence,
+    staleAttempts' = staleAttempts,
     videoBoost' = videoBoost,
     bgRunning' = bgRunning,
-    staleWriteOccurred' = staleWriteOccurred,
+    bgPauseRequested' = bgPauseRequested,
+    bgAdmittedUnderVideo' = bgAdmittedUnderVideo,
+  }
+
+  action claimW2 = all {
+    status == 0,
+    attempt < 3,
+    curFence < 4,
+    status' = 1,
+    curFence' = curFence + 1,
+    w2Fence' = curFence + 1,
+    attempt' = attempt + 1,
+    w1Fence' = w1Fence,
+    lastCommitFence' = lastCommitFence,
+    staleAttempts' = staleAttempts,
+    videoBoost' = videoBoost,
+    bgRunning' = bgRunning,
+    bgPauseRequested' = bgPauseRequested,
+    bgAdmittedUnderVideo' = bgAdmittedUnderVideo,
   }
 
   action expireLease = all {
     status == 1,
     status' = if (attempt < 3) 0 else 3,
-    staleFence' = curFence,
     curFence' = curFence,
+    w1Fence' = w1Fence,
+    w2Fence' = w2Fence,
+    lastCommitFence' = lastCommitFence,
+    staleAttempts' = staleAttempts,
     attempt' = attempt,
     videoBoost' = videoBoost,
     bgRunning' = bgRunning,
-    staleWriteOccurred' = staleWriteOccurred,
+    bgPauseRequested' = bgPauseRequested,
+    bgAdmittedUnderVideo' = bgAdmittedUnderVideo,
   }
 
-  action completeWithValidFence = all {
+  action attemptComplete(wf: int): bool = all {
     status == 1,
-    status' = 2,
-    staleWriteOccurred' = staleWriteOccurred,
+    wf > 0,
+    status' = if (wf == curFence) 2 else status,
+    lastCommitFence' = if (wf == curFence) wf else lastCommitFence,
+    staleAttempts' = if (wf != curFence and staleAttempts < 2) staleAttempts + 1 else staleAttempts,
     curFence' = curFence,
-    staleFence' = staleFence,
+    w1Fence' = w1Fence,
+    w2Fence' = w2Fence,
     attempt' = attempt,
     videoBoost' = videoBoost,
     bgRunning' = bgRunning,
-  }
-
-  action rejectStaleFence = all {
-    status == 1,
-    staleFence > 0,
-    staleFence != curFence,
-    // Guard rejects stale worker: state unchanged, zero stale write
-    status' = status,
-    curFence' = curFence,
-    staleFence' = staleFence,
-    attempt' = attempt,
-    videoBoost' = videoBoost,
-    bgRunning' = bgRunning,
-    staleWriteOccurred' = staleWriteOccurred,
+    bgPauseRequested' = bgPauseRequested,
+    bgAdmittedUnderVideo' = bgAdmittedUnderVideo,
   }
 
   action replayDLQ = all {
@@ -72,38 +96,81 @@ module workqueue_v2 {
     status' = 0,
     attempt' = 0,
     curFence' = curFence,
-    staleFence' = staleFence,
+    w1Fence' = w1Fence,
+    w2Fence' = w2Fence,
+    lastCommitFence' = lastCommitFence,
+    staleAttempts' = staleAttempts,
     videoBoost' = videoBoost,
     bgRunning' = bgRunning,
-    staleWriteOccurred' = staleWriteOccurred,
+    bgPauseRequested' = bgPauseRequested,
+    bgAdmittedUnderVideo' = bgAdmittedUnderVideo,
   }
 
   action startBg = all {
     not(videoBoost),
+    not(bgRunning),
     bgRunning' = true,
+    bgPauseRequested' = false,
+    bgAdmittedUnderVideo' = videoBoost,
     status' = status,
     curFence' = curFence,
-    staleFence' = staleFence,
+    w1Fence' = w1Fence,
+    w2Fence' = w2Fence,
+    lastCommitFence' = lastCommitFence,
+    staleAttempts' = staleAttempts,
     attempt' = attempt,
     videoBoost' = videoBoost,
-    staleWriteOccurred' = staleWriteOccurred,
   }
 
   action toggleVideo = all {
     videoBoost' = not(videoBoost),
-    bgRunning' = if (not(videoBoost)) false else bgRunning,
+    bgPauseRequested' = if (not(videoBoost) and bgRunning) true else false,
     status' = status,
     curFence' = curFence,
-    staleFence' = staleFence,
+    w1Fence' = w1Fence,
+    w2Fence' = w2Fence,
+    lastCommitFence' = lastCommitFence,
+    staleAttempts' = staleAttempts,
     attempt' = attempt,
-    staleWriteOccurred' = staleWriteOccurred,
+    bgRunning' = bgRunning,
+    bgAdmittedUnderVideo' = bgAdmittedUnderVideo,
   }
 
-  action step = any { claim, expireLease, completeWithValidFence, rejectStaleFence, replayDLQ, startBg, toggleVideo }
+  action yieldBg = all {
+    bgRunning,
+    bgPauseRequested,
+    bgRunning' = false,
+    bgPauseRequested' = false,
+    status' = status,
+    curFence' = curFence,
+    w1Fence' = w1Fence,
+    w2Fence' = w2Fence,
+    lastCommitFence' = lastCommitFence,
+    staleAttempts' = staleAttempts,
+    attempt' = attempt,
+    videoBoost' = videoBoost,
+    bgAdmittedUnderVideo' = bgAdmittedUnderVideo,
+  }
+
+  action step = any {
+    claimW1,
+    claimW2,
+    expireLease,
+    attemptComplete(w1Fence),
+    attemptComplete(w2Fence),
+    replayDLQ,
+    startBg,
+    toggleVideo,
+    yieldBg,
+  }
 
   val invAll = and(
-    not(staleWriteOccurred),
+    (status == 2) implies (lastCommitFence == curFence),
     attempt <= 3,
-    videoBoost implies not(bgRunning),
+    not(bgAdmittedUnderVideo),
+    (videoBoost and bgRunning) implies bgPauseRequested,
   )
+
+  // Reachability witness: proves stale worker attempts actually occur and get rejected
+  val witnessNoStaleAttempt = staleAttempts == 0
 }

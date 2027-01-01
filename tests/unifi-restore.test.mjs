@@ -525,10 +525,10 @@ test("speed test curves overlay both trends without a middle divider and port di
   assert.deepEqual(portDirections("LAN", 20, 100), { up:20, down:100 });
 });
 
-test("network directions use Upload Blue and Download Green in both themes without redundant side legends", () => {
+test("network directions use monochrome telemetry tokens in both themes without redundant side legends", () => {
   const css = read("src/styles/tokens.css");
   const colors = [...css.matchAll(/--rate-(up|down): (#[0-9a-f]+);/g)].map(([,dir,color]) => [dir,color]);
-  assert.deepEqual(colors, [["up","#006fff"],["down","#16a34a"],["up","#3b8bff"],["down","#22c55e"]]);
+  assert.deepEqual(colors, [["up","#171717"],["down","#666666"],["up","#ededed"],["down","#8a8a8a"]]);
   const clients = read("src/components/v5/ClientsV5.tsx");
   assert.doesNotMatch(clients, /[↑↓]<\/span>\s*<\/div>\s*<InlineSparkline/);
   assert.doesNotMatch(read("src/components/v5/ProxyV5.tsx"), /--rate-down\)\]">\s*(实时 )?\{fmtCompactRate\(snap\.mihomo\.proxyRateMbps/);
@@ -721,7 +721,7 @@ test("UI12 tablet canvas fits the branch bounds while explicit zoom survives tel
   }
   assert.match(v5("TopologyV5"), /md:hidden.*拓扑图.*户型图/s);
   const src = read("src/components/UniFiFlowTopology.tsx");
-  assert.match(src,/right \+ 135.*!narrow && !anchor.current.*last === size \|\| userPositioned.current/s);
+  assert.match(src, /right \+ 135.*anchor\.current.*last === size \|\| userPositioned\.current/s);
   assert.match(read("src/components/HomeFloorplan.tsx"), /弱信号设备.*shrink-0 whitespace-nowrap/s);
 });
 
@@ -754,7 +754,7 @@ test("UI15 unavailable fan, automatic stop and active PWM are distinct", async (
 });
 
 test("UI16 desktop policy selection fits entirely within the scrollable rail", () => {
-  const src = read("src/features/proxy/ProxyPolicyTab.tsx");
+  const src = read("src/features/proxy/policy/PolicyDesktopView.tsx");
   assert.match(src, /-mx-[23] flex min-h-0.*overflow-y-auto.*aria-pressed=\{isSel\}.*flex w-full shrink-0.*rounded-(?:lg|\[var\(--u5-r-sm\)\]) px-2.*(?:u5-selected|u5-subtle).*u5-blue/s);
 });
 
@@ -772,14 +772,18 @@ test("UI17 mobile entry folds visible groups and leaves internal groups hidden",
     assert.equal(toggles.find(([,label]) => label.includes(name))?.[0],"false",name);
   }
   assert.doesNotMatch(html, /aria-expanded="true"/);
-  assert.match(read("src/features/proxy/ProxyPolicyTab.tsx"), /defaultExpanded.*openGroups\[g\.id\].*Boolean\(policyQuery\.trim\(\)\)/s);
+  const mobileSrc = read("src/features/proxy/policy/PolicyMobileView.tsx");
+  assert.match(mobileSrc, /openGroups\[g\.id\].*Boolean\(policyQuery\.trim\(\)\)/s);
+  assert.match(read("src/features/proxy/ProxyPolicyTab.tsx"), /defaultExpanded/);
 });
 
 test("UI18 batch actions are disclosed on demand and narrow rule sets are lists", () => {
-  const src = read("src/features/proxy/ProxyPolicyTab.tsx");
-  assert.match(src,/更多操作.*bulkOpen &&.*全部测延迟/s);
-  assert.match(src, /<li key=\{rp.id\}.*rp.ruleCount.*<\/li>/s);
-  assert.match(src, /route\.at\(-1\).*<LatencyBadge/s);
+  const mobileSrc = read("src/features/proxy/policy/PolicyMobileView.tsx");
+  const desktopSrc = read("src/features/proxy/policy/PolicyDesktopView.tsx");
+  const rulesSrc = read("src/features/proxy/policy/PolicyRulesView.tsx");
+  assert.match(mobileSrc, /更多操作.*bulkOpen &&.*全部测延迟/s);
+  assert.match(rulesSrc, /<li key=\{rp\.id\}.*rp\.ruleCount.*<\/li>/s);
+  assert.match(desktopSrc + "\n" + mobileSrc, /route\.at\(-1\).*<LatencyBadge/s);
   const iconSrc = read("src/features/proxy/PolicyGroupIcon.tsx");
   assert.match(iconSrc, /\/download\|\\b\(bt\|pt\)\\b\|aria\|下载\//);
   assert.match(iconSrc, /\/crypto\|btc\|.*<Coins/s);

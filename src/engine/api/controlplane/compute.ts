@@ -210,7 +210,7 @@ export function cancelManagedJob(id: string): Promise<{ ok: boolean; job?: Manag
 
 export function cancelScheduledTask(
   taskId: string,
-  summary = "控制台人工取消",
+  summary = "cancelled via console",
 ): Promise<{ ok: boolean; task?: ScheduledTask }> {
   return httpPost<{ ok: boolean; task?: ScheduledTask }>(
     "/api/v2/compute/tasks/complete",

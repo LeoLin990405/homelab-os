@@ -114,7 +114,7 @@ function M5UnifiedMemorySection({ m5 }: { m5: ModelNodeSnapshot }) {
             <span className="u5-mono w-3 text-[11px]">{showProcesses ? "▾" : "▸"}</span>
             <span>{tr("内存占用 Top {0} 进程", topProcesses.length)}</span>
             <span className="u5-mono">
-              （{topProcesses[0].name} {topProcesses[0].rssGb.toFixed(2)} GB）
+              ({topProcesses[0].name} {topProcesses[0].rssGb.toFixed(2)} GB)
             </span>
           </button>
 

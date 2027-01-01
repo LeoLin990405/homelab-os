@@ -58,7 +58,7 @@ function explainCanAccept(canAccept?: string[]): string {
 
 function explainNodeStatus(node: ComputeNodeCapacity): string {
   if (node.reasons && node.reasons.length > 0) {
-    return node.reasons.join("；");
+    return node.reasons.join("; ");
   }
   switch (node.status) {
     case "idle":

@@ -10,7 +10,7 @@ Continuously verifies defense-in-depth posture across:
 Checks:
   1. Routers: WAN input/forward == DROP, drop_invalid == 1, Dropbear PasswordAuth == off,
      UPnP disabled, rebind_protection == 1, R6S zero ttyd/Samba/NFS exposure,
-     N100 bidirectional isolation (LabNet 192.168.101.0/24 <-> FamilyNet 192.168.100.0/24),
+     N100 bidirectional isolation (LabNet 192.168.10.0/24 <-> FamilyNet 192.168.1.0/24),
      N100 high-risk outbound egress block, N100 transparent DNS capture + AdGuardHome SafeBrowsing.
   2. VPSes: Host firewall active (UFW or firewalld), ZERO public 22/tcp allowed,
      tailscale0 interface trusted/allowed, SSH PasswordAuthentication == no.

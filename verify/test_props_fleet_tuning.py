@@ -63,7 +63,7 @@ def test_mutating_sysctl_output_contains_exact_bounds():
 
 
 @given(
-    prefix=st.sampled_from(["/vol1/videos/", "/vol1/lectures/", "/Users/leo/Movies/", "/tmp/"]),
+    prefix=st.sampled_from(["/vol1/videos/", "/vol1/lectures/", "/srv/movies/", "/tmp/"]),
     fname=st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789_-.", min_size=1, max_size=30),
     size_mb=st.floats(min_value=0.0, max_value=5000.0, allow_nan=False, allow_infinity=False),
     flash_online=st.booleans(),

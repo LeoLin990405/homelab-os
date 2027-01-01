@@ -138,12 +138,15 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 	}
 
 	h.a.cache.mu.Lock()
+	if h.a.cache.nasTrack == nil {
+		h.a.cache.nasTrack = make(map[string]nasProfileTrack)
+	}
 	prev := h.a.cache.spoke
 	firstSync := prev == nil
 	if prev != nil {
 		prevAge := time.Since(time.UnixMilli(prev.UpdatedAt))
 		if !prev.WithFreshness(time.Now()).Stale || prevAge <= 15*time.Minute {
-			snap.NAS = mergeNASSnapshots(prev.NAS, snap.NAS)
+			snap.NAS = mergeNASSnapshotsWithTrack(snap.Source, prev.NAS, snap.NAS, h.a.cache.nasTrack)
 			if (snap.K3s == nil || !snap.K3s.Online) && prev.K3s != nil && prev.K3s.Online {
 				snap.K3s = prev.K3s
 			}
@@ -155,7 +158,11 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 			snap.RouterClients = mergeRouterClients(prev.RouterClients, snap.RouterClients)
 			snap.Knowledge = mergeKnowledgeSnapshot(prev.Knowledge, snap.Knowledge)
 			snap.StorageTiers = mergeStorageTiers(prev.StorageTiers, snap.StorageTiers)
+		} else {
+			updateNASTrackFromSnapshot(snap.Source, snap.NAS, h.a.cache.nasTrack)
 		}
+	} else {
+		updateNASTrackFromSnapshot(snap.Source, snap.NAS, h.a.cache.nasTrack)
 	}
 	h.a.cache.spoke = &snap
 	h.a.cache.mu.Unlock()
@@ -274,15 +281,47 @@ func (h servicesRoutes) handleSpokesSummary(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+type nasProfileTrack struct {
+	lastOnlineSource string
+	offlineStreak    int
+}
+
+func updateNASTrackFromSnapshot(source string, cur []model.SpokeNASSnapshot, track map[string]nasProfileTrack) {
+	if track == nil {
+		return
+	}
+	src := strings.ToLower(strings.TrimSpace(source))
+	for _, c := range cur {
+		k := strings.ToLower(strings.TrimSpace(c.Profile))
+		if k == "" {
+			continue
+		}
+		if c.Online {
+			track[k] = nasProfileTrack{lastOnlineSource: src, offlineStreak: 0}
+		} else {
+			tr := track[k]
+			tr.offlineStreak++
+			track[k] = tr
+		}
+	}
+}
+
 func mergeNASSnapshots(prev, cur []model.SpokeNASSnapshot) []model.SpokeNASSnapshot {
+	return mergeNASSnapshotsWithTrack("", prev, cur, nil)
+}
+
+func mergeNASSnapshotsWithTrack(source string, prev, cur []model.SpokeNASSnapshot, track map[string]nasProfileTrack) []model.SpokeNASSnapshot {
 	if len(cur) == 0 {
 		return prev
 	}
 	if len(prev) == 0 {
+		updateNASTrackFromSnapshot(source, cur, track)
 		return cur
 	}
 	// Union prev ∪ cur by profile so a partial spoke (e.g. m4a without fnos-cli) never erases
-	// fnOS NAS nodes (flash/ha500/gen8) reported by another spoke (m5).
+	// fnOS NAS nodes (flash/ha500/gen8) reported by another spoke (m5), while consecutive offline
+	// reports from the SAME spoke (>=2) expire stale online status (HL-09).
+	src := strings.ToLower(strings.TrimSpace(source))
 	byProf := make(map[string]model.SpokeNASSnapshot, len(prev)+len(cur))
 	order := make([]string, 0, len(prev)+len(cur))
 	for _, p := range prev {
@@ -299,11 +338,32 @@ func mergeNASSnapshots(prev, cur []model.SpokeNASSnapshot) []model.SpokeNASSnaps
 			continue
 		}
 		if existing, exists := byProf[k]; exists {
+			if c.Online {
+				if track != nil {
+					track[k] = nasProfileTrack{lastOnlineSource: src, offlineStreak: 0}
+				}
+				byProf[k] = c
+				continue
+			}
 			if !c.Online && existing.Online {
+				if track != nil {
+					tr := track[k]
+					sameOwner := tr.lastOnlineSource == "" || src == "" || strings.EqualFold(tr.lastOnlineSource, src)
+					if sameOwner {
+						tr.offlineStreak++
+						track[k] = tr
+						if tr.offlineStreak >= 2 {
+							byProf[k] = c
+						}
+					}
+				}
 				continue
 			}
 			byProf[k] = c
 		} else {
+			if track != nil && c.Online {
+				track[k] = nasProfileTrack{lastOnlineSource: src, offlineStreak: 0}
+			}
 			order = append(order, k)
 			byProf[k] = c
 		}

@@ -260,7 +260,7 @@ function DesktopTopBar({
             type="button"
             onClick={onBrandReload}
             className="flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:shadow-[var(--u5-focus-ring)]"
-            title={brand.tagline ? `${brand.name} ${brand.edition} · ${brand.tagline}（点击刷新）` : tr("点击刷新页面")}
+            title={brand.tagline ? tr("{0} {1} · {2}（点击刷新）", brand.name, brand.edition, brand.tagline) : tr("点击刷新页面")}
             aria-label={tr("刷新页面")}
           >
             <HomeLabBrandH size={20} />

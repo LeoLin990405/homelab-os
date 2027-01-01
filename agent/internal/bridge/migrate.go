@@ -108,7 +108,10 @@ func MigrateLegacyNow(ctx context.Context, h Host) {
 func migrateClientEventsFile(ctx context.Context, db *store.Store, path string, ipToMac map[string]string) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
 	}
 	defer f.Close()
 
@@ -154,6 +157,9 @@ func migrateClientEventsFile(ctx context.Context, db *store.Store, path string, 
 			}
 			batch = batch[:0]
 		}
+	}
+	if err := sc.Err(); err != nil {
+		return err
 	}
 	if len(batch) > 0 {
 		if err := db.InsertEventsBatch(ctx, batch); err != nil {
@@ -326,7 +332,11 @@ func migrateTrafficMinuteSegments(ctx context.Context, db *store.Store, segDir s
 				cBatch, fBatch, gBatch = cBatch[:0], fBatch[:0], gBatch[:0]
 			}
 		}
+		scanErr := sc.Err()
 		_ = f.Close()
+		if scanErr != nil {
+			return scanErr
+		}
 		if len(cBatch) > 0 || len(fBatch) > 0 || len(gBatch) > 0 {
 			if err := db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch); err != nil {
 				return err

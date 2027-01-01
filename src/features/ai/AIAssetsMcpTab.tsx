@@ -7,8 +7,8 @@ import type {
   ModelLaneLiveStatus,
 } from "../../engine/api/controlPlaneApi";
 import {
-  CLIENT_LABELS,
-  MCP_COMPUTE_LANES,
+  getClientLabel,
+  getMcpComputeLane,
   SYNC_MCP_CLIENT_OPTIONS,
   type AssetsActionExecutor,
 } from "./aiAssetsShared";
@@ -77,7 +77,7 @@ export function AIAssetsMcpTab({
               {rows.map((row) => {
                 const isOpen = expandedName === row.name;
                 const srcClient = row.baselineClients[0] || "";
-                const laneLink = MCP_COMPUTE_LANES[row.name.toLowerCase()];
+                const laneLink = getMcpComputeLane(row.name);
                 const liveLane = laneLink ? laneMap[laneLink.laneId] : undefined;
                 return (
                   <FragmentRow key={row.name}>
@@ -197,7 +197,7 @@ export function AIAssetsMcpTab({
                                         >
                                           {SYNC_MCP_CLIENT_OPTIONS.map((cl) => (
                                             <option key={cl} value={cl}>
-                                              {CLIENT_LABELS[cl] || cl}
+                                              {getClientLabel(cl)}
                                             </option>
                                           ))}
                                         </select>
@@ -249,7 +249,7 @@ export function AIAssetsMcpTab({
                                             <div className="flex min-w-0 flex-col">
                                               <div className="flex items-center gap-1.5 text-[length:var(--u5-fs-xs)]">
                                                 <span className="font-medium text-[var(--u5-ink)]">
-                                                  {b.clientLabel || CLIENT_LABELS[b.client] || b.client}
+                                                  {b.clientLabel || getClientLabel(b.client)}
                                                 </span>
                                                 {!b.binaryOk && (
                                                   <span className="u5-badge bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]">

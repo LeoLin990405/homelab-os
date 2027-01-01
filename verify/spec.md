@@ -1,6 +1,6 @@
 # Homelab OS — Verification-First Specification (`verify/spec.md`)
 
-> Follows `verification-first` v2.0.0 across **Waves 1–12** (29 core subsystems, **83 verified real production bugs/races guarded**, 10 v1 bug witnesses, 6 exhaustive TLA+ TLC models with deadlock checking enabled, 15 Z3/SymPy verifiers, 13 Hypothesis live-code property fuzzers, 7 Go native `testing.F` fuzzers, and 11 native Go `-race` regression suites).
+> Follows `verification-first` v2.0.0 across **Waves 1–18** (33 core subsystems, **111 verified real production bugs/races guarded**, 10 v1 bug witnesses + 5 registered reachability witnesses `[WITN]`, 8 exhaustive TLA+ TLC models with deadlock checking enabled, 18 Z3/SymPy verifiers with strict 3-state `PROVED_UNSAT`/`SOLVER_UNKNOWN` checks and explicit timeouts, 18 pytest/Hypothesis suites, 8 Go native `testing.F` fuzzers, and 15+ native Go `-race` regression suites).
 
 ## 1. Hard Invariants (Non-Negotiable)
 
@@ -56,10 +56,10 @@
 
 ### Wave 14: Big-Tech High-Concurrency Event Store, 5-Lane Transactional WorkQueue & Online Video QoS
 - **Hard Invariants (Z3 `PROVED_UNSAT`, Quint + TLC `MODEL_CHECKED_EXHAUSTIVE`, Go `-race`)**:
-  - **WQ1 (Idempotency Uniqueness)**: Enqueuing with an existing `idempotency_key` deduplicates atomically via SQLite `UNIQUE` constraint (zero double execution).
+- **WQ1 (Idempotency Uniqueness & Live-State Replay)**: Enqueuing with an existing `idempotency_key` deduplicates atomically via SQLite `UNIQUE` constraint (zero double execution) and returns the stable `jobId` with its **live current DB status** (e.g. `completed` / `running`), never a stale cached `queued` snapshot.
   - **WQ2 (Kleppmann Monotonic Fencing Token)**: Every `Claim` increments `fence_token`; stale workers with `worker_fence != cur_fence` are rejected (`409 Conflict` / `ErrStaleFenceToken`).
   - **WQ3 (Bounded Backoff + Exact DLQ)**: Failures with `attempt >= max_attempts` transition cleanly to `dead_letter` (no infinite retry storm) and support operator `ReplayDLQ`.
-  - **WQ4 (Online Video Boost Preemption)**: While `VideoBoost` (or `L0_realtime`/`L1_video` job) is active, `L4_background` yields completely and `L3_batch` is capped at 1 concurrent job.
+  - **WQ4 (Online Video Boost Soft-Pause Preemption)**: While `VideoBoost` (or `L0_realtime`/`L1_video` job) is active, new `L4_background` claims are blocked, `VideoBoostState.PauseRequested = true` signals in-flight `L4_background` workers to yield cleanly at checkpoints (non-abrupt soft-pause), and `L3_batch` is capped at 1 concurrent job.
   - **WQ5 (Per-Backend Circuit Breaker)**: After `threshold=3` consecutive failures, breaker opens for 30s and routes callers to fallback backend instead of stalling.
 - **Unverified Boundaries**: Downstream ISP/CDN bandwidth jitter during live 4K/8K streaming, SQLite fsync behavior across abrupt power cut on OpenWrt overlayfs (`synchronous=NORMAL` trade-off for throughput).
 
@@ -69,13 +69,18 @@
   - **LC1**: Jittered exponential backoff (`cenkalti/backoff/v4`) stays strictly bounded in `[0.75*base, 1.25*cap]`, positive, and overflow-free.
   - **LC2**: Per-lane token bucket shaping (`golang.org/x/time/rate`) caps `L3_batch <= 1/s` and zeroes `L4_background == 0/s` under Video Boost while preserving `L0/L1` headroom.
   - **LC3**: Expirable idempotency LRU (`hashicorp/golang-lru/v2`) never exceeds `4096` entries.
-- **EDD Scorecard**: Frozen ground-truth benchmark `verify/edd_dataset.json` + `verify/edd_benchmark.py` → `verify/edd_report.json` (`NDCG@3 >= 0.95`, `Top-1 == 1.0`, Micro-LLM JSON validity `>= 0.80`, WorkQueue library composition `100%`, Post-burst ECO return).
+- **EDD Scorecard**: Frozen ground-truth benchmark `verify/edd_dataset.json` + `verify/edd_benchmark.py` → `verify/edd_report.json` (`NDCG@3 >= 0.95`, `Top-1 == 1.0`, `P95 <= 1200ms`, Micro-LLM strict JSON validity `== 1.0`, severity accuracy `== 1.0`, WorkQueue 5-canonical-lane & library composition `100%`, Post-burst ECO return).
 
 ### Wave 17: Unified MCP+HTTP Event Convergence, Multi-Spoke NAS Union Merge & SQM `layer_cake` Template
 - **Hard Invariants (Z3 `PROVED_UNSAT`, `verify_wave17_convergence.py`)**:
-  - **M1 (Multi-Spoke NAS Union Preservation)**: `len(mergeNASSnapshots(prev, cur)) >= max(len(prev), len(cur))` — a partial spoke (`m4a`) never erases fnOS profiles (`flash/ha500/gen8`) reported by `m5`.
-  - **M2 (Single-Sink Event Convergence)**: Both HTTP (`/api/v2/compute/tasks/*`) and MCP (`homelab_task_submit/complete`) transitions emit **exact 1** event into SQLite WAL `event_store` via `ComputeScheduler.SetEventSink` (zero silent MCP drop, zero HTTP double-emit).
+  - **M1 (Multi-Spoke NAS Union Preservation + Same-Spoke Offline Expiry)**: Distinct spokes preserve union (`len(merge(prev, cur)) >= max(len(prev), len(cur))`), while `>= 2` consecutive offline reports from the **same** spoke (`offlineStreak >= 2`) expire stale online status (`HL-09`).
+  - **M2 (Transactional Single-Sink Event Convergence)**: Both HTTP (`/api/v2/compute/tasks/*`) and MCP (`homelab_task_submit/complete`) transitions commit task state AND the exact 1 outbox/event row inside **one atomic SQLite transaction** (`CommitComputeTaskSnapshot`), rolling back in-memory state on any commit error (zero silent MCP drop, zero lost events, zero ghost tasks after restart; `HL-04`, `HL-05`).
 - **SQM Safety**: Upgrade `n100` SQM template to `layer_cake.qos` (`CAKE diffserv4`, `squash_dscp='0'`) while keeping `enabled='0'` until real domestic WAN ceiling is measured, preventing blind download throttling.
+
+### Wave 18: Phase-1 10-Subagent Audit Remediation (`HL-01`..`HL-28`) & Formal Proof Honesty
+- **Verification Honesty (`HL-06`, `HL-20`)**: Every Z3 solver explicitly sets `timeout=10000` and classifies `z3.unknown` as failure (`SOLVER_UNKNOWN`, non-zero exit), enforced automatically by AST + runtime fault-injection (`verify/test_z3_verdict_honesty.py`). Non-vacuous 2-worker `WorkQueueV2` and 2-node `ElasticGovernorV2` models (TLA+ & Quint) plus 5 registered `expect_fail_invariants` reachability witnesses (`[WITN]`) eliminate fixed-state vacuous proofs.
+- **Control Plane, Power & Storage Safety (`HL-01`..`HL-16`, `HL-28`)**: Always-on power-mode sleep double-guard; sysfs write-error & readback verification on CPU boost (`nucbox`/`flash`); ActionBus queue-timeout `doneCh` close (no permanent hang); transactional SQLite task+event persistence with rollback; WorkQueue `L3_batch` cap under `L0/L1` load & `reapExpiredLocked` error propagation; thermal ceiling clamping `<= 82°C/72°C`; write-before-cache-update on policy stores; `IncidentBus` rollback on persist failure; `bufio.Scanner` `sc.Err()` checks; HDD `hdparm -y` failure retry + `/proc/mdstat` fail-closed; pipeline `TimeoutExpired` handling; AST guard `ValueSpec` inspection.
+- **EDD & Frontend/i18n Alignment (`HL-17`..`HL-27`)**: Strict unique-index IDCG reranker scorer, full-JSON Micro-LLM scorer, 5-canonical-lane WorkQueue verifier; `HomeLab Pro` shell title support; `WorkQueueMonitorPanel` SSE via `httpEventSource`, stale-response sequence guard, explicit error panel + retry, full `tr()` coverage; monochrome telemetry contract unified across `DESIGN.md`, `AGENTS.md`, and `tests/unifi-restore.test.mjs`; 100% Node & i18n test suite passing.
 
 
 

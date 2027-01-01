@@ -201,11 +201,12 @@ type LaneMetrics struct {
 }
 
 type VideoBoostState struct {
-	Active    bool   `json:"active"`
-	UntilMs   int64  `json:"untilMs,omitempty"`
-	Reason    string `json:"reason,omitempty"`
-	BulkNode  string `json:"bulkNode,omitempty"`
-	BulkRttMs int    `json:"bulkRttMs,omitempty"`
+	Active         bool   `json:"active"`
+	PauseRequested bool   `json:"pauseRequested,omitempty"`
+	UntilMs        int64  `json:"untilMs,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	BulkNode       string `json:"bulkNode,omitempty"`
+	BulkRttMs      int    `json:"bulkRttMs,omitempty"`
 }
 
 type Engine struct {
@@ -370,9 +371,111 @@ CREATE TABLE IF NOT EXISTS jobs (
 	updated_at_ms   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_sched ON jobs(status, priority ASC, run_after_ms ASC, created_at_ms ASC);
+
+CREATE TABLE IF NOT EXISTS compute_scheduler_state (
+	id            INTEGER PRIMARY KEY CHECK (id = 1),
+	tasks_json    BLOB NOT NULL,
+	updated_at_ms INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS compute_event_outbox (
+	dedup_key     TEXT PRIMARY KEY,
+	event_seq     INTEGER NOT NULL DEFAULT 0,
+	created_at_ms INTEGER NOT NULL
+);
 `
 	_, err := e.db.Exec(ddl)
 	return err
+}
+
+// LoadComputeTaskSnapshot returns the durable ComputeScheduler JSON snapshot stored in SQLite (if any).
+func (e *Engine) LoadComputeTaskSnapshot(ctx context.Context) ([]byte, error) {
+	var raw []byte
+	err := e.db.QueryRowContext(ctx, `SELECT tasks_json FROM compute_scheduler_state WHERE id = 1`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// CommitComputeTaskSnapshot atomically persists ComputeScheduler state and (when dedupKey != "")
+// commits the corresponding event into event_store inside a SINGLE SQLite transaction (HL-04 / HL-05).
+func (e *Engine) CommitComputeTaskSnapshot(ctx context.Context, tasksJSON []byte, dedupKey string, ev Event) (Event, error) {
+	now := e.nowMs()
+	if _, ok := LanePriority(ev.Lane); !ok {
+		ev.Lane = LaneBatch
+	}
+	if ev.TsMs <= 0 {
+		ev.TsMs = now
+	}
+	if math.IsNaN(ev.LatencyMs) || math.IsInf(ev.LatencyMs, 0) || ev.LatencyMs < 0 {
+		ev.LatencyMs = 0
+	}
+	if strings.TrimSpace(ev.App) == "" {
+		ev.App = "homelab-os"
+	}
+	okInt := 0
+	if ev.OK {
+		okInt = 1
+	}
+
+	e.writeMu.Lock()
+	tx, err := e.db.BeginTx(ctx, nil)
+	if err != nil {
+		e.writeMu.Unlock()
+		return Event{}, err
+	}
+	rollback := func(cause error) (Event, error) {
+		_ = tx.Rollback()
+		e.writeMu.Unlock()
+		return Event{}, cause
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO compute_scheduler_state(id, tasks_json, updated_at_ms) VALUES(1, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET tasks_json=excluded.tasks_json, updated_at_ms=excluded.updated_at_ms`,
+		tasksJSON, now,
+	); err != nil {
+		return rollback(err)
+	}
+
+	emitted := false
+	if dk := strings.TrimSpace(dedupKey); dk != "" {
+		resOut, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO compute_event_outbox(dedup_key, event_seq, created_at_ms) VALUES(?, 0, ?)`,
+			dk, now,
+		)
+		if err != nil {
+			return rollback(err)
+		}
+		ins, _ := resOut.RowsAffected()
+		if ins > 0 {
+			resEv, err := tx.ExecContext(ctx,
+				`INSERT INTO event_store(ts_ms, lane, app, kind, node_id, job_id, latency_ms, ok, summary, payload_json)
+				 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				ev.TsMs, ev.Lane, ev.App, ev.Kind, ev.NodeID, ev.JobID, ev.LatencyMs, okInt, ev.Summary, ev.PayloadJSON,
+			)
+			if err != nil {
+				return rollback(err)
+			}
+			if seq, idErr := resEv.LastInsertId(); idErr == nil {
+				ev.Seq = seq
+				_, _ = tx.ExecContext(ctx, `UPDATE compute_event_outbox SET event_seq=? WHERE dedup_key=?`, seq, dk)
+			}
+			emitted = true
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		e.writeMu.Unlock()
+		return Event{}, err
+	}
+	e.writeMu.Unlock()
+	if emitted {
+		e.broadcast(ev)
+	}
+	return ev, nil
 }
 
 func (e *Engine) Subscribe() chan Event {
@@ -475,6 +578,7 @@ func (e *Engine) SetVideoBoost(active bool, ttlSec int, reason, bulkNode string,
 	if active {
 		st.UntilMs = now + int64(ttlSec)*1000
 	}
+	st.PauseRequested = active
 	e.videoMu.Lock()
 	e.videoMode = st
 	e.resetLaneLimitersLocked(active)
@@ -496,6 +600,7 @@ func (e *Engine) GetVideoBoost() VideoBoostState {
 	defer e.videoMu.Unlock()
 	if e.videoMode.Active && e.videoMode.UntilMs > 0 && e.nowMs() >= e.videoMode.UntilMs {
 		e.videoMode.Active = false
+		e.videoMode.PauseRequested = false
 		e.resetLaneLimitersLocked(false)
 	}
 	return e.videoMode

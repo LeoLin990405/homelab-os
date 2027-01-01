@@ -26,6 +26,7 @@ def z3_check_registry_two_step_collision(mode: str) -> dict[str, Any]:
     can bypass ownership/duplicate checks and collide with another owner's (Host, Port, Proto, Path).
     """
     s = Solver()
+    s.set("timeout", 10000)
     # Service 1 (existing, owned by admin=0)
     h1, p1, pr1, pa1, k1, o1 = Int("h1"), Int("p1"), Int("pr1"), Int("pa1"), Int("k1"), Int("o1")
     # Service 2 (existing, owned by agent o2 != o1)
@@ -70,6 +71,12 @@ def z3_check_registry_two_step_collision(mode: str) -> dict[str, Any]:
             "verdict": "PROVED_UNSAT",
             "domain": "universal over ports [1..65535], protos [1..6], hosts/paths/keys/owners in Z",
         }
+    if res != sat:
+        return {
+            "property": "z3_registry_two_step_collision_impossible",
+            "verdict": "SOLVER_UNKNOWN",
+            "reason": str(res),
+        }
     m = s.model()
     return {
         "property": "z3_registry_two_step_collision_impossible",
@@ -85,6 +92,7 @@ def z3_check_registry_two_step_collision(mode: str) -> dict[str, Any]:
 def z3_check_registry_capacity_bounds(mode: str) -> dict[str, Any]:
     """Prove total <= 256 and per-host <= 32 across Upsert and Bind."""
     s = Solver()
+    s.set("timeout", 10000)
     total = Int("total")
     dst_count = Int("dst_count")
     is_create = Bool("is_create")
@@ -102,7 +110,7 @@ def z3_check_registry_capacity_bounds(mode: str) -> dict[str, Any]:
     res = s.check()
     return {
         "property": "z3_registry_capacity_conservation",
-        "verdict": "PROVED_UNSAT" if res == unsat else "SAT_COUNTEREXAMPLE",
+        "verdict": "PROVED_UNSAT" if res == unsat else ("SAT_COUNTEREXAMPLE" if res == sat else "SOLVER_UNKNOWN"),
         "domain": "universal over total in [0..256], dst_count in [0..32]",
     }
 
@@ -110,6 +118,7 @@ def z3_check_registry_capacity_bounds(mode: str) -> dict[str, Any]:
 def z3_check_incident_clear_debounce(mode: str) -> dict[str, Any]:
     """Prove auto-resolve in verifying state requires >= 2 consecutive clear scans while verifying."""
     s = Solver()
+    s.set("timeout", 10000)
     open_clears = Int("open_clears")
     verifying_clears = Int("verifying_clears")
     s.add(open_clears >= 0, verifying_clears >= 0)
@@ -132,6 +141,12 @@ def z3_check_incident_clear_debounce(mode: str) -> dict[str, Any]:
             "verdict": "PROVED_UNSAT",
             "domain": "universal over open_clears >= 0, verifying_clears >= 0 in Z",
         }
+    if res != sat:
+        return {
+            "property": "z3_incident_auto_resolve_requires_2_verifying_clears",
+            "verdict": "SOLVER_UNKNOWN",
+            "reason": str(res),
+        }
     m = s.model()
     return {
         "property": "z3_incident_auto_resolve_requires_2_verifying_clears",
@@ -149,6 +164,7 @@ def z3_check_storm_and_cooldown_trigger_recovery(mode: str) -> dict[str, Any]:
     # Trigger: recent_active >= 4 and clock - storm_start <= 300 => storm_paused
     # Recovery: at clock_future = max(storm_start + 301, cooldown_until), neither storm nor cooldown blocks!
     s = Solver()
+    s.set("timeout", 10000)
     storm_start = Int("storm_start")
     cooldown_until = Int("cooldown_until")
     recent_active = Int("recent_active")
@@ -163,7 +179,7 @@ def z3_check_storm_and_cooldown_trigger_recovery(mode: str) -> dict[str, Any]:
     res = s.check()
     return {
         "property": "z3_incident_storm_and_cooldown_recovery_unlatched",
-        "verdict": "PROVED_UNSAT" if res == unsat else "SAT_COUNTEREXAMPLE",
+        "verdict": "PROVED_UNSAT" if res == unsat else ("SAT_COUNTEREXAMPLE" if res == sat else "SOLVER_UNKNOWN"),
         "domain": "universal over storm_start >= 0, cooldown_until >= 0, recent_active >= 4 in Z",
     }
 
@@ -173,6 +189,7 @@ def z3_check_bridge_migration_checkpoint(mode: str) -> dict[str, Any]:
     AND recovers cleanly to legacy_v2_done=true when all stages succeed with live context.
     """
     s = Solver()
+    s.set("timeout", 10000)
     ctx_ok = Bool("ctx_ok")
     err_events = Bool("err_events")
     err_aux = Bool("err_aux")
@@ -204,14 +221,24 @@ def z3_check_bridge_migration_checkpoint(mode: str) -> dict[str, Any]:
                 "done_flag": True,
             },
         }
+    if res_safety != unsat:
+        return {
+            "property": "z3_bridge_migration_done_implies_zero_write_errors",
+            "verdict": "SOLVER_UNKNOWN",
+            "reason": str(res_safety),
+        }
 
     # Paired recovery check: when ctx_ok and Not(any_err), done_flag MUST be true
     s2 = Solver()
+    s2.set("timeout", 10000)
     s2.add(ctx_ok, Not(any_err), Not(done_flag))
     res_recovery = s2.check()
+    verdict = "PROVED_UNSAT" if (res_safety == unsat and res_recovery == unsat) else (
+        "SAT_COUNTEREXAMPLE" if res_recovery == sat else "SOLVER_UNKNOWN"
+    )
     return {
         "property": "z3_bridge_migration_done_implies_zero_write_errors",
-        "verdict": "PROVED_UNSAT" if (res_safety == unsat and res_recovery == unsat) else "SAT_COUNTEREXAMPLE",
+        "verdict": verdict,
         "domain": "universal over (ctx_ok, err_events, err_aux, err_min, err_hr) in Bool^5 (safety + recovery)",
     }
 

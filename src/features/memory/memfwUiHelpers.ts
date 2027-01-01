@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { tr } from "../../i18n/index.ts";
 import type { MemfwLayer } from "./memfwApi";
 
 function subscribeBelowLg(onChange: () => void) {
@@ -27,11 +28,16 @@ export function fmtFullDate(ms?: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export const LAYER_TOOLTIPS: Record<MemfwLayer, string> = {
-  current: "当前阶段活跃参考，会随日常对话持续演进",
-  consolidated: "经过验证的稳定长期知识，适合跨会话复用",
-  anchor: "最高优先级核心规则与偏好，每次召回优先加载",
-};
+export function getLayerTooltip(layer: MemfwLayer): string {
+  switch (layer) {
+    case "current":
+      return tr("当前阶段活跃参考，会随日常对话持续演进");
+    case "consolidated":
+      return tr("经过验证的稳定长期知识，适合跨会话复用");
+    case "anchor":
+      return tr("最高优先级核心规则与偏好，每次召回优先加载");
+  }
+}
 
 export async function runChunkedBatchApply(
   targets: string[],

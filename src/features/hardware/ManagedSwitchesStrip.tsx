@@ -189,7 +189,7 @@ export function ManagedSwitchesStrip() {
                       {[
                         sw.location,
                         sw.ip,
-                        sw.firmware || (sw.firmwareYear ? `${sw.firmwareYear} 固件` : sw.model),
+                        sw.firmware || (sw.firmwareYear ? tr("{0} 固件", sw.firmwareYear) : sw.model),
                       ]
                         .filter(Boolean)
                         .join(" · ")}

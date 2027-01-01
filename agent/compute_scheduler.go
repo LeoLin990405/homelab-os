@@ -145,17 +145,33 @@ type NodeHeadroom struct {
 
 type ComputeTaskEventSink func(kind string, task ScheduledTask)
 
+// ComputeTaskCommitter atomically persists tasksJSON and (when kind != "") its event_store entry (HL-04 / HL-05).
+type ComputeTaskCommitter func(dataDir string, tasksJSON []byte, kind string, task ScheduledTask) error
+
+// ComputeTaskLoader loads durable tasksJSON from the shared transactional store (if available).
+type ComputeTaskLoader func(dataDir string) ([]byte, error)
+
 type ComputeScheduler struct {
 	mu        sync.Mutex
 	loadedDir string
 	tasks     []ScheduledTask
 	nowFn     func() time.Time
 	onEvent   ComputeTaskEventSink
+	committer ComputeTaskCommitter
+	loader    ComputeTaskLoader
 }
 
 func (s *ComputeScheduler) SetEventSink(fn ComputeTaskEventSink) {
 	s.mu.Lock()
 	s.onEvent = fn
+	s.mu.Unlock()
+}
+
+func (s *ComputeScheduler) SetEventCommitter(committer ComputeTaskCommitter, loader ComputeTaskLoader) {
+	s.mu.Lock()
+	s.committer = committer
+	s.loader = loader
+	s.loadedDir = "" // force reload from authoritative store on next access
 	s.mu.Unlock()
 }
 
@@ -291,51 +307,28 @@ func (s *ComputeScheduler) ensureLoadedLocked(dataDir string) {
 	}
 	s.loadedDir = dir
 	s.tasks = nil
-	raw, err := os.ReadFile(filepath.Join(dir, "compute-scheduler.json"))
-	if err != nil || len(raw) == 0 {
-		return
+	var raw []byte
+	var err error
+	if s.loader != nil {
+		if dbRaw, dbErr := s.loader(dir); dbErr == nil && len(dbRaw) > 0 {
+			raw = dbRaw
+		}
+	}
+	if len(raw) == 0 {
+		raw, err = os.ReadFile(filepath.Join(dir, "compute-scheduler.json"))
+		if err != nil || len(raw) == 0 {
+			return
+		}
 	}
 	var loaded []ScheduledTask
 	if err := json.Unmarshal(raw, &loaded); err != nil {
-		log.Printf("scheduler: failed to parse compute-scheduler.json: %v", err)
+		log.Printf("scheduler: failed to parse compute-scheduler state: %v", err)
 		return
 	}
 	if len(loaded) > schedulerMaxHistory {
 		loaded = loaded[len(loaded)-schedulerMaxHistory:]
 	}
 	s.tasks = loaded
-}
-
-func (s *ComputeScheduler) persistLocked(dataDir string) {
-	dir := strings.TrimSpace(dataDir)
-	if dir == "" {
-		return
-	}
-	if len(s.tasks) > schedulerMaxHistory {
-		// Keep all non-terminal tasks plus most recent terminal tasks.
-		active := make([]ScheduledTask, 0, len(s.tasks))
-		done := make([]ScheduledTask, 0, len(s.tasks))
-		for _, t := range s.tasks {
-			if isTerminalTaskStatus(t.Status) {
-				done = append(done, t)
-			} else {
-				active = append(active, t)
-			}
-		}
-		keepDone := max(0, schedulerMaxHistory-len(active))
-		if len(done) > keepDone {
-			done = done[len(done)-keepDone:]
-		}
-		s.tasks = append(done, active...)
-	}
-	raw, err := json.Marshal(s.tasks)
-	if err != nil {
-		log.Printf("scheduler: marshal failed: %v", err)
-		return
-	}
-	if err := atomicWriteFile(filepath.Join(dir, "compute-scheduler.json"), raw, 0o600); err != nil {
-		log.Printf("scheduler: persist failed: %v", err)
-	}
 }
 
 func appendComputeEvidence(dataDir string, task ScheduledTask) {

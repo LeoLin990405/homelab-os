@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -92,12 +94,16 @@ func (s *ComputeScheduler) Submit(dataDir string, in TaskSubmitInput, nodes []co
 		}
 	}
 
+	prevTasks := append([]ScheduledTask(nil), s.tasks...)
 	s.tasks = append(s.tasks, task)
 	if task.Status == "queued" {
 		s.promoteQueueLocked(now, nodes)
 		task = s.tasks[len(s.tasks)-1]
 	}
-	s.persistLocked(dataDir)
+	if err := s.commitLocked(dataDir, "job.enqueued", task); err != nil {
+		s.tasks = prevTasks
+		return ScheduledTask{}, nil, fmt.Errorf("persist submit failed: %w", err)
+	}
 	sink := s.onEvent
 	hrAfter := s.headroomMapLocked(nodes)
 	var hostHeadroom *NodeHeadroom
@@ -220,6 +226,7 @@ func (s *ComputeScheduler) Claim(dataDir string, in TaskClaimInput, nodes []comp
 		if in.TTLSec >= schedulerMinTTLSec && in.TTLSec <= schedulerMaxTTLSec {
 			ttl = in.TTLSec
 		}
+		prevTasks := append([]ScheduledTask(nil), s.tasks...)
 		t.Status = "claimed"
 		t.ClaimedBy = agentID
 		t.AssignedHost = chosenHost
@@ -231,12 +238,16 @@ func (s *ComputeScheduler) Claim(dataDir string, in TaskClaimInput, nodes []comp
 		t.WaitReason = ""
 		t.Version++
 		t.UpdatedAt = now
+		claimed := *t
 		s.promoteQueueLocked(now, nodes)
-		s.persistLocked(dataDir)
-		return *t, true, "", nil
+		if err := s.persistLocked(dataDir); err != nil {
+			s.tasks = prevTasks
+			return ScheduledTask{}, false, "", fmt.Errorf("persist claim failed: %w", err)
+		}
+		return claimed, true, "", nil
 	}
 
-	s.persistLocked(dataDir)
+	_ = s.persistLocked(dataDir)
 	return ScheduledTask{}, false, lastReason, nil
 }
 
@@ -277,6 +288,7 @@ func (s *ComputeScheduler) Heartbeat(dataDir string, in TaskHeartbeatInput) (Sch
 		if ext > schedulerMaxTTLSec {
 			ext = schedulerMaxTTLSec
 		}
+		prevTasks := append([]ScheduledTask(nil), s.tasks...)
 		t.Status = "running"
 		if p := strings.TrimSpace(in.Progress); p != "" {
 			if len(p) > 200 {
@@ -290,8 +302,12 @@ func (s *ComputeScheduler) Heartbeat(dataDir string, in TaskHeartbeatInput) (Sch
 		t.LeaseExpiresAt = now + int64(ext)*1000
 		t.UpdatedAt = now
 		t.Version++
-		s.persistLocked(dataDir)
-		return *t, nil
+		hbTask := *t
+		if err := s.persistLocked(dataDir); err != nil {
+			s.tasks = prevTasks
+			return ScheduledTask{}, fmt.Errorf("persist heartbeat failed: %w", err)
+		}
+		return hbTask, nil
 	}
 	return ScheduledTask{}, errors.New("task not found")
 }
@@ -331,6 +347,7 @@ func (s *ComputeScheduler) Complete(dataDir string, in TaskCompleteInput, nodes 
 				return ScheduledTask{}, errors.New("leaseId mismatch")
 			}
 		}
+		prevTasks := append([]ScheduledTask(nil), s.tasks...)
 		t.Status = st
 		t.ExitCode = in.ExitCode
 		if sum := strings.TrimSpace(in.Summary); sum != "" {
@@ -352,7 +369,10 @@ func (s *ComputeScheduler) Complete(dataDir string, in TaskCompleteInput, nodes 
 		t.Version++
 		res := *t
 		s.promoteQueueLocked(now, nodes)
-		s.persistLocked(dataDir)
+		if err := s.commitLocked(dataDir, "job.completed", res); err != nil {
+			s.tasks = prevTasks
+			return ScheduledTask{}, fmt.Errorf("persist complete failed: %w", err)
+		}
 		appendComputeEvidence(dataDir, res)
 		if sink := s.onEvent; sink != nil {
 			go dispatchComputeTaskEvent(sink, "job.completed", res)
@@ -369,6 +389,57 @@ func dispatchComputeTaskEvent(sink ComputeTaskEventSink, kind string, task Sched
 		}
 	}()
 	sink(kind, task)
+}
+
+func (s *ComputeScheduler) trimAndMarshalLocked() ([]byte, error) {
+	if len(s.tasks) > schedulerMaxHistory {
+		active := make([]ScheduledTask, 0, len(s.tasks))
+		done := make([]ScheduledTask, 0, len(s.tasks))
+		for _, t := range s.tasks {
+			if isTerminalTaskStatus(t.Status) {
+				done = append(done, t)
+			} else {
+				active = append(active, t)
+			}
+		}
+		keepDone := max(0, schedulerMaxHistory-len(active))
+		if len(done) > keepDone {
+			done = done[len(done)-keepDone:]
+		}
+		s.tasks = append(done, active...)
+	}
+	return json.Marshal(s.tasks)
+}
+
+func (s *ComputeScheduler) persistLocked(dataDir string) error {
+	return s.commitLocked(dataDir, "", ScheduledTask{})
+}
+
+func (s *ComputeScheduler) commitLocked(dataDir, eventKind string, task ScheduledTask) error {
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" {
+		return nil
+	}
+	raw, err := s.trimAndMarshalLocked()
+	if err != nil {
+		log.Printf("scheduler: marshal failed: %v", err)
+		return err
+	}
+	if s.committer != nil {
+		if err := s.committer(dir, raw, eventKind, task); err != nil {
+			log.Printf("scheduler: transactional commit failed (%s): %v", eventKind, err)
+			return err
+		}
+		if err := atomicWriteFile(filepath.Join(dir, "compute-scheduler.json"), raw, 0o600); err != nil {
+			log.Printf("scheduler: json mirror write failed: %v", err)
+		}
+		return nil
+	}
+	if err := atomicWriteFile(filepath.Join(dir, "compute-scheduler.json"), raw, 0o600); err != nil {
+		log.Printf("scheduler: persist failed: %v", err)
+		return err
+	}
+	return nil
 }
 
 func taskRanksBefore(a, b ScheduledTask) bool {

@@ -47,10 +47,18 @@ def evaluate_boost_policy(
     return (f"BOOST(max_perf_pct={pct})", 0, pct, False)
 
 
-def write_sysfs(name: str, val: str) -> None:
+def write_sysfs(name: str, val: str) -> tuple[bool, str | None]:
     p = PSTATE / name
-    if p.exists():
+    if not p.exists():
+        return (False, f"missing:{name}")
+    try:
         p.write_text(f"{val}\n", encoding="utf-8")
+    except Exception as exc:
+        return (False, f"write_failed:{name}:{exc}")
+    actual = read_sysfs(name, "?")
+    if actual != str(val):
+        return (False, f"readback_mismatch:{name}:want={val},got={actual}")
+    return (True, None)
 
 
 def read_sysfs(name: str, default: str = "?") -> str:
@@ -96,7 +104,7 @@ def max_nvme_temp_c() -> float | None:
     return hi
 
 
-def prune_and_apply(now: float) -> tuple[str, list[dict], bool]:
+def prune_and_apply(now: float) -> tuple[str, list[dict], bool, list[str]]:
     LEASE_DIR.mkdir(parents=True, exist_ok=True)
     active = []
     for f in sorted(LEASE_DIR.glob("*.json")):
@@ -113,10 +121,16 @@ def prune_and_apply(now: float) -> tuple[str, list[dict], bool]:
     mode, no_turbo, pct, throttled = evaluate_boost_policy(
         len(active), req_pct, pkg_temp_c(), max_nvme_temp_c()
     )
-    write_sysfs("energy_efficiency", "0" if no_turbo == 0 else "1")
-    write_sysfs("max_perf_pct", str(pct))
-    write_sysfs("no_turbo", str(no_turbo))
-    return mode, active, throttled
+    errors: list[str] = []
+    for k, v in (
+        ("energy_efficiency", "0" if no_turbo == 0 else "1"),
+        ("max_perf_pct", str(pct)),
+        ("no_turbo", str(no_turbo)),
+    ):
+        ok, err = write_sysfs(k, v)
+        if not ok and err:
+            errors.append(err)
+    return mode, active, throttled, errors
 
 
 def main() -> int:
@@ -143,6 +157,7 @@ def main() -> int:
         fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
         now = time.time()
         throttled = False
+        errors: list[str] = []
 
         if args.cmd == "acquire":
             if not SAFE_ID_RE.match(args.lease_id):
@@ -161,15 +176,15 @@ def main() -> int:
             dst = LEASE_DIR / f"{args.lease_id}.json"
             tmp.write_text(json.dumps(rec), encoding="utf-8")
             tmp.replace(dst)
-            mode, active, throttled = prune_and_apply(now)
+            mode, active, throttled, errors = prune_and_apply(now)
         elif args.cmd == "release":
             if not SAFE_ID_RE.match(args.lease_id):
                 print("ERROR: invalid lease_id", file=sys.stderr)
                 return 2
             (LEASE_DIR / f"{args.lease_id}.json").unlink(missing_ok=True)
-            mode, active, throttled = prune_and_apply(now)
+            mode, active, throttled, errors = prune_and_apply(now)
         elif args.cmd == "reconcile":
-            mode, active, throttled = prune_and_apply(now)
+            mode, active, throttled, errors = prune_and_apply(now)
         else:
             active = []
             for f in sorted(LEASE_DIR.glob("*.json")):
@@ -183,19 +198,24 @@ def main() -> int:
             mp = read_sysfs("max_perf_pct")
             mode = "ECO(no_turbo=1)" if nt == "1" else f"BOOST(max_perf_pct={mp})"
 
+        actual_nt = read_sysfs("no_turbo")
+        ok_all = len(errors) == 0
         print(json.dumps({
-            "mode": mode,
+            "ok": ok_all,
+            "degraded": not ok_all,
+            "mode": mode if ok_all else f"DEGRADED:{mode}",
             "activeLeases": len(active),
             "leases": [d.get("leaseId") for d in active],
-            "noTurbo": read_sysfs("no_turbo"),
+            "noTurbo": actual_nt,
             "maxPerfPct": read_sysfs("max_perf_pct"),
             "energyEfficiency": read_sysfs("energy_efficiency"),
             "avgFreqMHz": avg_freq_mhz(),
             "pkgTempC": pkg_temp_c(),
             "nvmeTempC": max_nvme_temp_c(),
-            "thermalThrottled": throttled,
+            "thermalThrottled": throttled and actual_nt == "1",
+            "errors": errors,
         }, ensure_ascii=False))
-    return 0
+    return 0 if ok_all else 1
 
 
 if __name__ == "__main__":

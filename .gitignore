@@ -33,6 +33,10 @@ floorplan-layout.json
 # Local promo material
 /marketing/
 
+# Machine-generated verification & EDD reports (contain local host paths)
+verify/verification_report.json
+verify/edd_report.json
+
 # macOS Swift build artifacts
 macos/HomelabBar/.build/
 macos/HomelabBar/.swiftpm/

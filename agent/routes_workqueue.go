@@ -54,23 +54,64 @@ func emitWorkQueueEventBestEffort(ctx context.Context, a *Agent, ev workqueue.Ev
 }
 
 func registerComputeWorkQueueSink(a *Agent) {
-	globalComputeScheduler.SetEventSink(func(kind string, task ScheduledTask) {
-		summary := "算力作业入队 " + firstNonEmptyStr(task.Title, task.ID) + " → " + firstNonEmptyStr(task.AssignedHost, "queued")
-		okVal := true
-		var latMs float64
-		if kind == "job.completed" {
-			okVal = task.Status == "done"
-			if task.ClaimedAt > 0 && task.FinishedAt > task.ClaimedAt {
-				latMs = float64(task.FinishedAt - task.ClaimedAt)
+	globalComputeScheduler.SetEventCommitter(
+		func(dataDir string, tasksJSON []byte, kind string, task ScheduledTask) error {
+			eng, err := openWorkQueueForDir(dataDir, a)
+			if err != nil {
+				return err
 			}
-			summary = fmt.Sprintf("算力作业结束 %s [%s] @ %s", firstNonEmptyStr(task.Title, task.ID), task.Status, firstNonEmptyStr(task.AssignedHost, "-"))
-		}
-		emitWorkQueueEventBestEffort(context.Background(), a, workqueue.Event{
-			Lane: workqueue.LaneBatch, App: firstNonEmptyStr(task.SubmittedBy, "ci-offload"),
-			Kind: kind, NodeID: task.AssignedHost, JobID: task.ID, LatencyMs: latMs, OK: okVal,
-			Summary: summary,
-		})
-	})
+			dedupKey := ""
+			var ev workqueue.Event
+			if kind != "" {
+				dedupKey = fmt.Sprintf("compute:%s:v%d:%s", task.ID, task.Version, kind)
+				summary := "算力作业入队 " + firstNonEmptyStr(task.Title, task.ID) + " → " + firstNonEmptyStr(task.AssignedHost, "queued")
+				okVal := true
+				var latMs float64
+				if kind == "job.completed" {
+					okVal = task.Status == "done"
+					if task.ClaimedAt > 0 && task.FinishedAt > task.ClaimedAt {
+						latMs = float64(task.FinishedAt - task.ClaimedAt)
+					}
+					summary = fmt.Sprintf("算力作业结束 %s [%s] @ %s", firstNonEmptyStr(task.Title, task.ID), task.Status, firstNonEmptyStr(task.AssignedHost, "-"))
+				}
+				ev = workqueue.Event{
+					Lane: workqueue.LaneBatch, App: firstNonEmptyStr(task.SubmittedBy, "ci-offload"),
+					Kind: kind, NodeID: task.AssignedHost, JobID: task.ID, LatencyMs: latMs, OK: okVal,
+					Summary: summary,
+				}
+			}
+			_, err = eng.CommitComputeTaskSnapshot(context.Background(), tasksJSON, dedupKey, ev)
+			return err
+		},
+		func(dataDir string) ([]byte, error) {
+			eng, err := openWorkQueueForDir(dataDir, a)
+			if err != nil {
+				return nil, err
+			}
+			return eng.LoadComputeTaskSnapshot(context.Background())
+		},
+	)
+}
+
+func openWorkQueueForDir(dataDir string, a *Agent) (*workqueue.Engine, error) {
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" && a != nil {
+		dir = strings.TrimSpace(a.life.cfg.DataDir)
+	}
+	if dir == "" {
+		dir = defaultDataDir()
+	}
+	globalWQMu.Lock()
+	defer globalWQMu.Unlock()
+	if eng, ok := globalWQByDir[dir]; ok && eng != nil {
+		return eng, nil
+	}
+	eng, err := workqueue.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	globalWQByDir[dir] = eng
+	return eng, nil
 }
 
 type VideoRouteTelemetry struct {

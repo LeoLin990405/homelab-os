@@ -260,13 +260,36 @@ def run_one_stage(
     # Native macOS stages run directly on local M5 workstation (keep M4a dedicated to 24x7 small AI models).
     if stage.os.lower() == "macos" and sys.platform == "darwin":
         t0 = time.monotonic()
-        proc = subprocess.run(
-            ["bash", "-lc", stage.cmd],
-            cwd=str(repo_dir),
-            capture_output=True,
-            text=True,
-            timeout=stage.timeout,
-        )
+        try:
+            proc = subprocess.run(
+                ["bash", "-lc", stage.cmd],
+                cwd=str(repo_dir),
+                capture_output=True,
+                text=True,
+                timeout=stage.timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            dur = round(time.monotonic() - t0, 1)
+            raw_out = (exc.stdout or b"") if isinstance(exc.stdout, (bytes, bytearray)) else (exc.stdout or "")
+            raw_err = (exc.stderr or b"") if isinstance(exc.stderr, (bytes, bytearray)) else (exc.stderr or "")
+            if isinstance(raw_out, (bytes, bytearray)):
+                raw_out = raw_out.decode("utf-8", errors="replace")
+            if isinstance(raw_err, (bytes, bytearray)):
+                raw_err = raw_err.decode("utf-8", errors="replace")
+            tail_lines = [ln for ln in (raw_out + "\n" + raw_err).splitlines() if ln.strip()][-20:]
+            summary = f"[LOCAL-M5] TIMEOUT after {stage.timeout}s (exit=124)"
+            if not quiet:
+                print(f"[PIPELINE] FAIL stage={stage.name} host=m5-local ({dur}s) {summary}", file=sys.stderr)
+            return StageResult(
+                name=stage.name,
+                cmd=stage.cmd,
+                host="m5-local",
+                status="fail",
+                exit_code=124,
+                duration_sec=dur,
+                summary=summary,
+                output_tail="\n".join(tail_lines),
+            )
         dur = round(time.monotonic() - t0, 1)
         combined = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
         tail_lines = [ln for ln in combined.splitlines() if ln.strip()][-20:]
@@ -597,8 +620,21 @@ def cmd_run(args: argparse.Namespace) -> int:
             )
             for idx, st in enumerate(stages)
         ]
-        for fut in futs:
-            results.append(fut.result())
+        for st, fut in zip(stages, futs):
+            try:
+                results.append(fut.result())
+            except subprocess.TimeoutExpired:
+                results.append(StageResult(
+                    name=st.name, cmd=st.cmd, host=st.host or "unknown", status="fail",
+                    exit_code=124, duration_sec=float(st.timeout),
+                    summary=f"[TIMEOUT] stage={st.name} exceeded {st.timeout}s",
+                ))
+            except Exception as exc:
+                results.append(StageResult(
+                    name=st.name, cmd=st.cmd, host=st.host or "unknown", status="fail",
+                    exit_code=1, duration_sec=0.0,
+                    summary=f"[ERROR] stage={st.name} worker exception: {exc}",
+                ))
 
     total_sec = round(time.monotonic() - t0, 1)
     all_pass = all(r.status == "pass" for r in results)

@@ -15,7 +15,7 @@ import {
   summarizeCandidateBody,
 } from "../../semantic/index.ts";
 import type { MemfwLayer, MemfwMemoryDetail } from "./memfwApi";
-import { LAYER_TOOLTIPS } from "./memfwUiHelpers";
+import { getLayerTooltip } from "./memfwUiHelpers";
 
 export function MemfwVaultDetailPane({
   detail,
@@ -114,7 +114,7 @@ export function MemfwVaultDetailPane({
         <span className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("记忆层级")}</span>
         <div className="flex flex-wrap items-center gap-1.5">
           {(["current", "consolidated", "anchor"] as const).map((lv) => (
-            <ModernTooltip key={lv} content={tr(LAYER_TOOLTIPS[lv])} side="top">
+            <ModernTooltip key={lv} content={getLayerTooltip(lv)} side="top">
               <button
                 type="button"
                 disabled={busyLayer || detail.layer === lv}
@@ -147,7 +147,7 @@ export function MemfwVaultDetailPane({
           <span className="font-semibold text-[var(--u5-ink)]">{tr("要点解读")}</span>
           {dSummary.bullets.map((b) => (
             <div key={`${b.label}-${b.text}`} className="flex gap-2 leading-relaxed">
-              <span className="shrink-0 text-[var(--u5-ink-3)]">{b.label}：</span>
+              <span className="shrink-0 text-[var(--u5-ink-3)]">{b.label}:</span>
               <span className="text-[var(--u5-ink-2)]">{b.text}</span>
             </div>
           ))}

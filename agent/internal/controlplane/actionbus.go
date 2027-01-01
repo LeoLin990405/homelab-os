@@ -55,9 +55,18 @@ type ActionJob struct {
 	preferredSpoke string
 	claimedBy      string
 	doneCh         chan struct{}
+	closed         bool
+	expired        bool
 	ok             bool
 	result         json.RawMessage
 	errMsg         string
+}
+
+func closeJobDoneLocked(j *ActionJob) {
+	if j != nil && !j.closed {
+		j.closed = true
+		close(j.doneCh)
+	}
 }
 
 type ActionRecord struct {
@@ -268,6 +277,10 @@ func (b *ActionBus) purgeExpiredQueueLocked(nowMs int64) {
 		if j.Deadline < nowMs {
 			b.queue = append(b.queue[:i], b.queue[i+1:]...)
 			delete(b.inflight, j.ID)
+			j.expired = true
+			j.ok = false
+			j.errMsg = ErrActionTimedOut.Error()
+			closeJobDoneLocked(j)
 			continue
 		}
 		i++
@@ -391,6 +404,7 @@ func (b *ActionBus) finishCompletedJob(job *ActionJob, start time.Time) (ActionR
 	end := b.nowFn()
 	b.mu.Lock()
 	delete(b.inflight, job.ID)
+	expired := job.expired
 	rec := ActionRecord{
 		ID:         job.ID,
 		Action:     job.Action,
@@ -404,12 +418,18 @@ func (b *ActionBus) finishCompletedJob(job *ActionJob, start time.Time) (ActionR
 		FinishedAt: end.UnixMilli(),
 		Result:     job.result,
 	}
-	if !job.ok {
+	if expired {
+		rec.Status = "timeout"
+		rec.Error = ErrActionTimedOut.Error()
+	} else if !job.ok {
 		rec.Status = "error"
 		rec.Error = job.errMsg
 	}
 	b.appendHistoryLocked(rec)
 	b.mu.Unlock()
+	if expired {
+		return rec, ErrActionTimedOut
+	}
 	if !job.ok {
 		return rec, errors.New(job.errMsg)
 	}
@@ -535,7 +555,7 @@ func (b *ActionBus) Complete(jobID, spokeID string, ok bool, result json.RawMess
 	job.ok = ok
 	job.result = append(json.RawMessage(nil), result...)
 	job.errMsg = strings.TrimSpace(errMsg)
-	close(job.doneCh)
+	closeJobDoneLocked(job)
 	delete(b.inflight, job.ID)
 	b.mu.Unlock()
 	return nil

@@ -82,21 +82,25 @@ func (g *elasticGovernorStore) getPolicy(dataDir string) fleettune.ElasticPolicy
 func (g *elasticGovernorStore) savePolicy(dataDir string, pol fleettune.ElasticPolicy) (fleettune.ElasticPolicy, error) {
 	pol = fleettune.SanitizeElasticPolicy(pol)
 	g.mu.Lock()
-	g.loaded[strings.TrimSpace(dataDir)] = pol
-	g.mu.Unlock()
+	defer g.mu.Unlock()
+	key := strings.TrimSpace(dataDir)
 	p := g.filePath(dataDir)
-	if p == "" {
-		return pol, nil
+	if p != "" {
+		raw, err := json.MarshalIndent(pol, "", "  ")
+		if err != nil {
+			return g.loaded[key], err
+		}
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+			return g.loaded[key], err
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			_ = os.Remove(tmp)
+			return g.loaded[key], err
+		}
 	}
-	raw, err := json.MarshalIndent(pol, "", "  ")
-	if err != nil {
-		return pol, err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return pol, err
-	}
-	return pol, os.Rename(tmp, p)
+	g.loaded[key] = pol
+	return pol, nil
 }
 
 func (g *elasticGovernorStore) recordEventLocked(ev ElasticGovernorEvent) {
@@ -156,11 +160,14 @@ func (g *elasticGovernorStore) buildInputs(a *Agent, now time.Time) ([]fleettune
 	cfgByID := make(map[string]config.FleetNodeConfig)
 	var nodes []fleettune.ElasticNodeState
 	pol := g.getPolicy(dataDir)
+	var effectiveFleet []config.FleetNodeConfig
+	if site != nil {
+		effectiveFleet = applyGlobalPowerModeToFleet(dataDir, site, site.FleetNodes)
+	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if site != nil {
-		for _, cfg := range site.FleetNodes {
+	for _, cfg := range effectiveFleet {
 			id := strings.ToLower(strings.TrimSpace(cfg.ID))
 			if id == "" {
 				continue
@@ -234,7 +241,8 @@ func (g *elasticGovernorStore) buildInputs(a *Agent, now time.Time) ([]fleettune
 			if osLow == "" {
 				osLow = "linux"
 			}
-			prot := isProtected24x7Node(id, sm)
+			alwaysOn := sm == "" || strings.EqualFold(strings.TrimSpace(cfg.PowerMode), "always-on")
+			prot := isProtected24x7Node(id, sm) || alwaysOn
 			if live.Online && prot && osLow == "linux" && (id == "flash" || id == "nucbox") {
 				capSlots := 2
 				if free := capSlots - leases; free > 0 {
@@ -247,7 +255,7 @@ func (g *elasticGovernorStore) buildInputs(a *Agent, now time.Time) ([]fleettune
 				Name:             firstNonEmptyStr(cfg.Name, live.Name, strings.ToUpper(id)),
 				OS:               osLow,
 				SleepMethod:      sm,
-				AlwaysOn:         sm == "",
+				AlwaysOn:         alwaysOn,
 				Protected24x7:    prot,
 				Online:           live.Online,
 				HasWolMAC:        wolMAC != "",
@@ -260,7 +268,6 @@ func (g *elasticGovernorStore) buildInputs(a *Agent, now time.Time) ([]fleettune
 				SinceLastWakeSec: sinceWake,
 			})
 		}
-	}
 	return nodes, queue, cfgByID
 }
 
@@ -348,6 +355,9 @@ func RunElasticGovernorTick(ctx context.Context, a *Agent, now time.Time) fleett
 			continue
 		}
 		sm := strings.ToLower(strings.TrimSpace(cfg.SleepMethod))
+		if isProtected24x7Node(id, sm) || strings.EqualFold(strings.TrimSpace(cfg.PowerMode), "always-on") {
+			continue
+		}
 		dCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		_, err := bus.Dispatch(dCtx, "machine.power", map[string]any{
 			"host": cfg.ID, "action": sm, "confirm": true,

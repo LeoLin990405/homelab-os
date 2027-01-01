@@ -23,12 +23,17 @@ export function PowerModePanel() {
 
   const load = useCallback(async (refresh = false) => {
     try {
-      const [res, g] = await Promise.all([
+      const [resResult, govResult] = await Promise.allSettled([
         fetchPowerMode(refresh),
-        fetchElasticGovernor().catch(() => null),
+        fetchElasticGovernor(),
       ]);
-      setData(res);
-      if (g?.ok) setGov(g);
+      if (resResult.status === "rejected") {
+        throw resResult.reason;
+      }
+      setData(resResult.value);
+      if (govResult.status === "fulfilled" && govResult.value?.ok) {
+        setGov(govResult.value);
+      }
       setErr("");
     } catch (e) {
       setErr(e instanceof Error ? e.message : tr("读取全网电源模式失败"));

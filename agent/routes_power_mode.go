@@ -150,20 +150,24 @@ func (s *powerModeStateStore) save(dataDir string, st persistedPowerModeState) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st.Mode = normalizeGlobalPowerMode(st.Mode)
-	s.loaded[strings.TrimSpace(dataDir)] = st
+	key := strings.TrimSpace(dataDir)
 	p := s.filePath(dataDir)
-	if p == "" {
-		return nil
+	if p != "" {
+		raw, err := json.MarshalIndent(st, "", "  ")
+		if err != nil {
+			return err
+		}
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, p); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
 	}
-	raw, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
+	s.loaded[key] = st
+	return nil
 }
 
 func applyGlobalPowerModeToFleet(dataDir string, site *config.SiteConfig, nodes []config.FleetNodeConfig) []config.FleetNodeConfig {

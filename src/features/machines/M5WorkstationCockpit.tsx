@@ -76,15 +76,15 @@ export function M5WorkstationCockpit({
   return (
     <div className="flex flex-col gap-4">
       {mode === "overview" && (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--line)] bg-[var(--bg-card)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-[var(--u5-r-md)] border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--ink)]">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--u5-ink)]">
               <span>{tr("显示器一键黑屏休眠")}</span>
-              <span className="rounded-[var(--radius-sm)] border border-[var(--line)] bg-[var(--bg-elev)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--ink-2)]">
+              <span className="rounded-[var(--u5-r-xs)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-1.5 py-0.5 text-[11px] font-normal text-[var(--u5-ink-2)]">
                 {tr("仅关屏 · 算力与模型不休眠")}
               </span>
             </div>
-            <p className="mt-0.5 text-[12px] text-[var(--ink-3)]">
+            <p className="mt-0.5 text-[12px] text-[var(--u5-ink-3)]">
               {tr("一键将 M5 内置屏与全部外接显示器黑屏休眠，CPU、本地模型、Tailscale 与后台任务继续 24×7 运行。")}
             </p>
           </div>
@@ -99,7 +99,7 @@ export function M5WorkstationCockpit({
                   tr("显示器熄屏指令失败"),
                 )
               }
-              className="rounded-[var(--radius-md)] bg-[var(--ink)] px-3 py-1.5 text-[12px] font-medium text-[var(--bg-canvas)] transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="rounded-[var(--u5-r-sm)] bg-[var(--u5-ink)] px-3 py-1.5 text-[12px] font-medium text-[var(--u5-canvas)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {busy === "display:sleep" ? tr("熄屏中...") : tr("一键熄屏黑屏")}
             </button>
@@ -113,7 +113,7 @@ export function M5WorkstationCockpit({
                   tr("唤醒屏幕指令失败"),
                 )
               }
-              className="rounded-[var(--radius-md)] border border-[var(--line-strong)] bg-[var(--bg-elev)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+              className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-[var(--u5-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--u5-ink)] transition-colors hover:bg-[var(--u5-hover)] disabled:opacity-50"
             >
               {busy === "display:wake" ? tr("唤醒中...") : tr("唤醒屏幕")}
             </button>
@@ -127,7 +127,7 @@ export function M5WorkstationCockpit({
                   tr("查询屏幕状态失败"),
                 )
               }
-              className="rounded-[var(--radius-md)] border border-[var(--line)] bg-transparent px-2.5 py-1.5 text-[12px] text-[var(--ink-2)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+              className="rounded-[var(--u5-r-sm)] border border-[var(--u5-hairline)] bg-transparent px-2.5 py-1.5 text-[12px] text-[var(--u5-ink-2)] transition-colors hover:bg-[var(--u5-hover)] disabled:opacity-50"
             >
               {busy === "display:status" ? tr("查询中...") : tr("查状态")}
             </button>

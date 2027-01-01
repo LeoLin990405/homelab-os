@@ -180,7 +180,7 @@ export function MemfwCandidateDetailPane({
           <span className="font-semibold text-[var(--u5-ink)]">{tr("要点解读")}</span>
           {summary.bullets.map((b) => (
             <div key={`${b.label}-${b.text}`} className="flex gap-2 leading-relaxed">
-              <span className="shrink-0 text-[var(--u5-ink-3)]">{b.label}：</span>
+              <span className="shrink-0 text-[var(--u5-ink-3)]">{b.label}:</span>
               <span className="text-[var(--u5-ink-2)]">{b.text}</span>
             </div>
           ))}

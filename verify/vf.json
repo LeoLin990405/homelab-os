@@ -31,6 +31,13 @@
     "workqueue_v1.qnt": ["invAll"],
     "workqueue_v2.qnt": ["invAll"]
   },
+  "expect_fail_invariants": {
+    "dns_incidents_v2.qnt": ["witnessNoRecovery"],
+    "silicon_pool_v2.qnt": ["witnessNoReclaim"],
+    "tidal_scheduler_v2.qnt": ["witnessNoWork"],
+    "elastic_governor_v2.qnt": ["witnessNoSleep"],
+    "workqueue_v2.qnt": ["witnessNoStaleAttempt"]
+  },
   "script_args": {
     "verify_models_scheduler.py": ["--mode", "v2"],
     "verify_safeops_guard.py": ["--mode", "v2"],

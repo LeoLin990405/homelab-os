@@ -29,8 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-# Known Tailscale / LAN host display map for remote caller attribution.
-KNOWN_REMOTE_HOSTS = {
+# Known Tailscale host display map for remote caller attribution (optional LAN overrides via ~/.config/homelab/lan-labels.json).
+KNOWN_REMOTE_HOSTS: dict[str, str] = {
     "100.114.210.4": "全闪 NAS (flash)",
     "100.94.112.1": "Mac mini M4a",
     "100.97.22.64": "MacBook Pro M5",
@@ -43,14 +43,15 @@ KNOWN_REMOTE_HOSTS = {
     "100.98.133.43": "Omarchy A1398 (kimi)",
     "100.101.247.85": "Omarchy A1278 (dsh)",
     "100.126.63.72": "主路由 N100",
-    "192.168.101.231": "Omarchy A1706 (qwen)",
-    "192.168.101.237": "Omarchy A1398 (kimi)",
-    "192.168.101.151": "Omarchy A1278 (dsh)",
-    "192.168.101.188": "全闪 NAS (flash)",
-    "192.168.101.1": "主路由 N100",
     "127.0.0.1": "本机",
     "::1": "本机",
 }
+try:
+    _lan_cfg = Path.home() / ".config/homelab/lan-labels.json"
+    if _lan_cfg.is_file():
+        KNOWN_REMOTE_HOSTS.update(json.loads(_lan_cfg.read_text(encoding="utf-8")))
+except Exception:
+    pass
 
 GIN_LOG_RE = re.compile(
     r"\[GIN\]\s+(\d{4}/\d{2}/\d{2}\s+-\s+\d{2}:\d{2}:\d{2})\s+\|\s+(\d{3})\s+\|\s+([0-9.]+(?:µs|us|ms|s|m[0-9.]+s))\s+\|\s+([^\|]+?)\s+\|\s+([A-Z]+)\s+\"([^\"]+)\""
@@ -1419,7 +1420,7 @@ def main() -> int:
     ap.add_argument("--node-id", default=os.environ.get("HOMELAB_NODE_ID", socket.gethostname().split(".")[0].lower()))
     ap.add_argument("--host-name", default=os.environ.get("HOMELAB_HOST_NAME", socket.gethostname()))
     ap.add_argument("--url", default=os.environ.get("HOMELAB_URL", "https://leo-rt-n100.tail47c47e.ts.net:8443"))
-    ap.add_argument("--fallback-url", default=os.environ.get("HOMELAB_FALLBACK_URL", "https://192.168.101.1:4443"))
+    ap.add_argument("--fallback-url", default=os.environ.get("HOMELAB_FALLBACK_URL", ""))
     ap.add_argument("--auth-file", default="")
     ap.add_argument("--interval", type=int, default=15)
     ap.add_argument("--ttl", type=int, default=90)

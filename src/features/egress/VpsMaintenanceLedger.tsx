@@ -182,7 +182,7 @@ export function VpsMaintenanceLedger({
                           content={tr(
                             "到期日期：{0}{1}",
                             v.renewalDate,
-                            v.billingCycle ? `（${v.billingCycle}）` : "",
+                            v.billingCycle ? ` (${v.billingCycle})` : "",
                           )}
                         >
                           <div className="flex cursor-help flex-col">

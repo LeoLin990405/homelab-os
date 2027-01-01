@@ -10,7 +10,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from z3 import And, Bool, Not, Or, Real, Solver, sat
+from z3 import And, Bool, Not, Or, Real, Solver, sat, unsat
+
+
+def _z3_verdict(s: Solver) -> tuple[str, str | None]:
+    s.set("timeout", 10000)
+    r = s.check()
+    if r == unsat:
+        return "PROVED_UNSAT", None
+    if r == sat:
+        return "SAT_COUNTEREXAMPLE", str(s.model())
+    return "SOLVER_UNKNOWN", f"z3_result={r}"
 
 
 def verify_scheduler_z3(mode: str) -> dict:
@@ -32,11 +42,11 @@ def verify_scheduler_z3(mode: str) -> dict:
         blocked = Or(used_pct >= max_mem_pct, swap_used >= max_swap_gb, free_gb < est_vram)
 
     s1.add(Not(blocked), Or(used_pct >= max_mem_pct, swap_used >= max_swap_gb, free_gb < est_vram))
-    r1 = s1.check()
+    v1, m1 = _z3_verdict(s1)
     findings.append({
         "property": "memory_headroom_and_pct_guard",
-        "verdict": "SAT_COUNTEREXAMPLE" if r1 == sat else "PROVED_UNSAT",
-        "model": str(s1.model()) if r1 == sat else None,
+        "verdict": v1,
+        "model": m1,
     })
 
     # --- Property 2 (Z3 Universal): MaxVramPct Guardrail Enforced ---
@@ -52,11 +62,11 @@ def verify_scheduler_z3(mode: str) -> dict:
         vram_pct_blocked = projected_vram_pct > max_vram_pct
 
     s2.add(projected_vram_pct > max_vram_pct, Not(vram_pct_blocked))
-    r2 = s2.check()
+    v2, m2 = _z3_verdict(s2)
     findings.append({
         "property": "max_vram_pct_guard_enforced",
-        "verdict": "SAT_COUNTEREXAMPLE" if r2 == sat else "PROVED_UNSAT",
-        "model": str(s2.model()) if r2 == sat else None,
+        "verdict": v2,
+        "model": m2,
     })
 
     # --- Property 3 (Z3 Universal): No Permanent Queue Livelock when est_vram > MaxTotalVRAMGB ---
@@ -70,11 +80,11 @@ def verify_scheduler_z3(mode: str) -> dict:
         queued_impossible = And(Not(skipped_impossible), active_vram + est_vram > max_total_vram)
 
     s3.add(queued_impossible)
-    r3 = s3.check()
+    v3, m3 = _z3_verdict(s3)
     findings.append({
         "property": "no_impossible_vram_queue_livelock",
-        "verdict": "SAT_COUNTEREXAMPLE" if r3 == sat else "PROVED_UNSAT",
-        "model": str(s3.model()) if r3 == sat else None,
+        "verdict": v3,
+        "model": m3,
     })
 
     # --- Property 4 (Targeted Regression): IEEE-754 NaN estVram cannot bypass budget ---

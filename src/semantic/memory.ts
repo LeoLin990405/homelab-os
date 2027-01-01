@@ -225,7 +225,7 @@ export function humanizeMemoryTitle(rawTitle: string): HumanMemoryTitle {
   if (chineseRatio(working) >= 0.35 && !working.includes("_")) {
     const cleaned = working.replace(/\bmemfw\b/gi, tr("记忆引擎")).replace(/\s{2,}/g, " ").trim();
     return {
-      displayTitle: dateTag ? `${cleaned}（${dateTag}）` : cleaned,
+      displayTitle: dateTag ? `${cleaned} (${dateTag})` : cleaned,
       kindLabel,
       raw: cleaned !== trimmed ? trimmed : undefined,
     };
@@ -238,7 +238,7 @@ export function humanizeMemoryTitle(rawTitle: string): HumanMemoryTitle {
   }
   translated = translated.replace(/\s{2,}/g, " ").trim();
 
-  const finalTitle = dateTag ? `${translated}（${dateTag}）` : translated || trimmed;
+  const finalTitle = dateTag ? `${translated} (${dateTag})` : translated || trimmed;
   return {
     displayTitle: finalTitle,
     kindLabel,

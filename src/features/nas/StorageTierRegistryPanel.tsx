@@ -64,7 +64,7 @@ function explainRoles(roles?: string[]): string {
     if (r === "scratch" || r === "temp" || r === "disposable") return tr("临时暂存：可随时重建的非核心数据与 ARM 测试区");
     return resolveStorageRoleLabel(raw);
   });
-  return Array.from(new Set(desc)).join("；");
+  return Array.from(new Set(desc)).join("; ");
 }
 
 type TierBandFilter = "all" | "hot" | "warm" | "cold";
@@ -295,11 +295,11 @@ export function StorageTierRegistryPanel({
                             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                               <div className="text-[var(--u5-ink-2)]">{explainRoles(t.roles)}</div>
                               <div className="u5-mono flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--u5-ink-3)]">
-                                <span>{tr("路径")}：{t.basePath || "—"}</span>
+                                <span>{tr("路径")}: {t.basePath || "—"}</span>
                                 <span>
-                                  {tr("容量")}：{t.online ? `${fmtGB(t.usedGb)} / ${fmtGB(t.totalGb)}` : tr("离线")}
+                                  {tr("容量")}: {t.online ? `${fmtGB(t.usedGb)} / ${fmtGB(t.totalGb)}` : tr("离线")}
                                 </span>
-                                <span>{tr("水位线")}：{waterline}%</span>
+                                <span>{tr("水位线")}: {waterline}%</span>
                                 <span>{t.writable ? tr("可读写") : tr("只读保护")}</span>
                                 {nextTier && (
                                   <span>

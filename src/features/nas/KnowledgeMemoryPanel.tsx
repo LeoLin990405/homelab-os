@@ -103,7 +103,7 @@ function VectorWorkflowStrip({ wf }: { wf: SpokeVectorWorkflowStatus }) {
                   ? "bg-[var(--u5-subtle)] text-[var(--u5-ink-3)]"
                   : "bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]";
               const embTip = emb.online
-                ? tr("向量嵌入算力节点在线{0}，负责将文本转为高维语义向量", typeof emb.latencyMs === "number" ? `（探测延迟 ${emb.latencyMs.toFixed(0)} ms）` : "")
+                ? tr("向量嵌入算力节点在线{0}，负责将文本转为高维语义向量", typeof emb.latencyMs === "number" ? tr("（探测延迟 {0} ms）", emb.latencyMs.toFixed(0)) : "")
                 : emb.role === "burst"
                   ? tr("弹性突发嵌入节点当前按需休眠，日常由常驻节点兜底")
                   : tr("嵌入算力节点离线，待恢复后自动补齐未完成向量");

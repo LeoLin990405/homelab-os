@@ -1182,19 +1182,29 @@ func funcAssignsStringLiteralToIdent(fn *ast.FuncDecl, identName string) (token.
 		if badPos.IsValid() {
 			return false
 		}
-		assign, ok := n.(*ast.AssignStmt)
-		if !ok {
-			return true
-		}
-		for i, lhs := range assign.Lhs {
-			id, ok := lhs.(*ast.Ident)
-			if !ok || id.Name != identName || i >= len(assign.Rhs) {
-				continue
+		switch node := n.(type) {
+		case *ast.AssignStmt:
+			for i, lhs := range node.Lhs {
+				id, ok := lhs.(*ast.Ident)
+				if !ok || id.Name != identName || i >= len(node.Rhs) {
+					continue
+				}
+				if val, ok := stringLiteralValue(node.Rhs[i]); ok {
+					badPos = node.Rhs[i].Pos()
+					badLit = val
+					return false
+				}
 			}
-			if val, ok := stringLiteralValue(assign.Rhs[i]); ok {
-				badPos = assign.Rhs[i].Pos()
-				badLit = val
-				return false
+		case *ast.ValueSpec:
+			for i, id := range node.Names {
+				if id.Name != identName || i >= len(node.Values) {
+					continue
+				}
+				if val, ok := stringLiteralValue(node.Values[i]); ok {
+					badPos = node.Values[i].Pos()
+					badLit = val
+					return false
+				}
 			}
 		}
 		return true

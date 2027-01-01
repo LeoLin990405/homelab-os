@@ -139,7 +139,7 @@ export function MemfwCandidatesTab({
       if (failedMsgs.length > 0) parts.push(tr("{0} 条需人工复核", failedMsgs.length));
       setListState((prev) => ({ ...prev, checkedPaths: [] }));
       setDrawerOpen(false);
-      setUiState((s) => ({ ...s, busy: "", progress: "", err: failedMsgs.length > 0 ? failedMsgs.slice(0, 3).join("；") : "" }));
+      setUiState((s) => ({ ...s, busy: "", progress: "", err: failedMsgs.length > 0 ? failedMsgs.slice(0, 3).join("; ") : "" }));
       if (failedMsgs.length > 0 && appliedTotal === 0) notify.error(failedMsgs[0] || tr("批量采纳失败"));
       else notify.success(parts.join(" · "));
       loadList(category, queryRef.current);

@@ -11,7 +11,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from z3 import And, Bool, Int, Not, Or, Real, Solver, sat
+from z3 import And, Bool, Int, Not, Or, Real, Solver, sat, unsat
+
+
+def _z3_verdict(s: Solver) -> tuple[str, str | None]:
+    s.set("timeout", 10000)
+    r = s.check()
+    if r == unsat:
+        return "PROVED_UNSAT", None
+    if r == sat:
+        return "SAT_COUNTEREXAMPLE", str(s.model())
+    return "SOLVER_UNKNOWN", f"z3_result={r}"
 
 
 def verify_compute_slots_z3(mode: str) -> dict:
@@ -54,11 +64,11 @@ def verify_compute_slots_z3(mode: str) -> dict:
 
     # Negation of safety: Claim accepts ready reservation even though node is ineligible or overcommitted!
     s1.add(claim_accepts_ready, Not(node_eligible))
-    r1 = s1.check()
+    v1, m1 = _z3_verdict(s1)
     findings.append({
         "property": "ready_claim_no_unhealthy_or_overcommit",
-        "verdict": "SAT_COUNTEREXAMPLE" if r1 == sat else "PROVED_UNSAT",
-        "model": str(s1.model()) if r1 == sat else None,
+        "verdict": v1,
+        "model": m1,
     })
 
     # --- Property 2 (Z3 Universal): Residual-Slot & Residual-RAM Starvation Freedom under Backfill ---
@@ -108,11 +118,11 @@ def verify_compute_slots_z3(mode: str) -> dict:
         admit_l,
         Or(bf_slots + l_slots + w_slots > cap_slots, bf_mem + l_mem + w_mem > cap_mem),
     )
-    r2 = s2.check()
+    v2, m2 = _z3_verdict(s2)
     findings.append({
         "property": "residual_backfill_no_waiter_starvation",
-        "verdict": "SAT_COUNTEREXAMPLE" if r2 == sat else "PROVED_UNSAT",
-        "model": str(s2.model()) if r2 == sat else None,
+        "verdict": v2,
+        "model": m2,
     })
 
     # --- Property 3 (Z3 Universal): AutoClaim Priority No Queue-Jumping ---
@@ -146,11 +156,11 @@ def verify_compute_slots_z3(mode: str) -> dict:
         l_claims_before_w = And(l_slots <= free_after_w, l_mem <= rem_after_w)
 
     s3.add(l_claims_before_w)
-    r3 = s3.check()
+    v3, m3 = _z3_verdict(s3)
     findings.append({
         "property": "autoclaim_no_priority_queue_jump",
-        "verdict": "SAT_COUNTEREXAMPLE" if r3 == sat else "PROVED_UNSAT",
-        "model": str(s3.model()) if r3 == sat else None,
+        "verdict": v3,
+        "model": m3,
     })
 
     # --- Property 4 (Z3 Universal - CEGIS Guard): Infeasible High-Priority Waiter Cannot Deadlock Feasible Task ---
@@ -179,11 +189,11 @@ def verify_compute_slots_z3(mode: str) -> dict:
 
     # Negation: feasible L on an empty node gets blocked by infeasible W!
     s4.add(Not(l_admitted))
-    r4 = s4.check()
+    v4, m4 = _z3_verdict(s4)
     findings.append({
         "property": "infeasible_waiter_no_queue_deadlock",
-        "verdict": "SAT_COUNTEREXAMPLE" if r4 == sat else "PROVED_UNSAT",
-        "model": str(s4.model()) if r4 == sat else None,
+        "verdict": v4,
+        "model": m4,
     })
 
     # --- Property 5 (Targeted IEEE-754 Regression Check — HONEST verdict tier: REGRESSION_CHECKED) ---
