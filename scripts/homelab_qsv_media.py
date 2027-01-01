@@ -361,6 +361,9 @@ class QSVMediaHandler(BaseHTTPRequestHandler):
     def _handle_media_job(self, path: str, req: dict[str, Any]) -> dict[str, Any]:
         WORK_ROOT.mkdir(parents=True, exist_ok=True)
         allowed_roots = [WORK_ROOT, Path("/tmp")]
+        for extra in os.environ.get("HOMELAB_QSV_EXTRA_ROOTS", "").split(":"):
+            if extra.strip():
+                allowed_roots.append(Path(extra.strip()))
         tmp_dir = Path(tempfile.mkdtemp(prefix="qsv_", dir=str(WORK_ROOT)))
         try:
             if req.get("media_b64"):

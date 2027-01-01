@@ -38,11 +38,13 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		m5Info     map[string]any
 		m4aInfo    map[string]any
 		nucboxInfo map[string]any
+		flashQSV   map[string]any
 		mediaInfo  map[string]any
 		vfInfo     map[string]any
+		fleetTune  map[string]any
 	)
 
-	wg.Add(5)
+	wg.Add(7)
 	go func() {
 		defer recoverTask("silicon.m5")
 		defer wg.Done()
@@ -59,6 +61,11 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		nucboxInfo = probeNucBoxQSV(ctx, nucboxHost, verify)
 	}()
 	go func() {
+		defer recoverTask("silicon.flashqsv")
+		defer wg.Done()
+		flashQSV = probeFlashQSV(ctx, verify)
+	}()
+	go func() {
 		defer recoverTask("silicon.media")
 		defer wg.Done()
 		mediaInfo = probeMediaIndexStatus(ctx)
@@ -67,6 +74,11 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		defer recoverTask("silicon.vf")
 		defer wg.Done()
 		vfInfo = readFormalVerificationSummary()
+	}()
+	go func() {
+		defer recoverTask("silicon.fleettune")
+		defer wg.Done()
+		fleetTune = probeFleetTuningAudit(ctx, verify)
 	}()
 	wg.Wait()
 
@@ -77,8 +89,10 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		"m5":           m5Info,
 		"m4a":          m4aInfo,
 		"nucbox":       nucboxInfo,
+		"flashQsv":     flashQSV,
 		"mediaIndex":   mediaInfo,
 		"verification": vfInfo,
+		"fleetTune":    fleetTune,
 	}
 }
 
@@ -323,6 +337,46 @@ func probeNucBoxQSVWithTarget(ctx context.Context, target string, runSelftest bo
 	out["online"] = resp.StatusCode == http.StatusOK
 	out["health"] = doc
 	return out
+}
+
+func probeFlashQSV(ctx context.Context, runSelftest bool) map[string]any {
+	target := resolveTailscalePeerHostPort(ctx, "flash", "18110")
+	return probeNucBoxQSVWithTarget(ctx, target, runSelftest)
+}
+
+var (
+	fleetTuneCacheMu   sync.Mutex
+	fleetTuneCacheAt   time.Time
+	fleetTuneCacheData map[string]any
+)
+
+func probeFleetTuningAudit(ctx context.Context, force bool) map[string]any {
+	fleetTuneCacheMu.Lock()
+	if !force && fleetTuneCacheData != nil && time.Since(fleetTuneCacheAt) < 90*time.Second {
+		cached := fleetTuneCacheData
+		fleetTuneCacheMu.Unlock()
+		return cached
+	}
+	fleetTuneCacheMu.Unlock()
+
+	bin := findHomeTool("bin/homelab-fleet-tune")
+	if bin == "" {
+		return map[string]any{"available": false, "error": "homelab-fleet-tune not installed"}
+	}
+	raw, err := runCmd(ctx, bin, "audit")
+	if err != nil {
+		return map[string]any{"available": false, "error": err.Error()}
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return map[string]any{"available": false, "error": "invalid fleet tune audit JSON"}
+	}
+	doc["available"] = true
+	fleetTuneCacheMu.Lock()
+	fleetTuneCacheData = doc
+	fleetTuneCacheAt = time.Now()
+	fleetTuneCacheMu.Unlock()
+	return doc
 }
 
 func probeMediaIndexStatus(ctx context.Context) map[string]any {

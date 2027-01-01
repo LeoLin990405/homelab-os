@@ -48,6 +48,7 @@ export function SiliconAccelerationPanel() {
   const [searching, setSearching] = useState(false);
   const [hits, setHits] = useState<MultimodalMediaHit[] | null>(null);
   const [vfOpen, setVfOpen] = useState(false);
+  const [fleetOpen, setFleetOpen] = useState(true);
   const [panelOpen, setPanelOpen] = useState(true);
 
   const load = useCallback(async (verify: boolean) => {
@@ -95,11 +96,14 @@ export function SiliconAccelerationPanel() {
   const m5 = data?.m5;
   const m4a = data?.m4a;
   const nuc = data?.nucbox;
+  const flashQsv = data?.flashQsv;
+  const fleetTune = data?.fleetTune;
   const mediaIdx = data?.mediaIndex?.index;
   const vf = data?.verification;
   const pool = m4a?.health?.silicon_pool;
   const poolPct = pool && pool.hardCeilingMb > 0 ? Math.min(100, Math.round((pool.totalCommittedMb / pool.hardCeilingMb) * 100)) : 0;
   const nucBest = nuc?.health?.stats?.last_selftest;
+  const flashBest = flashQsv?.health?.stats?.last_selftest;
 
   return (
     <section className="rounded-xl border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
@@ -202,29 +206,30 @@ export function SiliconAccelerationPanel() {
               )}
             </div>
 
-            {/* 3. NucBox Intel N100 QSV/VAAPI */}
+            {/* 3. Dual-Node Intel QSV / VAAPI Cluster (Flash UHD 630 + NucBox N100) */}
             <div className="flex flex-col gap-2 rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                  {tr("NucBox · Intel N100 QSV / VAAPI 媒体卸载")}
+                  {tr("双节点 Intel QSV / VAAPI 媒体卸载")}
                 </span>
-                <span className={`u5-mono text-[11px] font-medium ${nuc?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
-                  {nuc?.online
-                    ? nucBest?.bestFps1080p
-                      ? `${nucBest.preferredCodec} · ${nucBest.bestFps1080p} fps`
-                      : tr("在线")
-                    : tr("离线")}
+                <span className={`u5-mono text-[11px] font-medium ${nuc?.online || flashQsv?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
+                  {flashBest?.bestFps1080p && nucBest?.bestFps1080p
+                    ? `Flash ${flashBest.bestFps1080p} · NucBox ${nucBest.bestFps1080p} fps`
+                    : nucBest?.bestFps1080p
+                      ? `NucBox ${nucBest.bestFps1080p} fps`
+                      : flashBest?.bestFps1080p
+                        ? `Flash ${flashBest.bestFps1080p} fps`
+                        : tr("离线")}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {(nuc?.health?.hardware?.hardwareEncoders ?? ["h264_vaapi", "hevc_vaapi", "av1_qsv"]).map((enc) => (
-                  <FeatureChip key={enc} label={enc} active={Boolean(nuc?.online)} />
-                ))}
+                <FeatureChip label={`Flash UHD630${flashBest?.bestFps1080p ? ` ${flashBest.bestFps1080p}fps` : ""}`} active={Boolean(flashQsv?.online)} />
+                <FeatureChip label={`NucBox N100${nucBest?.bestFps1080p ? ` ${nucBest.bestFps1080p}fps` : ""}`} active={Boolean(nuc?.online)} />
+                <FeatureChip label="/vol1 零拷贝" active={Boolean(flashQsv?.online)} />
+                <FeatureChip label="av1/hevc/h264" active={Boolean(nuc?.online || flashQsv?.online)} />
               </div>
               <div className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
-                {nuc?.online
-                  ? tr("设备 {0} · 累计卸载 {1} 次 · 当前并发 {2}", nuc.health?.hardware?.driDevice ?? "/dev/dri/renderD128", nuc.health?.stats?.jobs_total ?? 0, nuc.health?.stats?.active_jobs ?? 0)
-                  : nuc?.error || tr("未连接 :18110")}
+                {tr("Flash :18110 (/vol1 直读) + NucBox :18110 (小文件离线卸载) · /dev/dri/renderD128")}
               </div>
             </div>
 
@@ -275,7 +280,59 @@ export function SiliconAccelerationPanel() {
             </div>
           </div>
 
-          {/* Formal Verification Wave 1-5 Collapsible Strip */}
+          {/* Fleet Hardware & NAS Storage Tuning Compliance Matrix */}
+          {fleetTune?.available && fleetTune.nodes && fleetTune.nodes.length > 0 && (
+            <div className="rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-3.5 py-2.5">
+              <button
+                type="button"
+                onClick={() => setFleetOpen((v) => !v)}
+                className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
+              >
+                <div className="flex items-center gap-2">
+                  <IconCpu size={14} className="text-[var(--u5-ink-2)]" />
+                  <span className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
+                    {tr("全网 NAS / 边缘 / 路由硬件调优合规矩阵")}
+                  </span>
+                  <span className="u5-mono rounded-full bg-[color-mix(in_srgb,var(--u5-ok)_12%,transparent)] px-2 py-0.5 text-[11px] font-medium text-[var(--u5-ok)]">
+                    {tr("{0}/{1} 合规在线", fleetTune.compliantCount ?? 0, fleetTune.totalCount ?? 0)}
+                  </span>
+                </div>
+                {fleetOpen ? (
+                  <IconChevronDown size={14} className="text-[var(--u5-ink-3)]" />
+                ) : (
+                  <IconChevronRight size={14} className="text-[var(--u5-ink-3)]" />
+                )}
+              </button>
+
+              {fleetOpen && (
+                <div className="mt-2.5 grid grid-cols-1 gap-1.5 border-t border-[var(--u5-hairline)] pt-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {fleetTune.nodes.map((n) => (
+                    <div
+                      key={n.nodeId}
+                      className="flex flex-col gap-0.5 rounded border border-[var(--u5-hairline)] bg-[var(--u5-surface)] px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="u5-mono font-semibold text-[var(--u5-ink)]">
+                          {n.nodeId}
+                          <span className="ml-1.5 font-normal text-[var(--u5-ink-3)]">{n.role}</span>
+                        </span>
+                        <span className={`u5-mono font-medium ${n.online && n.compliant ? "text-[var(--u5-ok)]" : "text-[var(--u5-warn)]"}`}>
+                          {!n.online ? tr("离线") : n.compliant ? tr("合规") : tr("待优化")}
+                        </span>
+                      </div>
+                      <div className="u5-mono truncate text-[10px] text-[var(--u5-ink-3)]">
+                        {n.online
+                          ? `swap=${n.swappiness} · wb=${n.dirtyWritebackCs}cs${n.laptopMode && n.laptopMode > 0 ? ` · lap=${n.laptopMode}` : ""}${n.batteryThreshold ? ` · bat=${n.batteryThreshold}%` : ""}${n.rmemMax && n.rmemMax >= 8388608 ? ` · rmem=${Math.round(n.rmemMax / 1048576)}M` : ""}`
+                          : tr("节点未在线")}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Formal Verification Wave 1-6 Collapsible Strip */}
           {vf?.available && (
             <div className="rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-3.5 py-2.5">
               <button
@@ -290,7 +347,7 @@ export function SiliconAccelerationPanel() {
                     <IconTriangleAlert size={15} className="text-[var(--u5-warn)]" />
                   )}
                   <span className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {tr("形式化验证证明账本（Waves 1–5）")}
+                    {tr("形式化验证证明账本（Waves 1–6）")}
                   </span>
                   <span className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
                     {tr("Z3 ×{0} · TLA+ TLC ×{1} · Quint ×{2} · Hypothesis 活码模糊", vf.z3Checks ?? 0, vf.tlcChecks ?? 0, vf.quintChecks ?? 0)}

@@ -18,6 +18,7 @@ from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+from homelab_fleet_tune import select_media_worker  # noqa: E402
 from homelab_silicon_pool import MultimodalIndexStore  # noqa: E402
 
 DEFAULT_DB = Path(os.environ.get("HOMELAB_MEDIA_INDEX_DB", str(Path.home() / ".local/state/homelab-media-index/index.sqlite3")))
@@ -88,13 +89,51 @@ def post_multipart_wav(url: str, wav_bytes: bytes, filename: str, language: str 
         return json.loads(resp.read().decode("utf-8"))
 
 
+def flash_qsv_base_url() -> str:
+    env = os.environ.get("HOMELAB_FLASH_QSV_URL", "").strip()
+    if env:
+        return env.rstrip("/")
+    ip = resolve_tailscale_ip("flash")
+    return f"http://{ip}:18110" if ip else ""
+
+
 def extract_audio_via_qsv_or_local(src: Path, qsv_url: str) -> tuple[bytes, float, int, str]:
-    raw = src.read_bytes()
     is_video = src.suffix.lower() in VIDEO_EXTS
     keyframe_count = 0
+    flash_url = flash_qsv_base_url()
+    size_mb = src.stat().st_size / (1024 * 1024) if src.exists() else 0.0
+    route = select_media_worker(
+        path=str(src),
+        size_mb=size_mb,
+        flash_qsv_online=bool(flash_url),
+        nucbox_qsv_online=bool(qsv_url),
+    )
 
-    # Offload to NucBox QSV when file <= 24MB (inline JSON transport) and service online
-    if qsv_url and len(raw) <= 24 * 1024 * 1024:
+    if route["target"] == "flash-qsv" and flash_url:
+        try:
+            res = http_json(
+                f"{flash_url}/v1/media/extract-audio",
+                {"source_path": str(src), "sample_rate": 16000, "return_b64": True},
+                timeout=120.0,
+            )
+            if res.get("ok") and res.get("wav_b64"):
+                if is_video:
+                    try:
+                        kf = http_json(
+                            f"{flash_url}/v1/media/keyframes",
+                            {"source_path": str(src), "interval_sec": 5.0, "return_b64": False},
+                            timeout=120.0,
+                        )
+                        keyframe_count = int(kf.get("frameCount") or 0)
+                    except Exception:
+                        pass
+                return base64.b64decode(res["wav_b64"]), float(res.get("durationSec") or 0.0), keyframe_count, "flash-qsv-zerocopy"
+        except Exception:
+            pass
+
+    raw = src.read_bytes()
+    # Offload to NucBox QSV when routed inline (<= 24MB) and service online
+    if route["target"] == "nucbox-qsv" and qsv_url and len(raw) <= 24 * 1024 * 1024:
         try:
             b64 = base64.b64encode(raw).decode("ascii")
             res = http_json(

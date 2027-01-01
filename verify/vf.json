@@ -30,6 +30,7 @@
     "verify_dns_registry.py": ["--mode", "v2"],
     "verify_aiassets_recall.py": ["--mode", "v2"],
     "verify_traffic_counters.py": ["--mode", "v2"],
-    "verify_silicon_budget.py": ["--mode", "v2"]
+    "verify_silicon_budget.py": ["--mode", "v2"],
+    "verify_fleet_tuning.py": ["--mode", "v2"]
   }
 }

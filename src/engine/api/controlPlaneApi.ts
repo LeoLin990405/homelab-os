@@ -1997,6 +1997,30 @@ export interface SiliconStatusResponse {
       };
     };
   };
+  flashQsv?: SiliconStatusResponse["nucbox"];
+  fleetTune?: {
+    available?: boolean;
+    onlineCount?: number;
+    compliantCount?: number;
+    totalCount?: number;
+    nodes?: Array<{
+      nodeId: string;
+      role: string;
+      online: boolean;
+      compliant?: boolean;
+      issues?: string[];
+      governor?: string;
+      noTurbo?: number;
+      swappiness?: number;
+      vfsCachePressure?: number;
+      dirtyWritebackCs?: number;
+      laptopMode?: number;
+      rmemMax?: number;
+      dri?: string;
+      batteryThreshold?: number;
+      hddStates?: string;
+    }>;
+  };
   mediaIndex?: {
     available?: boolean;
     index?: {
