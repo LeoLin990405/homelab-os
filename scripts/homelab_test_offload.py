@@ -829,18 +829,39 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
             f"[OFFLOAD] Waiting in queue for {task_id} (pos #{task.get('queuePos', '?')}: {task.get('waitReason', '')})...",
             file=sys.stderr,
         )
-        while time.time() < deadline:
-            time.sleep(5)
-            cl = client.call_tool("homelab_task_claim", {
-                "taskId": task_id,
-                "agentId": args.agent,
-                "ttlSec": args.ttl,
-            })
-            if cl.get("claimed"):
-                task = cl["task"]
-                lease_id = task["leaseId"]
-                assigned_host = task["assignedHost"]
-                break
+
+        def _handle_queue_sig(_signum: int, _frame: Any) -> None:
+            raise KeyboardInterrupt()
+
+        q_prev_int = signal.signal(signal.SIGINT, _handle_queue_sig)
+        q_prev_term = signal.signal(signal.SIGTERM, _handle_queue_sig)
+        try:
+            while time.time() < deadline:
+                time.sleep(5)
+                cl = client.call_tool("homelab_task_claim", {
+                    "taskId": task_id,
+                    "agentId": args.agent,
+                    "ttlSec": args.ttl,
+                })
+                if cl.get("claimed"):
+                    task = cl["task"]
+                    lease_id = task["leaseId"]
+                    assigned_host = task["assignedHost"]
+                    break
+        except KeyboardInterrupt:
+            try:
+                client.call_tool("homelab_task_complete", {
+                    "taskId": task_id,
+                    "status": "cancelled",
+                    "summary": "排队期间收到中断信号，自动取消并释放预留槽位",
+                })
+            except Exception:
+                pass
+            print(f"[OFFLOAD] Cancelled queued task {task_id} on interrupt", file=sys.stderr)
+            return 130
+        finally:
+            signal.signal(signal.SIGINT, q_prev_int)
+            signal.signal(signal.SIGTERM, q_prev_term)
         if not lease_id:
             client.call_tool("homelab_task_complete", {
                 "taskId": task_id,
