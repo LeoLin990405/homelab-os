@@ -445,14 +445,21 @@ def get_git_commit(repo_root: Path) -> str:
 def resolve_remote_dirs(host: str, repo_name: str, task_id: str) -> tuple[str, str]:
     safe_repo = re.sub(r"[^a-zA-Z0-9._-]", "_", repo_name)
     safe_task = re.sub(r"[^a-zA-Z0-9._-]", "_", task_id)
-    if host.lower() == "flash":
+    h = host.lower()
+    if h == "flash":
         return f"/vol1/ci-work/{safe_repo}/{safe_task}", "/vol1/ci-cache"
+    if h in ("leo-01", "leo-02", "leo-03"):
+        return f"$HOME/ci-work/{safe_repo}/{safe_task}", "/var/cache/homelab-ci"
     return f"$HOME/ci-work/{safe_repo}/{safe_task}", "$HOME/ci-cache"
 
 
 def host_to_ssh_alias(host: str) -> str:
-    if host.lower() == "gen8":
+    h = host.lower()
+    if h == "gen8":
         return "farm-gen8-readonly"
+    if h == "leo-03":
+        # Run CI builds/tests on leo-03 as non-root m750 so Unix permission & cgroup tests behave faithfully.
+        return "m750@leo-03"
     return host
 
 
@@ -471,24 +478,32 @@ def ps_encoded_command(script: str) -> str:
     return f"powershell -NoProfile -NonInteractive -EncodedCommand {b64}"
 
 
-def manage_flash_boost(
+def manage_host_boost(
     action: str,
+    host: str,
     ssh_alias: str,
     lease_id: str,
     ttl: int = 600,
     pct: int = 75,
     reason: str = "compute-offload",
 ) -> bool:
-    """Best-effort refcounted on-demand CPU turbo boost for All-Flash NAS (flash)."""
+    """Best-effort refcounted on-demand CPU turbo boost for flash NAS and Omarchy NucBox (N100)."""
+    tool_map = {
+        "flash": "/usr/local/bin/flash-cpu-boost",
+        "nucbox": "/usr/local/bin/nucbox-cpu-boost",
+    }
+    tool = tool_map.get(host.lower())
+    if not tool:
+        return False
     safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", lease_id)[:64] or "offload"
     if action == "acquire":
         remote = (
-            f"sudo -n /usr/local/bin/flash-cpu-boost acquire {shlex.quote(safe_id)} "
+            f"sudo -n {tool} acquire {shlex.quote(safe_id)} "
             f"--ttl {int(max(60, min(7200, ttl)))} --pct {int(max(60, min(95, pct)))} "
             f"--reason {shlex.quote(reason[:80])}"
         )
     else:
-        remote = f"sudo -n /usr/local/bin/flash-cpu-boost release {shlex.quote(safe_id)}"
+        remote = f"sudo -n {tool} release {shlex.quote(safe_id)}"
     try:
         r = subprocess.run(
             ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", ssh_alias, remote],
@@ -529,8 +544,9 @@ def sleep_elastic_host(host: str, is_win: bool, client: HomelabMCPClient | None 
             )
             print(f"[OFFLOAD] Requested Windows S3 sleep on {host}", file=sys.stderr)
         elif host.lower() in ("leo-01", "leo-02", "leo-03", "nucbox"):
+            power_alias = host if host.lower() == "leo-03" else alias
             subprocess.run(
-                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", alias, "nohup sh -c 'sleep 2 && sudo -n systemctl poweroff' >/dev/null 2>&1 &"],
+                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", power_alias, "nohup sh -c 'sleep 2 && sudo -n systemctl poweroff' >/dev/null 2>&1 &"],
                 capture_output=True,
                 timeout=10,
             )
@@ -825,11 +841,11 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
     ssh_alias = host_to_ssh_alias(assigned_host)
     remote_work_expr, remote_cache_expr = resolve_remote_dirs(assigned_host, repo_name, task_id)
     boost_active = False
-    if assigned_host.lower() == "flash" and not getattr(args, "no_boost", False):
-        boost_pct = getattr(args, "boost_pct", 75)
-        if manage_flash_boost("acquire", ssh_alias, task_id, ttl=max(120, args.ttl), pct=boost_pct, reason=f"{repo_name}:{args.agent}"):
+    if assigned_host.lower() in ("flash", "nucbox") and not getattr(args, "no_boost", False):
+        boost_pct = getattr(args, "boost_pct", 85 if assigned_host.lower() == "nucbox" else 75)
+        if manage_host_boost("acquire", assigned_host, ssh_alias, task_id, ttl=max(120, args.ttl), pct=boost_pct, reason=f"{repo_name}:{args.agent}"):
             boost_active = True
-            print(f"[OFFLOAD] Boosted flash CPU on-demand (lease={task_id}, max_perf_pct={boost_pct}%)", file=sys.stderr)
+            print(f"[OFFLOAD] Boosted {assigned_host} CPU on-demand (lease={task_id}, max_perf_pct={boost_pct}%)", file=sys.stderr)
 
     stop_hb = threading.Event()
     progress_state = {"text": "syncing workspace"}
@@ -847,7 +863,7 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
             except Exception:
                 pass
             if boost_active:
-                manage_flash_boost("acquire", ssh_alias, task_id, ttl=max(120, args.ttl), pct=getattr(args, "boost_pct", 75), reason=f"{repo_name}:{args.agent}")
+                manage_host_boost("acquire", assigned_host, ssh_alias, task_id, ttl=max(120, args.ttl), pct=getattr(args, "boost_pct", 85 if assigned_host.lower() == "nucbox" else 75), reason=f"{repo_name}:{args.agent}")
 
     hb_thread = threading.Thread(target=hb_loop, daemon=True)
     hb_thread.start()
@@ -922,7 +938,7 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
             resolved = subprocess.check_output(
                 [
                     "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_alias,
-                    f"mkdir -p {remote_work_expr} {remote_cache_expr}/uv {remote_cache_expr}/go {remote_cache_expr}/npm && "
+                    f"mkdir -p {remote_work_expr} {remote_cache_expr}/uv {remote_cache_expr}/go-mod {remote_cache_expr}/go-build {remote_cache_expr}/npm {remote_cache_expr}/pnpm {remote_cache_expr}/ccache {remote_cache_expr}/cargo && "
                     f"eval echo {remote_work_expr} && eval echo {remote_cache_expr}",
                 ],
                 text=True,
@@ -965,10 +981,15 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
                 run_cmd = run_cmd.replace("go test", "go test -json", 1)
 
             remote_script = (
-                'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin:$HOME/.cargo/bin:$PATH"; '
+                'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/opt/rust/cargo/bin:/usr/local/bin:/usr/local/go/bin:$HOME/.cargo/bin:$PATH"; '
+                '[ -d /opt/rust/rustup ] && export RUSTUP_HOME=/opt/rust/rustup; '
                 f'export UV_CACHE_DIR={shlex.quote(remote_cache + "/uv")}; '
-                f'export GOMODCACHE={shlex.quote(remote_cache + "/go")}; '
+                f'export GOMODCACHE={shlex.quote(remote_cache + "/go-mod")}; '
+                f'export GOCACHE={shlex.quote(remote_cache + "/go-build")}; '
                 f'export npm_config_cache={shlex.quote(remote_cache + "/npm")}; '
+                f'export PNPM_STORE_DIR={shlex.quote(remote_cache + "/pnpm")}; '
+                f'export CCACHE_DIR={shlex.quote(remote_cache + "/ccache")}; '
+                f'export CARGO_HOME={shlex.quote(remote_cache + "/cargo")}; '
                 f'cd {shlex.quote(remote_work)} && {run_cmd}'
             )
             proc = subprocess.run(
@@ -1032,6 +1053,26 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
                 f"[{parsed.category}]"
             )
 
+            # Optional: pull back compiled build artifacts before remote workspace cleanup.
+            if exit_code == 0 and getattr(args, "sync_back", None):
+                for rel in args.sync_back:
+                    clean_rel = rel.strip().lstrip("/")
+                    if not clean_rel or ".." in Path(clean_rel).parts:
+                        continue
+                    local_dest = repo_root / clean_rel
+                    local_dest.parent.mkdir(parents=True, exist_ok=True)
+                    src_spec = f"{ssh_alias}:{remote_work}/{clean_rel}"
+                    sb = subprocess.run(
+                        ["rsync", "-az", src_spec, str(local_dest.parent) + "/"],
+                        capture_output=True,
+                        text=True,
+                        timeout=180,
+                    )
+                    if sb.returncode == 0:
+                        print(f"[OFFLOAD] Synced artifact back: {clean_rel} <- {assigned_host}", file=sys.stderr)
+                    else:
+                        print(f"[OFFLOAD] WARN: sync-back failed for {clean_rel}: {sb.stderr.strip()}", file=sys.stderr)
+
             # Clean up isolated run workspace while preserving shared warm caches.
             if not args.keep_remote:
                 subprocess.run(
@@ -1057,8 +1098,8 @@ def cmd_run(client: HomelabMCPClient, args: argparse.Namespace) -> int:
     finally:
         stop_hb.set()
         if boost_active:
-            manage_flash_boost("release", ssh_alias, task_id)
-            print(f"[OFFLOAD] Released flash CPU boost lease={task_id}", file=sys.stderr)
+            manage_host_boost("release", assigned_host, ssh_alias, task_id)
+            print(f"[OFFLOAD] Released {assigned_host} CPU boost lease={task_id}", file=sys.stderr)
         signal.signal(signal.SIGINT, prev_int)
         signal.signal(signal.SIGTERM, prev_term)
         # 6. Always complete & release lease in Homelab OS Hub + append local evidence.
@@ -1135,6 +1176,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_run.add_argument("--boost-pct", type=int, default=75, help="On-demand CPU max_perf_pct when running on flash (default: 75)")
     sp_run.add_argument("--no-boost", action="store_true", help="Keep flash in 2.4GHz ECO mode even during compute offload")
     sp_run.add_argument("--include-dist", action="store_true", help="Include committed dist/ directories in sync")
+    sp_run.add_argument("--sync-back", action="append", default=[], help="Relative path(s) of build artifacts to rsync back to local workspace on success")
     sp_run.add_argument("--keep-remote", action="store_true")
     sp_run.add_argument("--raw-output", action="store_true")
     return p

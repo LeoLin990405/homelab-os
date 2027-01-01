@@ -124,6 +124,16 @@ func summarizeActionTarget(args map[string]any) string {
 	if o := strArg(args, "only"); o != "" {
 		return o
 	}
+	if r := strArg(args, "repo"); r != "" {
+		return r
+	}
+	if d := strArg(args, "dir"); d != "" {
+		parts := strings.Split(strings.TrimRight(d, "/"), "/")
+		return parts[len(parts)-1]
+	}
+	if rid := strArg(args, "runId"); rid != "" {
+		return rid
+	}
 	return ""
 }
 

@@ -376,6 +376,46 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeOps, action: "pipeline.run", tier: "L1",
+		def: toolDef{
+			Name:        "homelab_pipeline_run",
+			Description: "Run parallel multi-node compile & local CI/CD pipeline across N100-scheduled Homelab Linux compile nodes (leo-03/leo-01/leo-02/flash). Auto-detects Go/Node/Rust/Python/CMake or .homelab-pipeline.json, verifies locally before optional git push, and supports async launch for long builds.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"dir":         map[string]any{"type": "string", "maxLength": 256, "description": "Repository directory on the spoke host (absolute or ~/... path)."},
+					"repo":        map[string]any{"type": "string", "maxLength": 64, "description": "Optional repository name override."},
+					"stages":      map[string]any{"type": "string", "maxLength": 128, "description": "Optional comma-separated subset of stage names to execute."},
+					"maxParallel": map[string]any{"type": "integer", "minimum": 1, "maximum": 4, "description": "Maximum concurrent remote nodes/stages (default 3)."},
+					"wake":        map[string]any{"type": "boolean", "description": "Wake elastic K3s compile nodes via WOL if all nodes are asleep (default true)."},
+					"sleepAfter":  map[string]any{"type": "boolean", "description": "Put elastic K3s nodes back to S5 0W sleep after pipeline finishes."},
+					"push":        map[string]any{"type": "boolean", "description": "Run git push automatically ONLY if every parallel stage passes on a clean tree."},
+					"dryRun":      map[string]any{"type": "boolean", "description": "Preview detected parallel stages without executing."},
+					"async":       map[string]any{"type": "boolean", "description": "Detach pipeline immediately and return runId for polling via homelab_pipeline_status."},
+				},
+				"required":             []string{"dir"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "pipeline.status", tier: "L0",
+		def: toolDef{
+			Name:        "homelab_pipeline_status",
+			Description: "Inspect recent or in-flight HomeLab parallel compile & local CI/CD pipeline runs and per-node stage results.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"runId": map[string]any{"type": "string", "maxLength": 64, "description": "Optional specific pipeline run ID (pipe_...)."},
+					"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 30, "description": "Maximum recent runs to return when runId is omitted (default 10)."},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {

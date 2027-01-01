@@ -1,0 +1,28 @@
+{
+  "stages": [
+    {
+      "name": "go-test",
+      "cmd": "cd agent && go vet ./... && go test -count=1 ./...",
+      "os": "linux",
+      "tools": "go",
+      "weight": "heavy",
+      "format": "go"
+    },
+    {
+      "name": "go-cross-build",
+      "cmd": "cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o /dev/null . && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o /dev/null .",
+      "os": "linux",
+      "tools": "go",
+      "weight": "heavy",
+      "format": "generic"
+    },
+    {
+      "name": "web-ci",
+      "cmd": "pnpm install --frozen-lockfile --prefer-offline && pnpm run lint && pnpm run build",
+      "os": "linux",
+      "tools": "node,pnpm",
+      "weight": "heavy",
+      "format": "generic"
+    }
+  ]
+}

@@ -53,3 +53,48 @@ func TestFormalVerificationSafeopsGuards(t *testing.T) {
 		t.Fatalf("expected valid model qwen3.5:4b accepted, got %v", err)
 	}
 }
+
+func TestPipelineSpecsValidation(t *testing.T) {
+	specs := DefaultSpecs()
+	runSpec, ok := specs["pipeline.run"]
+	if !ok {
+		t.Fatal("missing pipeline.run spec")
+	}
+	if runSpec.Capability != "pipeline" || runSpec.TimeoutSec != 300 {
+		t.Fatalf("unexpected pipeline.run spec: %+v", runSpec)
+	}
+	for _, bad := range []map[string]any{
+		{},
+		{"dir": "relative/path"},
+		{"dir": "~/../../etc/passwd"},
+		{"dir": "~/repo;rm -rf /"},
+		{"dir": "~/repo", "stages": "go-test;id"},
+		{"dir": "~/repo", "maxParallel": 9},
+		{"dir": "~/repo", "push": "yes"},
+	} {
+		if err := runSpec.validate(bad); err == nil {
+			t.Fatalf("expected invalid pipeline.run args %v to fail", bad)
+		}
+	}
+	if err := runSpec.validate(map[string]any{
+		"dir":         "~/projects/demo",
+		"stages":      "go-test,go-build,web-ci",
+		"maxParallel": 3,
+		"wake":        true,
+		"dryRun":      true,
+		"async":       false,
+	}); err != nil {
+		t.Fatalf("expected valid pipeline.run args accepted, got %v", err)
+	}
+
+	stSpec, ok := specs["pipeline.status"]
+	if !ok {
+		t.Fatal("missing pipeline.status spec")
+	}
+	if err := stSpec.validate(map[string]any{"runId": "../bad"}); err == nil {
+		t.Fatal("expected traversal runId to fail")
+	}
+	if err := stSpec.validate(map[string]any{"runId": "pipe_20261231_120000_ab12cd", "limit": 5}); err != nil {
+		t.Fatalf("expected valid pipeline.status args accepted, got %v", err)
+	}
+}

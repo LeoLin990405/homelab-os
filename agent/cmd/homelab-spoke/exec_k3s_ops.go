@@ -369,6 +369,8 @@ func (c spokeConfig) executeAction(ctx context.Context, action string, args map[
 		return c.execCoolerControl(ctx, args)
 	case action == "display.control":
 		return c.execDisplayControl(ctx, args)
+	case strings.HasPrefix(action, "pipeline."):
+		return c.execPipelineAction(ctx, action, args)
 	case strings.HasPrefix(action, "ops."):
 		return c.execOpsAction(ctx, action, args)
 	case action == "machine.services":
