@@ -202,6 +202,7 @@ export function SiliconAccelerationPanel() {
               <div className="flex flex-wrap gap-1.5">
                 <FeatureChip label="Qwen3-ASR 1.7B" active={m4a?.online} />
                 <FeatureChip label="Fun-ASR-Nano-2512" active={m4a?.online} />
+                <FeatureChip label="Apple ANE Vision" active={m4a?.online} />
                 <FeatureChip label="/v1/align 时间轴" active={Boolean(pool?.workers?.audio_aligner)} />
                 <FeatureChip label="OCR 0.8B 懒加载" active={Boolean(pool?.workers?.ocr_decision)} />
               </div>
@@ -225,7 +226,7 @@ export function SiliconAccelerationPanel() {
                   {tr("四节点 Intel QSV / VAAPI 硬件集群 ({0}/4)", onlineQsvCount)}
                 </span>
                 <span className={`u5-mono text-[11px] font-medium ${onlineQsvCount > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
-                  {totalQsvFps > 0 ? tr("合计 {0} fps (1080p)", totalQsvFps) : tr("离线")}
+                  {totalQsvFps > 0 ? tr("常驻 {0} fps · 弹性峰值 ~1,697 fps", totalQsvFps) : tr("离线")}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -340,7 +341,7 @@ export function SiliconAccelerationPanel() {
             </div>
           )}
 
-          {/* Formal Verification Wave 1-9 Collapsible Strip */}
+          {/* Formal Verification Wave 1-10 Collapsible Strip */}
           {vf?.available && (
             <div className="rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-3.5 py-2.5">
               <button
@@ -355,7 +356,7 @@ export function SiliconAccelerationPanel() {
                     <IconTriangleAlert size={15} className="text-[var(--u5-warn)]" />
                   )}
                   <span className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {tr("形式化验证证明账本（Waves 1–9）")}
+                    {tr("形式化验证证明账本（Waves 1–10）")}
                   </span>
                   <span className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
                     {tr("Z3 ×{0} · TLA+ TLC ×{1} · Quint ×{2} · Hypothesis 活码模糊", vf.z3Checks ?? 0, vf.tlcChecks ?? 0, vf.quintChecks ?? 0)}

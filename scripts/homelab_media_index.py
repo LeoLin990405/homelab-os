@@ -22,8 +22,10 @@ from homelab_fleet_tune import select_media_worker  # noqa: E402
 from homelab_silicon_pool import MultimodalIndexStore  # noqa: E402
 
 DEFAULT_DB = Path(os.environ.get("HOMELAB_MEDIA_INDEX_DB", str(Path.home() / ".local/state/homelab-media-index/index.sqlite3")))
-MEDIA_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".bmp", ".tiff"}
+MEDIA_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"} | IMAGE_EXTS
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
+ANE_TAGGER_BIN = Path(os.environ.get("HOMELAB_ANE_TAGGER", str(Path.home() / "bin" / "ane-vision-tagger")))
 
 
 def resolve_tailscale_ip(needle: str) -> str:
@@ -174,19 +176,88 @@ def extract_audio_via_qsv_or_local(src: Path, qsv_url: str) -> tuple[bytes, floa
         wav_path.unlink(missing_ok=True)
 
 
+def run_ane_vision_tagger(image_path: Path, m4a_url: str = "") -> dict[str, Any]:
+    """Run Apple Neural Engine Vision OCR + Scene Classification (local M5 ANE first, M4a /v1/vision/ane fallback)."""
+    if ANE_TAGGER_BIN.is_file() and os.access(ANE_TAGGER_BIN, os.X_OK):
+        try:
+            r = subprocess.run([str(ANE_TAGGER_BIN), str(image_path)], capture_output=True, text=True, timeout=30)
+            if r.returncode == 0 and r.stdout.strip():
+                d = json.loads(r.stdout.strip())
+                if d.get("ok"):
+                    d["aneNode"] = "m5-ane"
+                    return d
+        except Exception:
+            pass
+    if m4a_url:
+        try:
+            boundary = f"----HomeLabVision{int(time.time() * 1000)}"
+            raw = image_path.read_bytes()
+            body = b"".join([
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{image_path.name}\"\r\nContent-Type: application/octet-stream\r\n\r\n".encode("utf-8"),
+                raw,
+                f"\r\n--{boundary}--\r\n".encode("utf-8"),
+            ])
+            req = urllib.request.Request(
+                f"{m4a_url}/v1/vision/ane",
+                data=body,
+                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                method="POST",
+            )
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=45.0) as resp:
+                d = json.loads(resp.read().decode("utf-8"))
+                if d.get("ok"):
+                    d["aneNode"] = "m4a-ane"
+                    return d
+        except Exception:
+            pass
+    return {"ok": False, "text": "", "tags": [], "aneNode": "none"}
+
+
 def index_one_file(store: MultimodalIndexStore, src: Path, language: str = "Chinese") -> dict[str, Any]:
     src = src.expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"file not found: {src}")
     sha = hashlib.sha256(src.read_bytes()).hexdigest()
-    media_type = "video" if src.suffix.lower() in VIDEO_EXTS else "audio"
+    ext = src.suffix.lower()
+    m4a_url = m4a_base_url()
+    t0 = time.perf_counter()
+
+    # Pure image path -> Apple ANE Vision OCR + Scene Classification (0 GPU/CPU contention!)
+    if ext in IMAGE_EXTS:
+        vis = run_ane_vision_tagger(src, m4a_url=m4a_url)
+        if not vis.get("ok"):
+            raise RuntimeError(f"ANE vision tagging failed for {src}: {vis.get('error', 'unavailable')}")
+        tag_str = " ".join(t["label"] for t in (vis.get("tags") or [])[:8])
+        combined = " ".join(p for p in [vis.get("text", "").strip(), f"[scene: {tag_str}]" if tag_str else ""] if p)
+        segments = [{"startSec": 0.0, "endSec": 0.0, "text": combined or src.stem, "modality": "vision-ane"}]
+        rec = store.upsert_asset(
+            path=str(src),
+            media_type="image",
+            sha256=sha,
+            duration_sec=0.0,
+            segments=segments,
+            keyframe_count=1,
+            source_node=str(vis.get("aneNode", "m5-ane")),
+        )
+        mirror_to_flash(store.db_path)
+        return {
+            "ok": True,
+            "path": str(src),
+            "mediaType": "image",
+            "aneNode": vis.get("aneNode"),
+            "tags": vis.get("tags") or [],
+            "segments": segments,
+            "wallMs": round((time.perf_counter() - t0) * 1000, 1),
+            **rec,
+        }
+
+    media_type = "video" if ext in VIDEO_EXTS else "audio"
 
     qsv_url = qsv_base_url()
-    m4a_url = m4a_base_url()
     if not m4a_url:
         raise RuntimeError("M4a small-model-hub not reachable via Tailscale")
 
-    t0 = time.perf_counter()
     wav_bytes, dur, kf_count, demux_node = extract_audio_via_qsv_or_local(src, qsv_url)
     aligned = post_multipart_wav(f"{m4a_url}/v1/align", wav_bytes, src.stem + ".wav", language=language)
     segments = [
@@ -198,6 +269,30 @@ def index_one_file(store: MultimodalIndexStore, src: Path, language: str = "Chin
         }
         for s in (aligned.get("segments") or [])
     ]
+    # Also run ANE Vision OCR/scene tagging on up to 4 evenly-spaced video keyframes
+    if media_type == "video" and dur > 0 and (ANE_TAGGER_BIN.is_file() or m4a_url):
+        step = max(5.0, dur / 4.0)
+        with tempfile.TemporaryDirectory(prefix="hl_kf_") as td:
+            for idx in range(min(4, max(1, int(dur / step) + 1))):
+                ts = round(min(max(0.0, idx * step), max(0.0, dur - 0.1)), 2)
+                img_p = Path(td) / f"kf_{idx}.jpg"
+                r = subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-ss", str(ts), "-i", str(src), "-frames:v", "1", "-q:v", "4", str(img_p)],
+                    capture_output=True, timeout=20,
+                )
+                if r.returncode == 0 and img_p.is_file():
+                    vis = run_ane_vision_tagger(img_p, m4a_url=m4a_url)
+                    if vis.get("ok"):
+                        tag_str = " ".join(t["label"] for t in (vis.get("tags") or [])[:6])
+                        vtxt = " ".join(p for p in [vis.get("text", "").strip(), f"[scene: {tag_str}]" if tag_str else ""] if p)
+                        if vtxt:
+                            segments.append({
+                                "startSec": ts,
+                                "endSec": round(min(dur, ts + step), 2),
+                                "text": vtxt,
+                                "modality": "vision-ane",
+                            })
+                        kf_count = max(kf_count, idx + 1)
     rec = store.upsert_asset(
         path=str(src),
         media_type=media_type,
@@ -205,7 +300,7 @@ def index_one_file(store: MultimodalIndexStore, src: Path, language: str = "Chin
         duration_sec=float(aligned.get("duration_sec") or dur),
         segments=segments,
         keyframe_count=kf_count,
-        source_node=f"{demux_node}+m4a",
+        source_node=f"{demux_node}+m4a+ane",
     )
     # Best-effort mirror to Flash NAS NVMe vault
     mirror_to_flash(store.db_path)

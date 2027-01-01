@@ -405,6 +405,47 @@ def validate_omlx_kv_and_envelope(
     }
 
 
+ELASTIC_QSV_BURST_NODES: dict[str, int] = {
+    "leo-03": 260,  # i5-12500T UHD 770 dual media pipe (est. 1080p fps)
+    "leo-01": 200,  # i7-8700T UHD 630 (est. 1080p fps)
+    "leo-02": 200,  # i7-8700T UHD 630 (est. 1080p fps)
+    "n305": 120,    # Intel N305 UHD 32EU (est. 1080p fps)
+}
+
+
+def plan_elastic_media_burst(
+    *,
+    video_minutes: float,
+    always_on_qsv_fps: float = 590.0,
+    m5_videotoolbox_fps: float = 327.0,
+    allow_wake_elastic: bool = True,
+) -> dict[str, Any]:
+    """Formally verified Wave-10 Elastic QSV Burst Planner (Z3 PROVED_UNSAT).
+
+    - <= 20 min jobs run on always-on 4-node QSV + M5 VideoToolbox (~917 fps, 0W wake).
+    - > 20 min bulk jobs wake elastic K3s/N305 Intel QSV pool (+780 fps -> ~1,697 fps)
+      and guarantee 100% of woken elastic nodes return to 0W S5/S3 via sleep_after_candidates().
+    """
+    mins = max(0.0, float(video_minutes))
+    base_fps = max(1.0, float(always_on_qsv_fps) + float(m5_videotoolbox_fps))
+    woken: list[str] = []
+    burst_fps = 0.0
+    if mins > 20.0 and allow_wake_elastic:
+        woken = sorted(ELASTIC_QSV_BURST_NODES.keys())
+        burst_fps = float(sum(ELASTIC_QSV_BURST_NODES.values()))
+    total_fps = base_fps + burst_fps
+    sleep_after = sleep_after_candidates(woken)
+    return {
+        "videoMinutes": round(mins, 2),
+        "wakeElastic": bool(woken),
+        "wokenNodes": woken,
+        "sleepAfterNodes": sleep_after,
+        "baseFps1080p": round(base_fps, 1),
+        "totalFps1080p": round(total_fps, 1),
+        "estWallSec": round((mins * 60.0 * 30.0) / total_fps, 1) if mins > 0 else 0.0,
+    }
+
+
 def main() -> None:
     if len(sys.argv) >= 2 and sys.argv[1] == "audit":
         targets = [

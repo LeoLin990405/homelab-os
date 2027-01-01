@@ -47,7 +47,8 @@ _stats: dict[str, Any] = {
 
 def sanitize_output_name(name: str, default_ext: str = ".mp4") -> str:
     base = Path(name or "").name.strip()
-    base = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", base)
+    base = re.sub(r"\.{2,}", ".", base).strip("._")
     if not base:
         base = f"media_{int(time.time())}"
     if "." not in base:
