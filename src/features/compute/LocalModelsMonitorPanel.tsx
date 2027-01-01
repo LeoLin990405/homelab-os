@@ -16,6 +16,7 @@ import {
   RoutingWorkflowBoard,
 } from "./ModelsRoutingBoard";
 import { ModelNodeCard } from "./ModelNodeCard";
+import { SiliconAccelerationPanel } from "./SiliconAccelerationPanel";
 
 export function LocalModelsMonitorPanel() {
   const [data, setData] = useState<ModelFleetResponse | null>(null);
@@ -131,6 +132,8 @@ export function LocalModelsMonitorPanel() {
         events={recentRoutes}
         onRefresh={() => void load(true)}
       />
+
+      <SiliconAccelerationPanel />
 
       {loadErr && nodes.length === 0 ? (
         <ActionEmptyState

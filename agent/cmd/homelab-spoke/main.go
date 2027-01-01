@@ -185,6 +185,9 @@ func detectCapabilities(profiles []string) []string {
 	if hasMobileShadowrocketCapability() {
 		caps = append(caps, "mobile")
 	}
+	if findHomeTool("bin/homelab-media-index") != "" {
+		caps = append(caps, "silicon")
+	}
 	caps = append(caps, "knowledge")
 	return caps
 }

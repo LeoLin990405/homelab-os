@@ -179,7 +179,7 @@ def proportional_share_v2(total: int, num: int, den: int) -> int:
 # ---------------------------------------------------------------------------
 
 def test_live_mcp_catalog_read_only_never_grants_mutating_tools():
-    assert len(ALL_TOOLS_LIVE) + len(SPOKE_TOOLS_LIVE) == 84
+    assert len(ALL_TOOLS_LIVE) + len(SPOKE_TOOLS_LIVE) == 91
     read_only = {"read"}
     for scope, name, is_ro in ALL_TOOLS_LIVE:
         if not is_ro:

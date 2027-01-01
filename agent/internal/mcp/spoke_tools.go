@@ -471,6 +471,38 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		},
 	},
+	{
+		scope: auth.ScopeRead, action: "silicon.status", tier: "L0",
+		def: toolDef{
+			Name:        "homelab_silicon_status",
+			Description: "Inspect cross-node silicon acceleration status across M5 Max (oMLX hot cache/TurboQuant/ANE/VideoToolbox), M4a (Dual-ASR/Aligner/MemoryBudgetedPool), NucBox (Intel N100 QSV/VAAPI), Flash multimodal index, and Waves 1-5 formal verification proofs.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"verify": map[string]any{"type": "boolean", "description": "Trigger live Intel N100 QSV hardware self-test during status check (default false)."},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
+	{
+		scope: auth.ScopeRead, action: "silicon.media_search", tier: "L0",
+		def: toolDef{
+			Name:        "homelab_media_search",
+			Description: "Search indexed local Homelab audio/video transcripts and keyframes by a single sentence, returning exact file paths and [startSec, endSec] timestamps.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query": map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
+					"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
+				},
+				"required":             []string{"query"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {

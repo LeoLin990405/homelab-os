@@ -781,8 +781,16 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
 		t.Fatalf("read token calling homelab_mobile_shadowrocket_status failed: %d %s", rec.Code, rec.Body.String())
 	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"homelab_silicon_status","arguments":{"verify":false}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token calling homelab_silicon_status failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"homelab_media_search","arguments":{"query":"硅片加速","limit":5}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token calling homelab_media_search failed: %d %s", rec.Code, rec.Body.String())
+	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 89 {
-		t.Fatalf("expected 89 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 91 {
+		t.Fatalf("expected 91 total MCP tools for full token, got %d", got)
 	}
 }
