@@ -79,7 +79,7 @@ const VALID_TABS: Record<V5Module, readonly string[]> = {
   clients: ["list", "bluetooth"] satisfies readonly ClientsSubTab[],
   hardware: ["ports", "radio"] satisfies readonly HardwareSubTab[],
   timeline: ["main"],
-  proxy: ["overview", "policy", "flows"] satisfies readonly ProxySubTab[],
+  proxy: ["overview", "policy", "flows", "mobile"] satisfies readonly ProxySubTab[],
   policy: ["zones", "unified", "device"] satisfies readonly PolicySubTab[],
   console: ["main"],
   speed: ["wan", "lan", "proxy"] satisfies readonly SpeedMode[],

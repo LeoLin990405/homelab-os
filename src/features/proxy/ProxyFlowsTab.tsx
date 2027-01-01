@@ -268,8 +268,9 @@ export function ProxyFlowsTab({
             onChange={onSubTabChange}
             options={[
               { id: "overview", label: tr("流向") },
-              { id: "policy", label: tr("策略与节点") },
-              { id: "flows", label: tr("实时连接") },
+              { id: "policy", label: tr("策略") },
+              { id: "flows", label: tr("连接") },
+              { id: "mobile", label: tr("手机") },
             ]}
           />
         </div>

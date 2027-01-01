@@ -738,6 +738,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		{"homelab_ai_assets_action", `{"action":"scan_fleet"}`},
 		{"homelab_pipeline_run", `{"dir":"~/projects/demo","dryRun":true}`},
 		{"homelab_flash_dispatch", `{"op":"status"}`},
+		{"homelab_mobile_shadowrocket_action", `{"op":"add_direct_domain","domain":"douban.com"}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -776,8 +777,12 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
 		t.Fatalf("read token calling homelab_pipeline_status failed: %d %s", rec.Code, rec.Body.String())
 	}
+	rec = callMCP(srv, readTok, http.MethodPost, hdrs, `{"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"homelab_mobile_shadowrocket_status","arguments":{"verify":false}}}`)
+	if rec.Code != http.StatusOK || bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
+		t.Fatalf("read token calling homelab_mobile_shadowrocket_status failed: %d %s", rec.Code, rec.Body.String())
+	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 87 {
-		t.Fatalf("expected 87 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 89 {
+		t.Fatalf("expected 89 total MCP tools for full token, got %d", got)
 	}
 }

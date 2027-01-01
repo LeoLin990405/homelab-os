@@ -182,6 +182,9 @@ func detectCapabilities(profiles []string) []string {
 	if findMemfwBin() != "" && findMemfwVaultDir() != "" {
 		caps = append(caps, "memfw")
 	}
+	if hasMobileShadowrocketCapability() {
+		caps = append(caps, "mobile")
+	}
 	caps = append(caps, "knowledge")
 	return caps
 }

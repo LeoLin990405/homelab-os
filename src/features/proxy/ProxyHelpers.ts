@@ -3,7 +3,7 @@ import { nodeProvider } from "../../engine/siteHints";
 import type { LiveFlow, NetworkSnapshot, ProxyGroup, RegionPool } from "../../types/network";
 import type { LiveTrafficAnalyticsResponse, TrafficAnalyticsWindow } from "../../engine/liveAdapter";
 
-export type ProxySubTab = "overview" | "policy" | "flows";
+export type ProxySubTab = "overview" | "policy" | "flows" | "mobile";
 
 export const POLICY_MODE_LABELS: Record<ProxyGroup["mode"], string> = {
   select: tr("手动"),

@@ -436,6 +436,41 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		},
 	},
+	{
+		scope: auth.ScopeRead, action: "mobile.shadowrocket_status", tier: "L0",
+		def: toolDef{
+			Name:        "homelab_mobile_shadowrocket_status",
+			Description: "Inspect Leo's iCloud Shadowrocket split-tunnel config, iPhone Wi-Fi uploader reachability, and run live 4-part verification (jsDelivr CN rulesets, private CN2 GIA DERP, AGY pure-TCP, static compatibility audit).",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"verify":    map[string]any{"type": "boolean", "description": "Run live network and static health verification checks (default false)."},
+					"phoneHost": map[string]any{"type": "string", "maxLength": 136, "description": "Optional iPhone Wi-Fi uploader host or host:port (default 8080)."},
+				},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true},
+		},
+	},
+	{
+		scope: auth.ScopeOps, action: "mobile.shadowrocket_action", tier: "L1",
+		def: toolDef{
+			Name:        "homelab_mobile_shadowrocket_action",
+			Description: "Manage iPhone Shadowrocket config: 1-click Wi-Fi push (with duplicate cleanup), clean duplicate uploads, or add/remove domestic DIRECT domains.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"op":        map[string]any{"type": "string", "enum": []string{"push_wifi", "clean_wifi_dups", "add_direct_domain", "remove_direct_domain"}},
+					"phoneHost": map[string]any{"type": "string", "maxLength": 136, "description": "iPhone Wi-Fi uploader host or host:port (required for Wi-Fi ops)."},
+					"domain":    map[string]any{"type": "string", "maxLength": 253, "description": "Domestic domain suffix to add/remove as DIRECT (e.g. douban.com)."},
+					"pushWifi":  map[string]any{"type": "boolean", "description": "Immediately push updated config over Wi-Fi after domain mutation."},
+				},
+				"required":             []string{"op"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {

@@ -8,6 +8,7 @@ import { flowTarget, windowTotals, type ProxySubTab } from "../../features/proxy
 import { ProxyOverviewTab } from "../../features/proxy/ProxyOverviewTab";
 import { ProxyPolicyTab } from "../../features/proxy/ProxyPolicyTab";
 import { ProxyFlowsTab } from "../../features/proxy/ProxyFlowsTab";
+import { ProxyMobileShadowrocketTab } from "../../features/proxy/ProxyMobileShadowrocketTab";
 
 export type { ProxySubTab };
 export { flowTarget, windowTotals };
@@ -95,6 +96,14 @@ export function ProxyV5({
     setFlowQuery(query);
     onSubTabChange("flows");
   };
+
+  if (subTab === "mobile") {
+    return (
+      <div role="tabpanel" aria-label={tr("手机分流")} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <ProxyMobileShadowrocketTab compact={compact} onSubTabChange={onSubTabChange} />
+      </div>
+    );
+  }
 
   if (subTab === "flows") {
     return (

@@ -30,6 +30,7 @@ export const MODULE_TABS: Record<V5Module, TopTabItem[]> = {
     { id: "overview", label: tr("全球流向") },
     { id: "policy", label: tr("分流策略") },
     { id: "flows", label: tr("实时连接") },
+    { id: "mobile", label: tr("手机分流") },
   ],
   policy: [
     { id: "zones", label: tr("安全域矩阵") },
