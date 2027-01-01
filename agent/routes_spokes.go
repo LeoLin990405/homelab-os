@@ -188,7 +188,7 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 		"hasK3s":    snap.K3s != nil,
 		"thermal":   len(snap.Thermal),
 		"ops":       len(snap.Ops),
-		"policy":    buildSpokePolicy(h.a.siteConfig()),
+		"policy":    buildLiveSpokePolicy(h.a),
 	})
 }
 
@@ -201,6 +201,22 @@ func normalizePolicyStrings(in []string) []string {
 		}
 	}
 	return out
+}
+
+func buildLiveSpokePolicy(a *Agent) model.SpokePolicy {
+	var site *config.SiteConfig
+	if a != nil {
+		site = a.siteConfig()
+	}
+	pol := buildSpokePolicy(site)
+	if a != nil {
+		st := globalPowerModeStore.get(a.life.cfg.DataDir, site)
+		pol.PowerMode = st.Mode
+		if st.Mode == PowerModeLowPower {
+			pol.LowPowerIntervalSec = 300
+		}
+	}
+	return pol
 }
 
 func buildSpokePolicy(site *config.SiteConfig) model.SpokePolicy {

@@ -395,15 +395,17 @@ type SpokeRouterClient struct {
 }
 
 type SpokePolicy struct {
-	BlockedHosts     []string                   `json:"blockedHosts,omitempty"`
-	AllowedEgoNodes  []string                   `json:"allowedEgoNodes,omitempty"`
-	NASProfiles      []string                   `json:"nasProfiles,omitempty"`
-	SSHNASHosts      []string                   `json:"sshNasHosts,omitempty"`
-	SweepHosts       []string                   `json:"sweepHosts,omitempty"`
-	SecondaryRouters []string                   `json:"secondaryRouters,omitempty"`
-	KnowledgeHost    string                     `json:"knowledgeHost,omitempty"`
-	ThermalDefault   string                     `json:"thermalDefault,omitempty"`
-	HostTargets      map[string]SpokeHostTarget `json:"hostTargets,omitempty"`
+	BlockedHosts        []string                   `json:"blockedHosts,omitempty"`
+	AllowedEgoNodes     []string                   `json:"allowedEgoNodes,omitempty"`
+	NASProfiles         []string                   `json:"nasProfiles,omitempty"`
+	SSHNASHosts         []string                   `json:"sshNasHosts,omitempty"`
+	SweepHosts          []string                   `json:"sweepHosts,omitempty"`
+	SecondaryRouters    []string                   `json:"secondaryRouters,omitempty"`
+	KnowledgeHost       string                     `json:"knowledgeHost,omitempty"`
+	ThermalDefault      string                     `json:"thermalDefault,omitempty"`
+	PowerMode           string                     `json:"powerMode,omitempty"`
+	LowPowerIntervalSec int                        `json:"lowPowerIntervalSec,omitempty"`
+	HostTargets         map[string]SpokeHostTarget `json:"hostTargets,omitempty"`
 }
 
 type SpokeStorageTier struct {

@@ -292,7 +292,7 @@ func (h servicesRoutes) handleV2SpokeHeartbeat(w http.ResponseWriter, r *http.Re
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
 		"ok":     true,
-		"policy": buildSpokePolicy(h.a.siteConfig()),
+		"policy": buildLiveSpokePolicy(h.a),
 	})
 }
 

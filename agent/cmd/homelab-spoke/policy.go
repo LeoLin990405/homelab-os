@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"homelab-agent/internal/model"
 )
@@ -69,8 +70,10 @@ func (s *spokePolicyStore) updateFromHub(p model.SpokePolicy) {
 		SSHNASHosts:      normalizeLowerSlice(p.SSHNASHosts),
 		SweepHosts:       normalizeLowerSlice(p.SweepHosts),
 		SecondaryRouters: normalizeLowerSlice(p.SecondaryRouters),
-		KnowledgeHost:    strings.TrimSpace(p.KnowledgeHost),
-		ThermalDefault:   strings.ToLower(strings.TrimSpace(p.ThermalDefault)),
+		KnowledgeHost:       strings.TrimSpace(p.KnowledgeHost),
+		ThermalDefault:      strings.ToLower(strings.TrimSpace(p.ThermalDefault)),
+		PowerMode:           strings.ToLower(strings.TrimSpace(p.PowerMode)),
+		LowPowerIntervalSec: p.LowPowerIntervalSec,
 	}
 	if len(merged.BlockedHosts) == 0 {
 		merged.BlockedHosts = append([]string(nil), s.envFallback.BlockedHosts...)
@@ -214,4 +217,46 @@ func (s *spokePolicyStore) thermalDefault(fallback string) string {
 		return h
 	}
 	return strings.ToLower(strings.TrimSpace(fallback))
+}
+
+func (s *spokePolicyStore) isLowPowerMode() bool {
+	s.mu.RLock()
+	mode := s.current.PowerMode
+	s.mu.RUnlock()
+	return mode == "low-power"
+}
+
+func (s *spokePolicyStore) effectiveSyncInterval(base time.Duration) time.Duration {
+	if base <= 0 {
+		base = 60 * time.Second
+	}
+	s.mu.RLock()
+	mode := s.current.PowerMode
+	sec := s.current.LowPowerIntervalSec
+	s.mu.RUnlock()
+	if mode != "low-power" {
+		return base
+	}
+	if sec < 120 {
+		sec = 300
+	}
+	lowDur := time.Duration(sec) * time.Second
+	if lowDur > base {
+		return lowDur
+	}
+	return base
+}
+
+func (s *spokePolicyStore) effectiveSweepTTL(base time.Duration) time.Duration {
+	if base <= 0 {
+		base = 3 * time.Minute
+	}
+	if !s.isLowPowerMode() {
+		return base
+	}
+	const lowPowerSweepTTL = 10 * time.Minute
+	if lowPowerSweepTTL > base {
+		return lowPowerSweepTTL
+	}
+	return base
 }

@@ -273,8 +273,9 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 	// Primary 24x7 Spoke (priority <= 15) periodically sweeps remote cluster hosts
 	// every 3 minutes so every OS machine has automatic live services, ports, and disk/RAM.
 	if c.Priority <= 15 {
+		sweepTTL := spokePolicy.effectiveSweepTTL(remoteHostsSweepTTL)
 		remoteHostsMu.Lock()
-		needSweep := len(remoteHostsData) == 0 || time.Since(remoteHostsLast) >= remoteHostsSweepTTL
+		needSweep := len(remoteHostsData) == 0 || time.Since(remoteHostsLast) >= sweepTTL
 		cached := append([]model.SpokeHostDetail(nil), remoteHostsData...)
 		remoteHostsMu.Unlock()
 		if needSweep {
@@ -295,10 +296,11 @@ func (c spokeConfig) buildSnapshot(ctx context.Context) model.SpokeSnapshot {
 		routerClients = collectSecondaryRouterClients(ctx, routers)
 	}
 
+	effInterval := spokePolicy.effectiveSyncInterval(c.Interval)
 	return model.SpokeSnapshot{
 		Source:        c.SpokeID,
 		UpdatedAt:     time.Now().UnixMilli(),
-		StaleAfterSec: max(180, int(c.Interval.Seconds())*3),
+		StaleAfterSec: max(180, int(effInterval.Seconds())*3),
 		NAS:           nas,
 		K3s:           k3s,
 		Thermal:       thermal,
@@ -474,14 +476,21 @@ func main() {
 	if err := cfg.pushSnapshot(ctx, client); err != nil {
 		log.Printf("[spoke] initial sync error: %v", err)
 	}
-	ticker := time.NewTicker(cfg.Interval)
-	defer ticker.Stop()
+	curInterval := spokePolicy.effectiveSyncInterval(cfg.Interval)
+	timer := time.NewTimer(curInterval)
+	defer timer.Stop()
 	for {
 		select {
-		case <-ticker.C:
+		case <-timer.C:
 			if err := cfg.pushSnapshot(ctx, client); err != nil {
 				log.Printf("[spoke] sync error: %v", err)
 			}
+			nextInterval := spokePolicy.effectiveSyncInterval(cfg.Interval)
+			if nextInterval != curInterval {
+				log.Printf("[spoke] adaptive telemetry interval switched: %v -> %v (lowPower=%v)", curInterval, nextInterval, spokePolicy.isLowPowerMode())
+				curInterval = nextInterval
+			}
+			timer.Reset(curInterval)
 		case <-ctx.Done():
 			log.Printf("[spoke] shutting down")
 			return
