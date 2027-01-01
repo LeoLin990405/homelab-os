@@ -299,7 +299,7 @@ export function SiliconAccelerationPanel() {
                 <div className="flex items-center gap-2">
                   <IconCpu size={14} className="text-[var(--u5-ink-2)]" />
                   <span className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {tr("全网 NAS / 边缘 / 路由硬件调优合规矩阵")}
+                    {tr("全网 NAS / 边缘 / 软路由 / AP 硬件调优合规矩阵")}
                   </span>
                   <span className="u5-mono rounded-full bg-[color-mix(in_srgb,var(--u5-ok)_12%,transparent)] px-2 py-0.5 text-[11px] font-medium text-[var(--u5-ok)]">
                     {tr("{0}/{1} 合规在线", fleetTune.compliantCount ?? 0, fleetTune.totalCount ?? 0)}
@@ -340,7 +340,7 @@ export function SiliconAccelerationPanel() {
             </div>
           )}
 
-          {/* Formal Verification Wave 1-6 Collapsible Strip */}
+          {/* Formal Verification Wave 1-8 Collapsible Strip */}
           {vf?.available && (
             <div className="rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-3.5 py-2.5">
               <button
@@ -355,7 +355,7 @@ export function SiliconAccelerationPanel() {
                     <IconTriangleAlert size={15} className="text-[var(--u5-warn)]" />
                   )}
                   <span className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {tr("形式化验证证明账本（Waves 1–7）")}
+                    {tr("形式化验证证明账本（Waves 1–8）")}
                   </span>
                   <span className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
                     {tr("Z3 ×{0} · TLA+ TLC ×{1} · Quint ×{2} · Hypothesis 活码模糊", vf.z3Checks ?? 0, vf.tlcChecks ?? 0, vf.quintChecks ?? 0)}

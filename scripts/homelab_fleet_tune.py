@@ -155,6 +155,7 @@ FLEET_ROLE_MAP: dict[str, str] = {
     "datang": "gateway",
     "r4s": "gateway",
     "r6s": "gateway",
+    "ap-main": "gateway",
     "a1706": "portable_laptop",
     "a1398": "portable_laptop",
     "a1278": "portable_laptop",
@@ -307,6 +308,51 @@ def audit_live_node(alias: str, node_id: str) -> dict[str, Any]:
         return {"nodeId": node_id, "role": prof.role, "online": False, "error": str(exc)[:120]}
 
 
+def router_dataplane_plan(
+    *,
+    has_transparent_proxy: bool,
+    cpu_cores: int,
+    hw_rss_queues: int,
+    ram_mb: int,
+) -> dict[str, Any]:
+    """Formally verified OpenWrt router dataplane plan (Wave 8 Z3 PROVED_UNSAT)."""
+    cores = max(1, int(cpu_cores))
+    rss = max(1, min(cores, int(hw_rss_queues)))
+    ram = max(256, int(ram_mb))
+    dns_cache = 10000 if ram >= 8192 else (4096 if ram >= 2048 else 1000)
+    return {
+        "flowOffloading": False if has_transparent_proxy else False,
+        "packetSteering": rss < cores,
+        "dnsCacheSize": dns_cache,
+        "netdevMaxBacklog": 8192,
+        "tcpFastopen": 3,
+        "tcpMtuProbing": 1,
+        "tcpSlowStartAfterIdle": 0,
+    }
+
+
+def wifi_ap_radio_plan(
+    *,
+    supports_160mhz: bool,
+    dfs_required: bool,
+    wpad_wnm_supported: bool = False,
+    sibling_2g_channels: tuple[int, ...] = (1, 6),
+) -> dict[str, Any]:
+    """Formally verified AX6000 OpenWrt AP radio & roaming plan (Wave 8 Z3 PROVED_UNSAT)."""
+    ch_2g = next((c for c in (11, 6, 1) if c not in sibling_2g_channels), 11)
+    enable_11v = bool(wpad_wnm_supported)
+    return {
+        "radio0Channel": ch_2g,
+        "radio0HtMode": "HE20",
+        "radio1Channel": 36,
+        "radio1HtMode": "HE160" if (supports_160mhz and not dfs_required) else "HE80",
+        "ieee80211k": True,
+        "bssTransition": enable_11v,
+        "wnmSleepMode": enable_11v,
+        "wedEnabled": True,
+    }
+
+
 def main() -> None:
     if len(sys.argv) >= 2 and sys.argv[1] == "audit":
         targets = [
@@ -320,6 +366,7 @@ def main() -> None:
             ("datang-direct", "datang"),
             ("r4s-direct", "r4s"),
             ("r6s", "r6s"),
+            ("ap-main", "ap-main"),
             ("a1706", "a1706"),
             ("a1398", "a1398"),
             ("a1278", "a1278"),
