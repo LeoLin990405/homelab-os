@@ -287,6 +287,29 @@ if platform.system() == "Darwin":
             out["diskIo"]["disk0"] = [rb, wb]
     except: pass
 else:
+    try:
+        with open("/proc/loadavg") as fh:
+            out["load1"] = round(float(fh.read().split()[0]), 2)
+    except: pass
+    try:
+        mi = {}
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if ":" in line:
+                    k, v = line.split(":", 1)
+                    mi[k.strip()] = int(v.strip().split()[0])
+        tot_kb = mi.get("MemTotal", 0)
+        avail_kb = mi.get("MemAvailable", mi.get("MemFree", 0))
+        if tot_kb > 0:
+            out["memTotalGb"] = round(tot_kb / (1024 * 1024), 1)
+            out["memUsedGb"] = round(max(0, tot_kb - avail_kb) / (1024 * 1024), 1)
+    except: pass
+    try:
+        import glob as _glob
+        for bp in sorted(_glob.glob("/sys/class/power_supply/BAT*/capacity")):
+            out["batteryPct"] = int(open(bp).read().strip())
+            break
+    except: pass
     if shutil.which("systemctl"):
         r = subprocess.run(["systemctl", "list-units", "--type=service", "--all", "--no-pager", "--no-legend"], capture_output=True, text=True, timeout=5)
         kws = ("k3s","docker","containerd","tailscale","sing-box","xray","mihomo","nginx","caddy","ssh","fleet","memfw","qmd","lancedb","postgres","redis","minio","node_exporter","prometheus","crossdesk","gitea","cloudflared","frp","hysteria","v2ray","smb","ollama","qdrant","vless","trojan")

@@ -416,6 +416,26 @@ var spokeTools = []spokeToolEntry{
 			Annotations: map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		},
 	},
+	{
+		scope: auth.ScopeOps, action: "pipeline.flash", tier: "L1",
+		def: toolDef{
+			Name:        "homelab_flash_dispatch",
+			Description: "Check readiness or dispatch prompts across Leo's 4 Omarchy domestic Flash AI workers (a1706/qwen3.8-flash, a1398/k3.2-flash, a1278/dsh, nucbox/MiniMax-M3.1-Flash), individually or concurrently (node='all') for 4-model comparison.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"op":         map[string]any{"type": "string", "enum": []string{"status", "run"}, "description": "status (probe all 4 workers) or run (dispatch prompt)."},
+					"node":       map[string]any{"type": "string", "maxLength": 64, "description": "Target node: all (default), a1706, a1398, a1278, nucbox, or comma-separated list."},
+					"prompt":     map[string]any{"type": "string", "maxLength": 4000, "description": "Prompt text (required when op=run)."},
+					"exec":       map[string]any{"type": "boolean", "description": "Allow remote command execution on target worker (default false = read-only plan mode)."},
+					"timeoutSec": map[string]any{"type": "integer", "minimum": 10, "maximum": 150, "description": "Per-node timeout in seconds (default 90)."},
+				},
+				"required":             []string{"op"},
+				"additionalProperties": false,
+			},
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
+		},
+	},
 }
 
 func findSpokeTool(name string) (spokeToolEntry, bool) {

@@ -737,6 +737,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		{"homelab_switch_action", `{"switchId":"mercury-switch-a","action":"refresh"}`},
 		{"homelab_ai_assets_action", `{"action":"scan_fleet"}`},
 		{"homelab_pipeline_run", `{"dir":"~/projects/demo","dryRun":true}`},
+		{"homelab_flash_dispatch", `{"op":"status"}`},
 	} {
 		rec = callMCP(srv, readTok, http.MethodPost, hdrs, fmt.Sprintf(`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":%q,"arguments":%s}}`, tc.name, tc.args))
 		if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"isError":true`)) {
@@ -776,7 +777,7 @@ func TestMCPFleetAndOpsScopeTools(t *testing.T) {
 		t.Fatalf("read token calling homelab_pipeline_status failed: %d %s", rec.Code, rec.Body.String())
 	}
 	fullTok := &auth.TokenInfo{ID: "tok_all", Name: "Full", Scopes: []string{auth.ScopeRead, auth.ScopeRegistryWrite, auth.ScopeOps}}
-	if got := len(listToolsForToken(fullTok)); got != 86 {
-		t.Fatalf("expected 86 total MCP tools for full token, got %d", got)
+	if got := len(listToolsForToken(fullTok)); got != 87 {
+		t.Fatalf("expected 87 total MCP tools for full token, got %d", got)
 	}
 }

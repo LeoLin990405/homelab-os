@@ -94,5 +94,44 @@ func pipelineSpecs() []ActionSpec {
 				return nil
 			},
 		},
+		{
+			Name:        "pipeline.flash",
+			Tier:        "L1",
+			Scope:       auth.ScopeOps,
+			Capability:  "pipeline",
+			Description: "Dispatch a prompt or check status across Leo's 4 Omarchy domestic Flash AI workers (a1706/qwen, a1398/kimi, a1278/dsh, nucbox/mcode)",
+			TimeoutSec:  180,
+			validate: func(args map[string]any) error {
+				op := strings.ToLower(strArg(args, "op"))
+				if op == "" {
+					op = "status"
+				}
+				if op != "status" && op != "run" {
+					return errors.New("op must be status or run")
+				}
+				if node := strings.ToLower(strArg(args, "node")); node != "" {
+					for _, part := range strings.Split(node, ",") {
+						switch strings.TrimSpace(part) {
+						case "all", "a1706", "a1398", "a1278", "nucbox":
+						default:
+							return errors.New("invalid flash node (allowed: all, a1706, a1398, a1278, nucbox)")
+						}
+					}
+				}
+				if op == "run" {
+					p := strArg(args, "prompt")
+					if p == "" || len(p) > 4000 {
+						return errors.New("prompt is required (1..4000 chars) when op=run")
+					}
+				}
+				if err := optionalBoolArg(args, "exec"); err != nil {
+					return err
+				}
+				if ts, ok := intArg(args, "timeoutSec"); ok && (ts < 10 || ts > 150) {
+					return errors.New("timeoutSec must be between 10 and 150")
+				}
+				return nil
+			},
+		},
 	}
 }

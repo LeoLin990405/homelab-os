@@ -238,6 +238,11 @@ func computeNodeMaxSlots(n computeNodeCapacity) int {
 	if !n.Online || n.Status == "hot" || n.Status == "offline" || n.Status == "standby" || n.Status == "unmonitored" || n.SpinningHDDs {
 		return 0
 	}
+	id := strings.ToLower(strings.TrimSpace(n.ID))
+	// Portable couch/ops laptop a1706: hard-locked to 0 CI slots so background builds never drain battery or overheat.
+	if id == "a1706" {
+		return 0
+	}
 	var slots int
 	switch {
 	case n.MemTotalGB < 3.0:
@@ -254,6 +259,10 @@ func computeNodeMaxSlots(n computeNodeCapacity) int {
 	// Interactive laptop/workstation protection: keep extra headroom when battery is present.
 	if n.BatteryPct != nil && slots > 2 {
 		slots = 2
+	}
+	// Older 2C4T ops/serial laptop a1278: cap at 1 light slot (never accept heavy multi-slot compiles).
+	if id == "a1278" && slots > 1 {
+		slots = 1
 	}
 	return slots
 }
@@ -461,6 +470,9 @@ func deriveCanAccept(n computeNodeCapacity, hr *NodeHeadroom) []string {
 	if n.SpinningHDDs {
 		return []string{"hdd_sleep_protected"}
 	}
+	if strings.EqualFold(strings.TrimSpace(n.ID), "a1706") {
+		return []string{"portable_protected"}
+	}
 	if hr.FreeSlots <= 0 {
 		return []string{"full"}
 	}
@@ -547,9 +559,15 @@ func pickBestNodeForTaskGuarded(
 				rank += 130
 			case "leo-01", "leo-02":
 				rank += 95
-			case "nucbox":
+			case "nucbox", "a1398":
 				rank -= 60
 			}
+		}
+		switch id {
+		case "a1398":
+			rank -= 30
+		case "a1278":
+			rank -= 90
 		}
 		if wantOS == "windows" && id == "n305" {
 			rank += 150

@@ -256,7 +256,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	timeout := 25 * time.Second
+	if req.Method == "tools/call" && len(req.Params) > 0 {
+		var tp struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(req.Params, &tp) == nil {
+			switch tp.Name {
+			case "homelab_pipeline_run", "homelab_flash_dispatch", "homelab_machine_upgrade":
+				timeout = 305 * time.Second
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	resp, respVer := s.dispatch(ctx, req, effVer, dec.Token)
 	status := httpStatusForRPC(isModernVersion(effVer) || isModernVersion(respVer), resp)

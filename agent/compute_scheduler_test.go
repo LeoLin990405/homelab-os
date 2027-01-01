@@ -529,3 +529,63 @@ func TestComputeSchedulerOSRoutingN305WindowsAndM5MacOS(t *testing.T) {
 		t.Fatalf("expected linux heavy task routed to leo-03, got host=%s err=%v", linuxTask.AssignedHost, err)
 	}
 }
+
+func TestComputeSchedulerOmarchyLaptopGuards(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	sched := &ComputeScheduler{nowFn: func() time.Time { return now }}
+	bat := 80
+	nodes := []computeNodeCapacity{
+		{
+			ID: "a1706", Name: "Omarchy A1706", OS: "linux", Online: true,
+			Cores: 4, MemTotalGB: 16, MemAvailGB: 12, Status: "idle", IdleScore: 95,
+			BatteryPct: &bat, Tools: []string{"git", "go", "python3"},
+		},
+		{
+			ID: "a1278", Name: "Omarchy A1278", OS: "linux", Online: true,
+			Cores: 4, MemTotalGB: 16, MemAvailGB: 12, Status: "idle", IdleScore: 90,
+			BatteryPct: &bat, Tools: []string{"git", "go", "python3"},
+		},
+		{
+			ID: "a1398", Name: "Omarchy A1398", OS: "linux", Online: true,
+			Cores: 8, MemTotalGB: 16, MemAvailGB: 12, Status: "idle", IdleScore: 90,
+			BatteryPct: &bat, Tools: []string{"git", "go", "python3"},
+		},
+		{
+			ID: "flash", Name: "全闪 NAS", OS: "linux", Online: true,
+			Cores: 8, MemTotalGB: 32, MemAvailGB: 24, Status: "idle", IdleScore: 80,
+			Tools: []string{"git", "go", "python3"},
+		},
+	}
+
+	enriched, _ := sched.EnrichNodesAndSnapshot(dir, nodes)
+	byID := map[string]computeNodeCapacity{}
+	for _, n := range enriched {
+		byID[n.ID] = n
+	}
+	if byID["a1706"].MaxSlots != 0 {
+		t.Fatalf("expected a1706 portable laptop hard-locked to 0 slots, got %d", byID["a1706"].MaxSlots)
+	}
+	if len(byID["a1706"].CanAccept) != 1 || byID["a1706"].CanAccept[0] != "portable_protected" {
+		t.Fatalf("expected a1706 canAccept=[portable_protected], got %v", byID["a1706"].CanAccept)
+	}
+	if byID["a1278"].MaxSlots != 1 {
+		t.Fatalf("expected a1278 capped at 1 light slot, got %d", byID["a1278"].MaxSlots)
+	}
+	// Heavy Linux build must pick flash over laptops a1398/a1278/a1706.
+	t1, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "heavy-linux", Weight: "heavy", NeedOS: "linux", NeedTools: []string{"go"},
+		SubmittedBy: "test", AutoClaim: true,
+	}, nodes)
+	if err != nil || t1.AssignedHost != "flash" {
+		t.Fatalf("expected flash over laptops for heavy linux, got host=%s err=%v", t1.AssignedHost, err)
+	}
+	// Even explicitly targeting a1706 cannot claim slots.
+	t2, _, err := sched.Submit(dir, TaskSubmitInput{
+		Title: "blocked-portable", Weight: "light", NeedOS: "linux", PreferredHost: "a1706",
+		SubmittedBy: "test", AutoClaim: true,
+	}, nodes)
+	if err != nil || t2.Status != "queued" {
+		t.Fatalf("expected a1706 preferred task queued (0 slots), got status=%s host=%s err=%v", t2.Status, t2.AssignedHost, err)
+	}
+}

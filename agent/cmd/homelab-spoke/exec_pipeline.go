@@ -40,7 +40,54 @@ func resolveConfinedHomeDir(raw string) (string, error) {
 	return resolved, nil
 }
 
+func (c spokeConfig) execFlashDispatch(ctx context.Context, args map[string]any) (any, error) {
+	bin := findHomeTool("bin/homelab-flash")
+	if bin == "" {
+		return nil, errors.New("homelab-flash CLI not installed on this spoke")
+	}
+	op := strings.ToLower(strField(args, "op"))
+	if op == "" {
+		op = "status"
+	}
+	var cmdArgs []string
+	switch op {
+	case "status":
+		cmdArgs = []string{"status", "--json"}
+	case "run":
+		node := strings.ToLower(strField(args, "node"))
+		if node == "" {
+			node = "all"
+		}
+		prompt := strField(args, "prompt")
+		if prompt == "" {
+			return nil, errors.New("prompt is required for flash run")
+		}
+		cmdArgs = []string{"run", "--node", node, "--json"}
+		if allowExec, ok := args["exec"].(bool); ok && allowExec {
+			cmdArgs = append(cmdArgs, "--exec")
+		}
+		if ts := int(numField(args, "timeoutSec")); ts >= 10 && ts <= 150 {
+			cmdArgs = append(cmdArgs, "--timeout", strconv.Itoa(ts))
+		}
+		cmdArgs = append(cmdArgs, "--", prompt)
+	default:
+		return nil, fmt.Errorf("unsupported flash op: %s", op)
+	}
+	out, runErr := nativeCmdRunner(ctx, bin, cmdArgs...)
+	var parsed map[string]any
+	if len(out) > 0 && json.Unmarshal(out, &parsed) == nil {
+		return parsed, nil
+	}
+	if runErr != nil {
+		return nil, runErr
+	}
+	return jsonOrRaw(out), nil
+}
+
 func (c spokeConfig) execPipelineAction(ctx context.Context, action string, args map[string]any) (any, error) {
+	if action == "pipeline.flash" {
+		return c.execFlashDispatch(ctx, args)
+	}
 	bin := findHomeTool("bin/homelab-pipeline")
 	if bin == "" {
 		return nil, errors.New("homelab-pipeline CLI not installed on this spoke")
