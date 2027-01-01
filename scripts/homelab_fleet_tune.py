@@ -353,6 +353,58 @@ def wifi_ap_radio_plan(
     }
 
 
+ELASTIC_SLEEP_ALLOWLIST: frozenset[str] = frozenset({"leo-01", "leo-02", "leo-03", "n305"})
+ALWAYS_ON_PROTECTED_NODES: frozenset[str] = frozenset({
+    "flash", "nucbox", "m4a", "m5", "ha500", "gen8", "xiaobao", "q2c", "xiaoma",
+    "n100", "datang", "r4s", "r6s", "ap-main", "ap-upstairs", "ap-downstairs",
+})
+
+
+def sleep_after_candidates(hosts: list[str]) -> list[str]:
+    """Formally verified Wave-9 SleepAfterGuard: only sleep standby_wakeable elastic nodes."""
+    out: list[str] = []
+    for h in sorted(set(hosts)):
+        hl = (h or "").strip().lower()
+        if hl in ELASTIC_SLEEP_ALLOWLIST and hl not in ALWAYS_ON_PROTECTED_NODES:
+            out.append(hl)
+    return out
+
+
+def validate_omlx_kv_and_envelope(
+    *,
+    scheme: str,
+    bits: float,
+    hot_cache_gb: float,
+    total_ram_gb: float,
+    pinned_gb: float,
+    omni_gb: float,
+    os_reserve_gb: float,
+    secondary_ttl_sec: int,
+) -> dict[str, Any]:
+    """Formally verified Wave-9 Apple Silicon oMLX KV & memory envelope policy."""
+    sc = (scheme or "").strip().lower()
+    valid_tq_bits = {2.0, 2.5, 3.0, 3.5, 4.0, 6.0, 8.0}
+    kv_ok = (
+        (sc == "affine8" and float(bits) == 8.0)
+        or (sc == "affine4" and float(bits) == 4.0)
+        or (sc == "turboquant" and float(bits) in valid_tq_bits)
+    )
+    wired_cap_gb = 0.75 * float(total_ram_gb)
+    hot_ok = 0.0 < float(hot_cache_gb) <= 0.25 * float(total_ram_gb)
+    total_resident_gb = float(pinned_gb) + float(omni_gb) + float(hot_cache_gb) + float(os_reserve_gb)
+    envelope_ok = total_resident_gb <= wired_cap_gb
+    ttl_ok = int(secondary_ttl_sec) > 0
+    return {
+        "ok": kv_ok and hot_ok and envelope_ok and ttl_ok,
+        "kvOk": kv_ok,
+        "hotCacheOk": hot_ok,
+        "envelopeOk": envelope_ok,
+        "ttlOk": ttl_ok,
+        "totalResidentGb": round(total_resident_gb, 2),
+        "wiredCapGb": round(wired_cap_gb, 2),
+    }
+
+
 def main() -> None:
     if len(sys.argv) >= 2 and sys.argv[1] == "audit":
         targets = [

@@ -36,6 +36,7 @@
     "verify_silicon_budget.py": ["--mode", "v2"],
     "verify_fleet_tuning.py": ["--mode", "v2"],
     "verify_tidal_scheduler.py": ["--mode", "v2"],
-    "verify_router_ap.py": ["--mode", "v2"]
+    "verify_router_ap.py": ["--mode", "v2"],
+    "verify_inference_pipeline.py": ["--mode", "v2"]
   }
 }
