@@ -101,6 +101,13 @@ var auditedWrites = map[string][2]string{
 	"/api/v1/speed-history":                {"变更测速历史记录", "info"},
 	"/api/v1/recovery":                     {"配置变更恢复操作", "warn"},
 	"/api/v1/auth/password":                {"修改管理密码", "notice"},
+	"/api/v2/workqueue/events":             {"写入事件库遥测", "info"},
+	"/api/v2/workqueue/jobs/enqueue":       {"高并发任务入队", "info"},
+	"/api/v2/workqueue/jobs/claim":         {"任务工作节点领单", "info"},
+	"/api/v2/workqueue/jobs/complete":      {"任务执行完成回执", "info"},
+	"/api/v2/workqueue/jobs/fail":          {"任务失败退避或入死信", "warn"},
+	"/api/v2/workqueue/jobs/replay":        {"死信队列一键重放", "notice"},
+	"/api/v2/workqueue/video-mode":         {"切换在线视频加速模式", "notice"},
 }
 
 type statusRecorder struct {

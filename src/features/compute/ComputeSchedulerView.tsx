@@ -24,6 +24,7 @@ import { ComputeOverviewStrip } from "./ComputeOverviewStrip";
 import { ComputeJobsPanel } from "./ComputeJobsPanel";
 import { ComputeTaskQueuePanel } from "./ComputeTaskQueuePanel";
 import { LocalModelsMonitorPanel } from "./LocalModelsMonitorPanel";
+import { WorkQueueMonitorPanel } from "./WorkQueueMonitorPanel";
 
 function formatCanAcceptLabel(canAccept?: string[]): string {
   if (!canAccept || canAccept.length === 0) return "";
@@ -440,6 +441,8 @@ export function ComputeSchedulerView({
         />
 
         <LocalModelsMonitorPanel />
+
+        <WorkQueueMonitorPanel />
 
         {capacity?.scheduler && (
           <ComputeTaskQueuePanel

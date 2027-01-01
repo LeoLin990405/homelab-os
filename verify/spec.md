@@ -54,3 +54,13 @@
 - **Explicit Assumptions**: `homelab-agent` observes live fleet telemetry within 60s; WoL magic packets reach L2 LAN segment; `/proc/diskstats` and `/proc/mdstat` reflect host block activity.
 - **Unverified Boundaries**: Physical ATX PSU / BIOS WoL reliability, external SSH sessions not reported in telemetry, and Go-to-Z3 semantic equivalence (mitigated via Go unit tests + `FuzzEvaluateElasticGovernor`).
 
+### Wave 14: Big-Tech High-Concurrency Event Store, 5-Lane Transactional WorkQueue & Online Video QoS
+- **Hard Invariants (Z3 `PROVED_UNSAT`, Quint + TLC `MODEL_CHECKED_EXHAUSTIVE`, Go `-race`)**:
+  - **WQ1 (Idempotency Uniqueness)**: Enqueuing with an existing `idempotency_key` deduplicates atomically via SQLite `UNIQUE` constraint (zero double execution).
+  - **WQ2 (Kleppmann Monotonic Fencing Token)**: Every `Claim` increments `fence_token`; stale workers with `worker_fence != cur_fence` are rejected (`409 Conflict` / `ErrStaleFenceToken`).
+  - **WQ3 (Bounded Backoff + Exact DLQ)**: Failures with `attempt >= max_attempts` transition cleanly to `dead_letter` (no infinite retry storm) and support operator `ReplayDLQ`.
+  - **WQ4 (Online Video Boost Preemption)**: While `VideoBoost` (or `L0_realtime`/`L1_video` job) is active, `L4_background` yields completely and `L3_batch` is capped at 1 concurrent job.
+  - **WQ5 (Per-Backend Circuit Breaker)**: After `threshold=3` consecutive failures, breaker opens for 30s and routes callers to fallback backend instead of stalling.
+- **Unverified Boundaries**: Downstream ISP/CDN bandwidth jitter during live 4K/8K streaming, SQLite fsync behavior across abrupt power cut on OpenWrt overlayfs (`synchronous=NORMAL` trade-off for throughput).
+
+
