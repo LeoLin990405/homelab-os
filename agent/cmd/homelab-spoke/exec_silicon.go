@@ -45,9 +45,11 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		vfInfo     map[string]any
 		fleetTune  map[string]any
 		tidalInfo  map[string]any
+		flashRerank map[string]any
+		nucboxMicro map[string]any
 	)
 
-	wg.Add(10)
+	wg.Add(12)
 	go func() {
 		defer recoverTask("silicon.m5")
 		defer wg.Done()
@@ -98,23 +100,69 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		defer wg.Done()
 		tidalInfo = probeTidalStatus(ctx)
 	}()
+	go func() {
+		defer recoverTask("silicon.flashrerank")
+		defer wg.Done()
+		flashRerank = probePeerHealthEndpoint(ctx, "flash", "18120")
+	}()
+	go func() {
+		defer recoverTask("silicon.nucboxmicro")
+		defer wg.Done()
+		nucboxMicro = probePeerHealthEndpoint(ctx, "nucbox", "18125")
+	}()
 	wg.Wait()
 
 	return map[string]any{
-		"ok":           true,
-		"checkedAt":    time.Now().UnixMilli(),
-		"verified":     verify,
-		"m5":           m5Info,
-		"m4a":          m4aInfo,
-		"nucbox":       nucboxInfo,
-		"flashQsv":     flashQSV,
-		"ha500Qsv":     ha500QSV,
-		"a1706Qsv":     a1706QSV,
-		"mediaIndex":   mediaInfo,
-		"verification": vfInfo,
-		"fleetTune":    fleetTune,
-		"tidal":        tidalInfo,
+		"ok":             true,
+		"checkedAt":      time.Now().UnixMilli(),
+		"verified":       verify,
+		"m5":             m5Info,
+		"m4a":            m4aInfo,
+		"nucbox":         nucboxInfo,
+		"flashQsv":       flashQSV,
+		"ha500Qsv":       ha500QSV,
+		"a1706Qsv":       a1706QSV,
+		"flashCpuRerank": flashRerank,
+		"nucboxCpuMicro": nucboxMicro,
+		"mediaIndex":     mediaInfo,
+		"verification":   vfInfo,
+		"fleetTune":      fleetTune,
+		"tidal":          tidalInfo,
 	}
+}
+
+func probePeerHealthEndpoint(ctx context.Context, needle, port string) map[string]any {
+	target := resolveTailscalePeerHostPort(ctx, needle, port)
+	out := map[string]any{"online": false, "host": target}
+	if target == "" {
+		out["error"] = needle + " host not resolved"
+		return out
+	}
+	url := "http://" + target + "/health"
+	out["url"] = url
+	client := directSiliconHTTPClient(4 * time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		out["error"] = err.Error()
+		return out
+	}
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		out["error"] = needle + ":" + port + " 不可达"
+		return out
+	}
+	defer resp.Body.Close()
+	out["latencyMs"] = time.Since(start).Milliseconds()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
+	var doc map[string]any
+	if err := json.Unmarshal(body, &doc); err != nil {
+		out["error"] = "invalid health JSON"
+		return out
+	}
+	out["online"] = resp.StatusCode == http.StatusOK
+	out["health"] = doc
+	return out
 }
 
 func probeM5Silicon(ctx context.Context) map[string]any {

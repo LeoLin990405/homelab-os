@@ -71,6 +71,47 @@ export interface SiliconStatusResponse {
   flashQsv?: SiliconStatusResponse["nucbox"];
   ha500Qsv?: SiliconStatusResponse["nucbox"];
   a1706Qsv?: SiliconStatusResponse["nucbox"];
+  flashCpuRerank?: {
+    online?: boolean;
+    host?: string;
+    latencyMs?: number;
+    error?: string;
+    health?: {
+      model?: string;
+      backendOnline?: boolean;
+      rerankCalls?: number;
+      lastRerankMs?: number;
+      cache?: {
+        entries: number;
+        maxEntries: number;
+        usedBytes: number;
+        maxBytes: number;
+        hits: number;
+        misses: number;
+        hitRate: number;
+        evictions: number;
+      };
+    };
+  };
+  nucboxCpuMicro?: {
+    online?: boolean;
+    host?: string;
+    latencyMs?: number;
+    error?: string;
+    health?: {
+      ocrEngine?: string;
+      llmOnline?: boolean;
+      llmModels?: string[];
+      defaultModel?: string;
+      stats?: {
+        ocr_calls?: number;
+        last_ocr_ms?: number;
+        llm_calls?: number;
+        last_llm_tps?: number;
+        last_llm_ms?: number;
+      };
+    };
+  };
   tidal?: {
     available?: boolean;
     checkedAt?: number;

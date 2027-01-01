@@ -99,6 +99,8 @@ export function SiliconAccelerationPanel() {
   const flashQsv = data?.flashQsv;
   const ha500Qsv = data?.ha500Qsv;
   const a1706Qsv = data?.a1706Qsv;
+  const flashRerank = data?.flashCpuRerank;
+  const nucMicro = data?.nucboxCpuMicro;
   const tidal = data?.tidal;
   const fleetTune = data?.fleetTune;
   const mediaIdx = data?.mediaIndex?.index;
@@ -289,6 +291,53 @@ export function SiliconAccelerationPanel() {
             </div>
           </div>
 
+          {/* CPU Micro-Model & Distributed Memory Tier Strip */}
+          {(flashRerank || nucMicro) && (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="flex flex-col gap-2 rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                    {tr("Flash 同机 CPU 精排 + 内存语义缓存 (:18120)")}
+                  </span>
+                  <span className={`u5-mono text-[11px] font-medium ${flashRerank?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}>
+                    {flashRerank?.online ? tr("在线 {0}ms", flashRerank.latencyMs ?? 0) : tr("离线")}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <FeatureChip label="bge-reranker-v2-m3 Q8" active={Boolean(flashRerank?.health?.backendOnline)} />
+                  <FeatureChip label="llama.cpp AVX2 4t" active={Boolean(flashRerank?.health?.backendOnline)} />
+                  <FeatureChip label="512MB RAM LRU Cache" active={Boolean(flashRerank?.online)} />
+                </div>
+                <div className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
+                  {flashRerank?.health?.cache
+                    ? tr("精排 {0} 次（最近 {1}ms）· 内存缓存 {2}/{3} 条（命中率 {4}%）", flashRerank.health.rerankCalls ?? 0, flashRerank.health.lastRerankMs ?? 0, flashRerank.health.cache.entries, flashRerank.health.cache.maxEntries, Math.round((flashRerank.health.cache.hitRate ?? 0) * 100))
+                    : tr("贴近 Qdrant / LanceDB 同机精排，零跨网搬运与零 NVMe 写磨损")}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
+                    {tr("NucBox 24×7 CPU 微模型 + RapidOCR (:18125)")}
+                  </span>
+                  <span className={`u5-mono text-[11px] font-medium ${nucMicro?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}>
+                    {nucMicro?.online ? tr("在线 {0}ms", nucMicro.latencyMs ?? 0) : tr("离线")}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <FeatureChip label={nucMicro?.health?.defaultModel ?? "qwen2.5:0.5b"} active={Boolean(nucMicro?.health?.llmOnline)} />
+                  <FeatureChip label="RapidOCR ONNX CPU" active={Boolean(nucMicro?.online)} />
+                  <FeatureChip label="0% 占 M5/M4a 显存" active={Boolean(nucMicro?.online)} />
+                </div>
+                <div className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
+                  {nucMicro?.health?.stats
+                    ? tr("微推理 {0} 次（{1} tok/s）· CPU OCR {2} 次（最近 {3}ms）", nucMicro.health.stats.llm_calls ?? 0, nucMicro.health.stats.last_llm_tps ?? 0, nucMicro.health.stats.ocr_calls ?? 0, nucMicro.health.stats.last_ocr_ms ?? 0)
+                    : tr("Intel N100 13G 空闲内存承接日志分类、摘要与轻量印刷 OCR")}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Fleet Hardware & NAS Storage Tuning Compliance Matrix */}
           {fleetTune?.available && fleetTune.nodes && fleetTune.nodes.length > 0 && (
             <div className="rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-3.5 py-2.5">
@@ -341,7 +390,7 @@ export function SiliconAccelerationPanel() {
             </div>
           )}
 
-          {/* Formal Verification Wave 1-11 Collapsible Strip */}
+          {/* Formal Verification Wave 1-12 Collapsible Strip */}
           {vf?.available && (
             <div className="rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] px-3.5 py-2.5">
               <button
@@ -356,7 +405,7 @@ export function SiliconAccelerationPanel() {
                     <IconTriangleAlert size={15} className="text-[var(--u5-warn)]" />
                   )}
                   <span className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {tr("形式化验证证明账本（Waves 1–11）")}
+                    {tr("形式化验证证明账本（Waves 1–12）")}
                   </span>
                   <span className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
                     {tr("Z3 ×{0} · TLA+ TLC ×{1} · Quint ×{2} · Hypothesis 活码模糊", vf.z3Checks ?? 0, vf.tlcChecks ?? 0, vf.quintChecks ?? 0)}

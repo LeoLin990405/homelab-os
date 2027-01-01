@@ -39,6 +39,7 @@
     "verify_router_ap.py": ["--mode", "v2"],
     "verify_inference_pipeline.py": ["--mode", "v2"],
     "verify_ane_burst.py": ["--mode", "v2"],
-    "verify_decoupling_parity.py": ["--mode", "v2"]
+    "verify_decoupling_parity.py": ["--mode", "v2"],
+    "verify_cpu_micro_tier.py": ["--mode", "v2"]
   }
 }
