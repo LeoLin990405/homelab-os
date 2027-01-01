@@ -11,7 +11,8 @@
     "compute_lease_v1.qnt",
     "dns_incidents_v1.qnt",
     "silicon_pool_v1.qnt",
-    "tidal_scheduler_v1.qnt"
+    "tidal_scheduler_v1.qnt",
+    "elastic_governor_v1.qnt"
   ],
   "quint_invariants": {
     "policy_zbf_v1.qnt": ["invAll"],
@@ -23,7 +24,9 @@
     "silicon_pool_v1.qnt": ["invAll"],
     "silicon_pool_v2.qnt": ["invAll"],
     "tidal_scheduler_v1.qnt": ["invAll"],
-    "tidal_scheduler_v2.qnt": ["invAll"]
+    "tidal_scheduler_v2.qnt": ["invAll"],
+    "elastic_governor_v1.qnt": ["invAll"],
+    "elastic_governor_v2.qnt": ["invAll"]
   },
   "script_args": {
     "verify_models_scheduler.py": ["--mode", "v2"],
@@ -40,6 +43,7 @@
     "verify_inference_pipeline.py": ["--mode", "v2"],
     "verify_ane_burst.py": ["--mode", "v2"],
     "verify_decoupling_parity.py": ["--mode", "v2"],
-    "verify_cpu_micro_tier.py": ["--mode", "v2"]
+    "verify_cpu_micro_tier.py": ["--mode", "v2"],
+    "verify_elastic_governor.py": ["--mode", "v2"]
   }
 }

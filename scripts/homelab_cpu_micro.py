@@ -9,18 +9,53 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import json
 import math
 import os
+import subprocess
 import tempfile
 import threading
 import time
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 MAX_MICRO_TOKENS = 512
 MAX_OCR_IMAGE_BYTES = 12 * 1024 * 1024
+BOOST_TOOL = "/usr/local/bin/nucbox-cpu-boost"
+
+
+@contextlib.contextmanager
+def on_demand_boost(lease_id: str, pct: int = 95, ttl: int = 90) -> Iterator[None]:
+    """Unlock N100 3.4GHz turbo during active micro-LLM / OCR requests, return to 800MHz ECO on exit."""
+    acquired = False
+    if os.path.exists(BOOST_TOOL):
+        try:
+            r = subprocess.run(
+                ["sudo", "-n", BOOST_TOOL, "acquire", lease_id, "--ttl", str(ttl), "--pct", str(pct), "--reason", "cpu-micro"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3.0,
+                check=False,
+            )
+            acquired = r.returncode == 0
+        except Exception:
+            acquired = False
+    try:
+        yield
+    finally:
+        if acquired:
+            try:
+                subprocess.run(
+                    ["sudo", "-n", BOOST_TOOL, "release", lease_id],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3.0,
+                    check=False,
+                )
+            except Exception:
+                pass
 
 
 def clamp_micro_params(max_tokens: Any, temperature: Any, image_bytes: int = 0) -> dict[str, Any]:
@@ -92,8 +127,9 @@ def run_server(host: str, port: int, ollama_url: str, default_model: str) -> Non
             tf.write(raw)
             p = Path(tf.name)
         t0 = time.perf_counter()
+        lease_id = f"ocr-{threading.get_ident()}-{int(time.time() * 1000) % 100000}"
         try:
-            with ocr_lock:
+            with on_demand_boost(lease_id, pct=95, ttl=120), ocr_lock:
                 res, _ = ocr_engine(str(p))
             lines = [str(item[1]).strip() for item in (res or []) if len(item) >= 2 and str(item[1]).strip()]
             ms = round((time.perf_counter() - t0) * 1000, 1)
@@ -123,6 +159,7 @@ def run_server(host: str, port: int, ollama_url: str, default_model: str) -> Non
             "stream": False,
         }
         t0 = time.perf_counter()
+        lease_id = f"llm-{threading.get_ident()}-{int(time.time() * 1000) % 100000}"
         req = urllib.request.Request(
             f"{base_ollama}/v1/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
@@ -130,8 +167,9 @@ def run_server(host: str, port: int, ollama_url: str, default_model: str) -> Non
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=60.0) as r:
-                out = json.loads(r.read().decode("utf-8"))
+            with on_demand_boost(lease_id, pct=95, ttl=90):
+                with urllib.request.urlopen(req, timeout=60.0) as r:
+                    out = json.loads(r.read().decode("utf-8"))
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"local cpu llm backend error: {exc}") from exc
         wall_s = max(0.001, time.perf_counter() - t0)

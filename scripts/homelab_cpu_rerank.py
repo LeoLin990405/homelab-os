@@ -10,15 +10,51 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import hashlib
 import json
 import math
 import os
+import subprocess
 import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Iterator
+
+BOOST_TOOL = "/usr/local/bin/flash-cpu-boost"
+
+
+@contextlib.contextmanager
+def on_demand_boost(lease_id: str, pct: int = 90, ttl: int = 60) -> Iterator[None]:
+    """Acquire thermal-guarded on-demand CPU turbo for the request, release immediately on exit."""
+    acquired = False
+    if os.path.exists(BOOST_TOOL):
+        try:
+            r = subprocess.run(
+                ["sudo", "-n", BOOST_TOOL, "acquire", lease_id, "--ttl", str(ttl), "--pct", str(pct), "--reason", "cpu-rerank"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3.0,
+                check=False,
+            )
+            acquired = r.returncode == 0
+        except Exception:
+            acquired = False
+    try:
+        yield
+    finally:
+        if acquired:
+            try:
+                subprocess.run(
+                    ["sudo", "-n", BOOST_TOOL, "release", lease_id],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3.0,
+                    check=False,
+                )
+            except Exception:
+                pass
 
 
 class BoundedRamCache:
@@ -212,15 +248,17 @@ def main() -> None:
                     return
                 t0 = time.perf_counter()
                 engine = "llama.cpp-cpu-avx2"
+                lease_id = f"rerank-{threading.get_ident()}-{int(time.time() * 1000) % 100000}"
                 try:
-                    req = urllib.request.Request(
-                        f"{llama_url}/v1/rerank",
-                        data=json.dumps({"model": metrics["model"], "query": query, "documents": docs, "top_n": top_n}).encode("utf-8"),
-                        headers={"Content-Type": "application/json"},
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(req, timeout=30.0) as r:
-                        resp = json.loads(r.read().decode("utf-8"))
+                    with on_demand_boost(lease_id, pct=90, ttl=60):
+                        req = urllib.request.Request(
+                            f"{llama_url}/v1/rerank",
+                            data=json.dumps({"model": metrics["model"], "query": query, "documents": docs, "top_n": top_n}).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req, timeout=30.0) as r:
+                            resp = json.loads(r.read().decode("utf-8"))
                     results = normalize_rerank_results(resp.get("results") or [], docs, top_n=top_n)
                     metrics["backend_online"] = True
                 except Exception:

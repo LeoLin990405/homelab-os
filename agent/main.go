@@ -192,6 +192,7 @@ func main() {
 		log.Fatalf("router resource protection: %v", err)
 	}
 	agent := NewAgent(cfg)
+	startElasticGovernorLoop(agent)
 	if installedRouter {
 		agent.startWorker(func() {
 			for agent.life.ctx.Err() == nil {

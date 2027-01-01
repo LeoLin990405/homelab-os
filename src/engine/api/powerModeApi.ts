@@ -65,3 +65,58 @@ export function fetchPowerMode(refresh = false): Promise<PowerModeResponse> {
 export function applyPowerMode(mode: GlobalPowerMode, confirm: boolean): Promise<PowerModeResponse> {
   return httpPost<PowerModeResponse>("/api/v2/power-mode/apply", { mode, confirm });
 }
+
+export interface ElasticPolicy {
+  enabled: boolean;
+  autoWake: boolean;
+  autoSleep: boolean;
+  autoMacEco: boolean;
+  idleGraceSec: number;
+  minAwakeSec: number;
+  wakeCooldownSec: number;
+  idleLoadMax: number;
+  thermalAbortC: number;
+  nvmeAbortC: number;
+  maxConcurrentWake: number;
+  pinnedNodes?: string[];
+}
+
+export interface ElasticNodeDecision {
+  id: string;
+  name?: string;
+  action: string;
+  reason: string;
+  idleCountdownSec: number;
+  protected: boolean;
+  online: boolean;
+  activeLeases: number;
+}
+
+export interface ElasticGovernorEvent {
+  timestamp: number;
+  nodeId: string;
+  action: string;
+  status: string;
+  detail?: string;
+}
+
+export interface ElasticGovernorResponse {
+  ok: boolean;
+  policy: ElasticPolicy;
+  lastTickAt?: number;
+  plan: {
+    wakeNodes: string[];
+    sleepNodes: string[];
+    clockTargets: Record<string, string>;
+    decisions: ElasticNodeDecision[];
+  };
+  events: ElasticGovernorEvent[];
+}
+
+export function fetchElasticGovernor(): Promise<ElasticGovernorResponse> {
+  return httpGet<ElasticGovernorResponse>("/api/v2/elastic-governor");
+}
+
+export function updateElasticGovernorPolicy(policy: ElasticPolicy): Promise<ElasticGovernorResponse> {
+  return httpPost<ElasticGovernorResponse>("/api/v2/elastic-governor/config", { ...policy });
+}

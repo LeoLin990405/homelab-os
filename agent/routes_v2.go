@@ -64,6 +64,8 @@ func (h servicesRoutes) registerV2(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v2/energy/config", h.handleV2EnergyConfig)
 	mux.HandleFunc("/api/v2/power-mode", h.handleV2PowerMode)
 	mux.HandleFunc("/api/v2/power-mode/apply", h.handleV2PowerModeApply)
+	mux.HandleFunc("/api/v2/elastic-governor", h.handleV2ElasticGovernor)
+	mux.HandleFunc("/api/v2/elastic-governor/config", h.handleV2ElasticGovernorConfig)
 	mux.HandleFunc("/api/v2/incidents", h.handleV2Incidents)
 	mux.HandleFunc("/api/v2/incidents/report", h.handleV2IncidentReport)
 	mux.HandleFunc("/api/v2/incidents/claim", h.handleV2IncidentClaim)

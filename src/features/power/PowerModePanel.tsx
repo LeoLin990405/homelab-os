@@ -2,28 +2,51 @@ import { useCallback, useEffect, useState } from "react";
 import { tr } from "../../i18n/index.ts";
 import {
   applyPowerMode,
+  fetchElasticGovernor,
   fetchPowerMode,
+  updateElasticGovernorPolicy,
+  type ElasticGovernorResponse,
+  type ElasticPolicy,
   type GlobalPowerMode,
   type PowerModeResponse,
 } from "../../engine/api/powerModeApi";
 
 export function PowerModePanel() {
   const [data, setData] = useState<PowerModeResponse | null>(null);
+  const [gov, setGov] = useState<ElasticGovernorResponse | null>(null);
   const [armedMode, setArmedMode] = useState<GlobalPowerMode | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [govBusy, setGovBusy] = useState(false);
   const [err, setErr] = useState("");
 
   const load = useCallback(async (refresh = false) => {
     try {
-      const res = await fetchPowerMode(refresh);
+      const [res, g] = await Promise.all([
+        fetchPowerMode(refresh),
+        fetchElasticGovernor().catch(() => null),
+      ]);
       setData(res);
+      if (g?.ok) setGov(g);
       setErr("");
     } catch (e) {
       setErr(e instanceof Error ? e.message : tr("读取全网电源模式失败"));
     }
   }, []);
+
+  const toggleGovField = async (patch: Partial<ElasticPolicy>) => {
+    if (!gov) return;
+    setGovBusy(true);
+    try {
+      const next = await updateElasticGovernorPolicy({ ...gov.policy, ...patch });
+      if (next?.ok) setGov(next);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : tr("更新弹性自治策略失败"));
+    } finally {
+      setGovBusy(false);
+    }
+  };
 
   useEffect(() => {
     void load(false);
@@ -98,6 +121,13 @@ export function PowerModePanel() {
           {data.hddTotal > 0 && (
             <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
               {tr("机械休眠")} <strong className="font-medium text-[var(--u5-ink)]">{data.hddStandby}/{data.hddTotal}</strong>
+            </span>
+          )}
+
+          {gov?.ok && (
+            <span className="u5-mono inline-flex items-center gap-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
+              <span className={`h-1.5 w-1.5 rounded-full ${gov.policy.enabled ? "bg-[var(--u5-ok)]" : "bg-[var(--u5-ink-3)]"}`} />
+              {gov.policy.enabled ? tr("弹性自治运行中") : tr("弹性自治已暂停")}
             </span>
           )}
         </button>
@@ -197,6 +227,61 @@ export function PowerModePanel() {
                     : tr("切换流水 ({0}{1})", data.lastRun!.length, stepErrors > 0 ? ` · ${stepErrors} ${tr("异常")}` : "")}
                 </button>
               )}
+            </div>
+          )}
+
+          {gov?.ok && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--u5-hairline)] pt-2.5 text-[length:var(--u5-fs-xs)]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[var(--u5-ink-2)]">
+                <span className="font-medium text-[var(--u5-ink)]">{tr("弹性潮汐自治")}</span>
+                <span className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
+                  {tr("空闲 {0}m 关机 · 防抖 {1}m · 温度红线 {2}°C / NVMe {3}°C",
+                    Math.round(gov.policy.idleGraceSec / 60),
+                    Math.round(gov.policy.minAwakeSec / 60),
+                    Math.round(gov.policy.thermalAbortC),
+                    Math.round(gov.policy.nvmeAbortC),
+                  )}
+                </span>
+                {gov.plan.decisions.filter((d) => d.idleCountdownSec > 0).map((d) => (
+                  <span key={d.id} className="u5-mono text-[11px] text-[var(--u5-ink-2)]">
+                    {d.name || d.id}: {Math.ceil(d.idleCountdownSec / 60)}m → {tr("待休眠")}
+                  </span>
+                ))}
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={govBusy}
+                  onClick={() => void toggleGovField({ autoWake: !gov.policy.autoWake })}
+                  className={`rounded-[var(--u5-r-xs)] border px-2 py-0.5 text-[11px] transition-colors ${
+                    gov.policy.autoWake
+                      ? "border-[var(--u5-ink)] bg-[var(--u5-ink)] text-[var(--u5-surface)]"
+                      : "border-[var(--u5-border)] text-[var(--u5-ink-3)] hover:text-[var(--u5-ink)]"
+                  }`}
+                >
+                  {tr("高并发唤醒")}
+                </button>
+                <button
+                  type="button"
+                  disabled={govBusy}
+                  onClick={() => void toggleGovField({ autoSleep: !gov.policy.autoSleep })}
+                  className={`rounded-[var(--u5-r-xs)] border px-2 py-0.5 text-[11px] transition-colors ${
+                    gov.policy.autoSleep
+                      ? "border-[var(--u5-ink)] bg-[var(--u5-ink)] text-[var(--u5-surface)]"
+                      : "border-[var(--u5-border)] text-[var(--u5-ink-3)] hover:text-[var(--u5-ink)]"
+                  }`}
+                >
+                  {tr("空闲自动关机")}
+                </button>
+                <button
+                  type="button"
+                  disabled={govBusy}
+                  onClick={() => void toggleGovField({ enabled: !gov.policy.enabled })}
+                  className="rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] px-2 py-0.5 text-[11px] text-[var(--u5-ink-2)] hover:text-[var(--u5-ink)]"
+                >
+                  {gov.policy.enabled ? tr("暂停自治") : tr("恢复自治")}
+                </button>
+              </div>
             </div>
           )}
 

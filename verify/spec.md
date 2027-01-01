@@ -42,3 +42,15 @@
 - **Cross-language model-to-code equivalence**: Go/JS modules are modeled in Z3/Quint/TLC and welded via native `go test -race` / `node --test` regressions (only `~/bin/homelab-cooler` and the 84-tool Go MCP catalog are directly imported/parsed by Python Hypothesis).
 - **Physical OS / BLE / network partition behavior**: TLC proves protocol logic, not Bluetooth packet loss, kernel OOM killer timing, or OpenWrt `tc`/`nft` binary bugs (backed by `guardian` watchdog and root `homelab-fanctl` daemon).
 - **Empirical AI recall & UX quality**: Formal proofs guarantee scoring axioms (monotonicity, tie-symmetry, zero-match safety, finite bounds), NOT corpus-level NDCG/Recall@k — those belong to EDD frozen benchmarks and live visual Ego-lite checks.
+
+### Wave 13: Elastic Full-Fleet Governor, Thermal-Safe Boost & Noise-Tolerant HDD Standby
+- **Hard Invariants (Z3 `PROVED_UNSAT`, Quint + TLC `MODEL_CHECKED_EXHAUSTIVE`, Hypothesis `FUZZED_ZERO_VIOLATIONS`)**:
+  - **E1 (Protected 24×7 Safety)**: Essential nodes, `always-on` nodes, `nucbox` (24×7 micro-AI), `m4a` (24×7 ASR/spoke), `flash` (NVMe retrieval), and user-pinned nodes are NEVER added to `SleepNodes`.
+  - **E2 (Busy/Interactive Safety)**: No elastic node with `activeLeases > 0`, pending OS queue, `interactiveSessions > 0`, or `load1 >= idleLoadMax` (or non-finite `NaN/Inf`) is ever auto-slept.
+  - **E3 (Anti-Flap Hysteresis)**: Auto-sleep requires `awakeSec >= minAwakeSec` (>=180s, default 600s), `idleSec >= idleGraceSec` (>=180s, default 900s), and `sinceLastWakeSec >= wakeCooldownSec` (>=60s, default 300s).
+  - **E4 (Thermal Boost Ceiling)**: On `flash` and `nucbox`, CPU `>= 82.0°C` or NVMe `>= 72.0°C` (or `NaN/Inf`) forces `no_turbo=1` (`eco_throttle`), overriding active boost leases.
+  - **E5 (Bounded High-Concurrency Scale-Up)**: `0 <= len(WakeNodes) <= maxConcurrentWake <= 4`, and `WakeNodes` is empty whenever `alwaysOnFree > 0` or `queued == 0`.
+  - **H1–H2 (HDD Noise-Tolerant Standby)**: Never spins down when `write_delta > 0`, RAID `md_busy`, counter wrap, or `read_delta > 32 sectors/min`; reaches `standby` through fnOS `trim_storage` 8-sector/4-min metadata reads (`dw=0, dr=8, elapsed>=300s`).
+- **Explicit Assumptions**: `homelab-agent` observes live fleet telemetry within 60s; WoL magic packets reach L2 LAN segment; `/proc/diskstats` and `/proc/mdstat` reflect host block activity.
+- **Unverified Boundaries**: Physical ATX PSU / BIOS WoL reliability, external SSH sessions not reported in telemetry, and Go-to-Z3 semantic equivalence (mitigated via Go unit tests + `FuzzEvaluateElasticGovernor`).
+
