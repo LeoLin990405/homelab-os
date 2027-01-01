@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"homelab-agent/internal/auth"
 	"homelab-agent/internal/httpx"
+	"homelab-agent/internal/workqueue"
 	"homelab-agent/internal/mcp"
 	"homelab-agent/internal/registry"
 )
@@ -89,6 +91,17 @@ func (h servicesRoutes) handleV2ModelsRoute(w http.ResponseWriter, r *http.Reque
 		"decision": dec.Decision,
 		"nodeId":   selectedNode,
 		"caller":   req.CallerApp,
+	})
+	wqLane := workqueue.LaneInteractive
+	if dec.Lane == "decision" || dec.Lane == "voice_dictation" || dec.Lane == "omni_realtime" {
+		wqLane = workqueue.LaneRealtime
+	} else if dec.Lane == "light_background" {
+		wqLane = workqueue.LaneBackground
+	}
+	emitWorkQueueEventBestEffort(r.Context(), h.a, workqueue.Event{
+		Lane: wqLane, App: firstNonEmptyStr(req.CallerApp, "model-router"), Kind: "route.decision",
+		NodeID: selectedNode, OK: dec.Selected != nil,
+		Summary: fmt.Sprintf("模型分流 [%s] → %s (%s)", dec.Lane, firstNonEmptyStr(selectedNode, "fallback"), dec.Decision),
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, dec)

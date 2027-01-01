@@ -17,6 +17,7 @@ import (
 	"homelab-agent/internal/config"
 	"homelab-agent/internal/fleettune"
 	"homelab-agent/internal/httpx"
+	"homelab-agent/internal/workqueue"
 )
 
 type ElasticGovernorEvent struct {
@@ -334,6 +335,10 @@ func RunElasticGovernorTick(ctx context.Context, a *Agent, now time.Time) fleett
 		})
 		globalElasticGovernor.mu.Unlock()
 		a.recordAudit("operation", "notice", "弹性自治唤醒 "+id, map[string]string{"action": "wake", "node": id})
+		emitWorkQueueEventBestEffort(ctx, a, workqueue.Event{
+			Lane: workqueue.LaneBackground, App: "elastic-governor", Kind: "elastic.wake",
+			NodeID: id, OK: true, Summary: "高并发队列饱和，自动 WoL 唤醒弹性节点 " + id,
+		})
 	}
 
 	// 2. Gracefully sleep sustained-idle elastic S3/S5 nodes.
@@ -354,6 +359,10 @@ func RunElasticGovernorTick(ctx context.Context, a *Agent, now time.Time) fleett
 			ev.Detail = err.Error()
 		} else {
 			a.recordAudit("operation", "notice", "弹性自治空闲休眠 "+id, map[string]string{"action": sm, "node": id})
+			emitWorkQueueEventBestEffort(ctx, a, workqueue.Event{
+				Lane: workqueue.LaneBackground, App: "elastic-governor", Kind: "elastic.sleep",
+				NodeID: id, OK: true, Summary: "持续空闲达标，自动优雅休眠弹性节点 " + id + " (" + sm + ")",
+			})
 		}
 		globalElasticGovernor.mu.Lock()
 		globalElasticGovernor.recordEventLocked(ev)

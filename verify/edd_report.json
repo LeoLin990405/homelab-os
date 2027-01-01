@@ -1,6 +1,6 @@
 {
   "verdict": "PASS",
-  "evaluatedAt": "2027-01-01T16:48:29Z",
+  "evaluatedAt": "2027-01-01T16:54:14Z",
   "datasetVersion": "1.0.0",
   "gates": {
     "rerank_top1": true,
@@ -15,38 +15,38 @@
     "rerank": {
       "top1": 1.0,
       "ndcg3": 1.0,
-      "p95Ms": 900.8,
+      "p95Ms": 981.3,
       "cases": [
         {
           "id": "rk-1",
           "top1Hit": true,
           "ndcg3": 1.0,
-          "wallMs": 900.8
+          "wallMs": 981.3
         },
         {
           "id": "rk-2",
           "top1Hit": true,
           "ndcg3": 1.0,
-          "wallMs": 819.8
+          "wallMs": 814.2
         },
         {
           "id": "rk-3",
           "top1Hit": true,
           "ndcg3": 1.0,
-          "wallMs": 844.5
+          "wallMs": 769.0
         },
         {
           "id": "rk-4",
           "top1Hit": true,
           "ndcg3": 1.0,
-          "wallMs": 850.8
+          "wallMs": 814.1
         }
       ]
     },
     "microLlm": {
       "jsonValidity": 1.0,
-      "severityAcc": 0.75,
-      "avgMs": 2465.8,
+      "severityAcc": 1.0,
+      "avgMs": 1879.5,
       "cases": [
         {
           "id": "mt-1",
@@ -56,7 +56,7 @@
             "crit",
             "warn"
           ],
-          "wallMs": 2695.4
+          "wallMs": 2449.2
         },
         {
           "id": "mt-2",
@@ -65,31 +65,31 @@
           "expected": [
             "info"
           ],
-          "wallMs": 2288.6
+          "wallMs": 1635.1
         },
         {
           "id": "mt-3",
           "validJson": true,
-          "predicted": "warn|crit",
+          "predicted": "crit",
           "expected": [
             "crit"
           ],
-          "wallMs": 2640.7
+          "wallMs": 1757.6
         },
         {
           "id": "mt-4",
           "validJson": true,
-          "predicted": "warn|crit",
+          "predicted": "warn",
           "expected": [
             "warn",
             "crit"
           ],
-          "wallMs": 2238.6
+          "wallMs": 1676.3
         }
       ]
     },
     "workqueue": {
-      "apiMs": 38.0,
+      "apiMs": 39.6,
       "passRate": 1.0,
       "checks": {
         "workqueueOnline": true,
@@ -119,8 +119,8 @@
         "noTurbo": "1",
         "maxPerfPct": "100",
         "energyEfficiency": "1",
-        "avgFreqMHz": 1944,
-        "pkgTempC": 35.0,
+        "avgFreqMHz": 2106,
+        "pkgTempC": 37.0,
         "nvmeTempC": 44.9,
         "thermalThrottled": false
       },
@@ -131,8 +131,8 @@
         "no_turbo": "1",
         "max_perf_pct": "65",
         "avg_freq_mhz": 725,
-        "pkg_temp_c": 44.0,
-        "nvme_temp_c": 63.9
+        "pkg_temp_c": 45.0,
+        "nvme_temp_c": 65.8
       }
     }
   }

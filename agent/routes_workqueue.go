@@ -42,6 +42,17 @@ func getWorkQueueEngine(a *Agent) (*workqueue.Engine, error) {
 	return eng, nil
 }
 
+func emitWorkQueueEventBestEffort(ctx context.Context, a *Agent, ev workqueue.Event) {
+	if a == nil || strings.TrimSpace(a.life.cfg.DataDir) == "" {
+		return
+	}
+	eng, err := getWorkQueueEngine(a)
+	if err != nil || eng == nil {
+		return
+	}
+	_, _ = eng.AppendEvent(ctx, ev)
+}
+
 type VideoRouteTelemetry struct {
 	BulkGroup    string   `json:"bulkGroup"`
 	BulkNode     string   `json:"bulkNode"`

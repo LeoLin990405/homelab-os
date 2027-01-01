@@ -125,7 +125,12 @@ def main() -> int:
                 "messages": [
                     {
                         "role": "system",
-                        "content": 'Classify the log into strict JSON only: {"severity":"info|warn|crit","reason":"short"}',
+                        "content": (
+                            'Classify a server log into JSON {"severity":"...","reason":"..."} using one label: info, warn, or crit.\n'
+                            'Log: service started ok -> {"severity":"info","reason":"healthy"}\n'
+                            'Log: circuit breaker tripped to fallback -> {"severity":"warn","reason":"degraded"}\n'
+                            'Log: filesystem I/O error read-only -> {"severity":"crit","reason":"disk failure"}'
+                        ),
                     },
                     {"role": "user", "content": case["log"]},
                 ],

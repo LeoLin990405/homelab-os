@@ -6,6 +6,7 @@ import (
 
 	"homelab-agent/internal/auth"
 	"homelab-agent/internal/httpx"
+	"homelab-agent/internal/workqueue"
 )
 
 func (h servicesRoutes) handleV2ComputeTasks(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +50,11 @@ func (h servicesRoutes) handleV2ComputeTaskSubmit(w http.ResponseWriter, r *http
 	}
 	h.a.recordAudit("controlplane", "info", "compute task submitted", map[string]string{
 		"taskId": task.ID, "status": task.Status, "host": task.AssignedHost, "actor": actor.Label,
+	})
+	emitWorkQueueEventBestEffort(r.Context(), h.a, workqueue.Event{
+		Lane: workqueue.LaneBatch, App: firstNonEmptyStr(req.SubmittedBy, "ci-offload"), Kind: "job.enqueued",
+		NodeID: task.AssignedHost, JobID: task.ID, OK: true,
+		Summary: "算力作业入队 " + firstNonEmptyStr(task.Title, task.ID) + " → " + firstNonEmptyStr(task.AssignedHost, "queued"),
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"ok": true, "task": task, "meta": meta})
@@ -140,6 +146,11 @@ func (h servicesRoutes) handleV2ComputeTaskComplete(w http.ResponseWriter, r *ht
 	}
 	h.a.recordAudit("controlplane", "info", "compute task completed", map[string]string{
 		"taskId": task.ID, "status": task.Status, "host": task.AssignedHost, "actor": actor.Label,
+	})
+	emitWorkQueueEventBestEffort(r.Context(), h.a, workqueue.Event{
+		Lane: workqueue.LaneBatch, App: firstNonEmptyStr(task.SubmittedBy, "ci-offload"), Kind: "job.completed",
+		NodeID: task.AssignedHost, JobID: task.ID, OK: task.Status == "done",
+		Summary: "算力作业结束 " + firstNonEmptyStr(task.Title, task.ID) + " [" + task.Status + "]",
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{"ok": true, "task": task})
