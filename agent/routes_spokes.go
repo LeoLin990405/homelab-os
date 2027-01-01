@@ -140,19 +140,22 @@ func (h servicesRoutes) handleSpokesIngest(w http.ResponseWriter, r *http.Reques
 	h.a.cache.mu.Lock()
 	prev := h.a.cache.spoke
 	firstSync := prev == nil
-	if prev != nil && !prev.WithFreshness(time.Now()).Stale {
-		snap.NAS = mergeNASSnapshots(prev.NAS, snap.NAS)
-		if (snap.K3s == nil || !snap.K3s.Online) && prev.K3s != nil && prev.K3s.Online {
-			snap.K3s = prev.K3s
+	if prev != nil {
+		prevAge := time.Since(time.UnixMilli(prev.UpdatedAt))
+		if !prev.WithFreshness(time.Now()).Stale || prevAge <= 15*time.Minute {
+			snap.NAS = mergeNASSnapshots(prev.NAS, snap.NAS)
+			if (snap.K3s == nil || !snap.K3s.Online) && prev.K3s != nil && prev.K3s.Online {
+				snap.K3s = prev.K3s
+			}
+			if len(snap.Thermal) == 0 && len(prev.Thermal) > 0 {
+				snap.Thermal = prev.Thermal
+			}
+			snap.Ops = mergeOpsSnapshots(prev.Ops, snap.Ops)
+			snap.Hosts = mergeHostDetails(prev.Hosts, snap.Hosts)
+			snap.RouterClients = mergeRouterClients(prev.RouterClients, snap.RouterClients)
+			snap.Knowledge = mergeKnowledgeSnapshot(prev.Knowledge, snap.Knowledge)
+			snap.StorageTiers = mergeStorageTiers(prev.StorageTiers, snap.StorageTiers)
 		}
-		if len(snap.Thermal) == 0 && len(prev.Thermal) > 0 {
-			snap.Thermal = prev.Thermal
-		}
-		snap.Ops = mergeOpsSnapshots(prev.Ops, snap.Ops)
-		snap.Hosts = mergeHostDetails(prev.Hosts, snap.Hosts)
-		snap.RouterClients = mergeRouterClients(prev.RouterClients, snap.RouterClients)
-		snap.Knowledge = mergeKnowledgeSnapshot(prev.Knowledge, snap.Knowledge)
-		snap.StorageTiers = mergeStorageTiers(prev.StorageTiers, snap.StorageTiers)
 	}
 	h.a.cache.spoke = &snap
 	h.a.cache.mu.Unlock()
@@ -278,19 +281,36 @@ func mergeNASSnapshots(prev, cur []model.SpokeNASSnapshot) []model.SpokeNASSnaps
 	if len(prev) == 0 {
 		return cur
 	}
-	prevByProf := make(map[string]model.SpokeNASSnapshot, len(prev))
+	// Union prev ∪ cur by profile so a partial spoke (e.g. m4a without fnos-cli) never erases
+	// fnOS NAS nodes (flash/ha500/gen8) reported by another spoke (m5).
+	byProf := make(map[string]model.SpokeNASSnapshot, len(prev)+len(cur))
+	order := make([]string, 0, len(prev)+len(cur))
 	for _, p := range prev {
-		prevByProf[strings.ToLower(p.Profile)] = p
+		k := strings.ToLower(strings.TrimSpace(p.Profile))
+		if k == "" {
+			continue
+		}
+		byProf[k] = p
+		order = append(order, k)
 	}
-	out := make([]model.SpokeNASSnapshot, len(cur))
-	for i, c := range cur {
-		if !c.Online {
-			if p, ok := prevByProf[strings.ToLower(c.Profile)]; ok && p.Online {
-				out[i] = p
+	for _, c := range cur {
+		k := strings.ToLower(strings.TrimSpace(c.Profile))
+		if k == "" {
+			continue
+		}
+		if existing, exists := byProf[k]; exists {
+			if !c.Online && existing.Online {
 				continue
 			}
+			byProf[k] = c
+		} else {
+			order = append(order, k)
+			byProf[k] = c
 		}
-		out[i] = c
+	}
+	out := make([]model.SpokeNASSnapshot, 0, len(order))
+	for _, k := range order {
+		out = append(out, byProf[k])
 	}
 	return out
 }

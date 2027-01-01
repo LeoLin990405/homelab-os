@@ -143,11 +143,20 @@ type NodeHeadroom struct {
 	ActiveTasks    []ScheduledTaskSummary `json:"activeTasks"`
 }
 
+type ComputeTaskEventSink func(kind string, task ScheduledTask)
+
 type ComputeScheduler struct {
 	mu        sync.Mutex
 	loadedDir string
 	tasks     []ScheduledTask
 	nowFn     func() time.Time
+	onEvent   ComputeTaskEventSink
+}
+
+func (s *ComputeScheduler) SetEventSink(fn ComputeTaskEventSink) {
+	s.mu.Lock()
+	s.onEvent = fn
+	s.mu.Unlock()
 }
 
 var globalComputeScheduler = &ComputeScheduler{

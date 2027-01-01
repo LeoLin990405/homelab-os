@@ -53,6 +53,26 @@ func emitWorkQueueEventBestEffort(ctx context.Context, a *Agent, ev workqueue.Ev
 	_, _ = eng.AppendEvent(ctx, ev)
 }
 
+func registerComputeWorkQueueSink(a *Agent) {
+	globalComputeScheduler.SetEventSink(func(kind string, task ScheduledTask) {
+		summary := "算力作业入队 " + firstNonEmptyStr(task.Title, task.ID) + " → " + firstNonEmptyStr(task.AssignedHost, "queued")
+		okVal := true
+		var latMs float64
+		if kind == "job.completed" {
+			okVal = task.Status == "done"
+			if task.ClaimedAt > 0 && task.FinishedAt > task.ClaimedAt {
+				latMs = float64(task.FinishedAt - task.ClaimedAt)
+			}
+			summary = fmt.Sprintf("算力作业结束 %s [%s] @ %s", firstNonEmptyStr(task.Title, task.ID), task.Status, firstNonEmptyStr(task.AssignedHost, "-"))
+		}
+		emitWorkQueueEventBestEffort(context.Background(), a, workqueue.Event{
+			Lane: workqueue.LaneBatch, App: firstNonEmptyStr(task.SubmittedBy, "ci-offload"),
+			Kind: kind, NodeID: task.AssignedHost, JobID: task.ID, LatencyMs: latMs, OK: okVal,
+			Summary: summary,
+		})
+	})
+}
+
 type VideoRouteTelemetry struct {
 	BulkGroup    string   `json:"bulkGroup"`
 	BulkNode     string   `json:"bulkNode"`

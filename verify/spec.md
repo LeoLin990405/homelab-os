@@ -71,5 +71,12 @@
   - **LC3**: Expirable idempotency LRU (`hashicorp/golang-lru/v2`) never exceeds `4096` entries.
 - **EDD Scorecard**: Frozen ground-truth benchmark `verify/edd_dataset.json` + `verify/edd_benchmark.py` → `verify/edd_report.json` (`NDCG@3 >= 0.95`, `Top-1 == 1.0`, Micro-LLM JSON validity `>= 0.80`, WorkQueue library composition `100%`, Post-burst ECO return).
 
+### Wave 17: Unified MCP+HTTP Event Convergence, Multi-Spoke NAS Union Merge & SQM `layer_cake` Template
+- **Hard Invariants (Z3 `PROVED_UNSAT`, `verify_wave17_convergence.py`)**:
+  - **M1 (Multi-Spoke NAS Union Preservation)**: `len(mergeNASSnapshots(prev, cur)) >= max(len(prev), len(cur))` — a partial spoke (`m4a`) never erases fnOS profiles (`flash/ha500/gen8`) reported by `m5`.
+  - **M2 (Single-Sink Event Convergence)**: Both HTTP (`/api/v2/compute/tasks/*`) and MCP (`homelab_task_submit/complete`) transitions emit **exact 1** event into SQLite WAL `event_store` via `ComputeScheduler.SetEventSink` (zero silent MCP drop, zero HTTP double-emit).
+- **SQM Safety**: Upgrade `n100` SQM template to `layer_cake.qos` (`CAKE diffserv4`, `squash_dscp='0'`) while keeping `enabled='0'` until real domestic WAN ceiling is measured, preventing blind download throttling.
+
+
 
 

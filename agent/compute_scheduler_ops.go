@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -97,7 +98,7 @@ func (s *ComputeScheduler) Submit(dataDir string, in TaskSubmitInput, nodes []co
 		task = s.tasks[len(s.tasks)-1]
 	}
 	s.persistLocked(dataDir)
-
+	sink := s.onEvent
 	hrAfter := s.headroomMapLocked(nodes)
 	var hostHeadroom *NodeHeadroom
 	if task.AssignedHost != "" {
@@ -108,6 +109,9 @@ func (s *ComputeScheduler) Submit(dataDir string, in TaskSubmitInput, nodes []co
 		"ready":        task.Status == "ready",
 		"queued":       task.Status == "queued",
 		"hostHeadroom": hostHeadroom,
+	}
+	if sink != nil {
+		go dispatchComputeTaskEvent(sink, "job.enqueued", task)
 	}
 	return task, meta, nil
 }
@@ -350,9 +354,21 @@ func (s *ComputeScheduler) Complete(dataDir string, in TaskCompleteInput, nodes 
 		s.promoteQueueLocked(now, nodes)
 		s.persistLocked(dataDir)
 		appendComputeEvidence(dataDir, res)
+		if sink := s.onEvent; sink != nil {
+			go dispatchComputeTaskEvent(sink, "job.completed", res)
+		}
 		return res, nil
 	}
 	return ScheduledTask{}, errors.New("task not found")
+}
+
+func dispatchComputeTaskEvent(sink ComputeTaskEventSink, kind string, task ScheduledTask) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[compute-scheduler] event sink panic (%s): %v", kind, r)
+		}
+	}()
+	sink(kind, task)
 }
 
 func taskRanksBefore(a, b ScheduledTask) bool {

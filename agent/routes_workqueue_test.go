@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
 	"homelab-agent/internal/auth"
+	"homelab-agent/internal/model"
 )
 
 func TestV2WorkQueueHTTPFlowAndRBAC(t *testing.T) {
@@ -71,5 +74,64 @@ func TestV2WorkQueueHTTPFlowAndRBAC(t *testing.T) {
 	var snap map[string]any
 	if err := json.Unmarshal(recG.Body.Bytes(), &snap); err != nil || snap["ok"] != true {
 		t.Fatalf("invalid snapshot: %s", recG.Body.String())
+	}
+}
+
+func TestMergeNASSnapshotsPreservesPartialSpoke(t *testing.T) {
+	prev := []model.SpokeNASSnapshot{
+		{Profile: "flash", Online: true},
+		{Profile: "ha500", Online: true},
+		{Profile: "gen8", Online: true},
+		{Profile: "q2c", Online: true},
+		{Profile: "xiaobao", Online: true},
+	}
+	// Partial spoke (e.g. m4a without fnos-cli profiles) reports only q2c + xiaobao.
+	cur := []model.SpokeNASSnapshot{
+		{Profile: "q2c", Online: true},
+		{Profile: "xiaobao", Online: true},
+	}
+	merged := mergeNASSnapshots(prev, cur)
+	if len(merged) != 5 {
+		t.Fatalf("mergeNASSnapshots dropped profiles: got %d, want 5", len(merged))
+	}
+	seen := map[string]bool{}
+	for _, n := range merged {
+		if n.Online {
+			seen[n.Profile] = true
+		}
+	}
+	for _, want := range []string{"flash", "ha500", "gen8", "q2c", "xiaobao"} {
+		if !seen[want] {
+			t.Fatalf("merged NAS missing online profile %q", want)
+		}
+	}
+}
+
+func TestComputeSchedulerUnifiedEventSink(t *testing.T) {
+	sched := &ComputeScheduler{nowFn: func() time.Time { return time.Unix(1_800_000_000, 0) }}
+	dir := t.TempDir()
+	var mu sync.Mutex
+	var kinds []string
+	var wg sync.WaitGroup
+	wg.Add(2)
+	sched.SetEventSink(func(kind string, task ScheduledTask) {
+		mu.Lock()
+		kinds = append(kinds, kind)
+		mu.Unlock()
+		wg.Done()
+	})
+
+	nodes := []computeNodeCapacity{{ID: "flash", Name: "Flash", OS: "linux", Online: true, Status: "idle", MaxSlots: 2, FreeSlots: 2, MemAvailGB: 20, IdleScore: 90}}
+	task, _, err := sched.Submit(dir, TaskSubmitInput{Title: "mcp-ci", NeedOS: "linux", NeedSlots: 1, AutoClaim: true}, nodes)
+	if err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	_, err = sched.Complete(dir, TaskCompleteInput{TaskID: task.ID, LeaseID: task.LeaseID, Status: "done"}, nodes)
+	if err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	wg.Wait()
+	if len(kinds) != 2 {
+		t.Fatalf("expected 2 sink events, got %v", kinds)
 	}
 }
