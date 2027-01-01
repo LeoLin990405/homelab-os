@@ -1998,6 +1998,14 @@ export interface SiliconStatusResponse {
     };
   };
   flashQsv?: SiliconStatusResponse["nucbox"];
+  ha500Qsv?: SiliconStatusResponse["nucbox"];
+  a1706Qsv?: SiliconStatusResponse["nucbox"];
+  tidal?: {
+    available?: boolean;
+    checkedAt?: number;
+    vitals?: { ac_power: boolean; idle_sec: number; temp_c: number; load1: number };
+    decision?: { admit: boolean; action: string; reason: string; allowed_tasks: string[] };
+  };
   fleetTune?: {
     available?: boolean;
     onlineCount?: number;

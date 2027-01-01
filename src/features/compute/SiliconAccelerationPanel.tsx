@@ -97,6 +97,9 @@ export function SiliconAccelerationPanel() {
   const m4a = data?.m4a;
   const nuc = data?.nucbox;
   const flashQsv = data?.flashQsv;
+  const ha500Qsv = data?.ha500Qsv;
+  const a1706Qsv = data?.a1706Qsv;
+  const tidal = data?.tidal;
   const fleetTune = data?.fleetTune;
   const mediaIdx = data?.mediaIndex?.index;
   const vf = data?.verification;
@@ -104,6 +107,15 @@ export function SiliconAccelerationPanel() {
   const poolPct = pool && pool.hardCeilingMb > 0 ? Math.min(100, Math.round((pool.totalCommittedMb / pool.hardCeilingMb) * 100)) : 0;
   const nucBest = nuc?.health?.stats?.last_selftest;
   const flashBest = flashQsv?.health?.stats?.last_selftest;
+  const ha500Best = ha500Qsv?.health?.stats?.last_selftest;
+  const a1706Best = a1706Qsv?.health?.stats?.last_selftest;
+  const totalQsvFps = Math.round(
+    (flashBest?.bestFps1080p ?? 0) +
+      (a1706Best?.bestFps1080p ?? 0) +
+      (ha500Best?.bestFps1080p ?? 0) +
+      (nucBest?.bestFps1080p ?? 0),
+  );
+  const onlineQsvCount = [flashQsv, a1706Qsv, ha500Qsv, nuc].filter((x) => x?.online).length;
 
   return (
     <section className="rounded-xl border border-[var(--u5-hairline)] bg-[var(--u5-surface)] p-4">
@@ -206,30 +218,26 @@ export function SiliconAccelerationPanel() {
               )}
             </div>
 
-            {/* 3. Dual-Node Intel QSV / VAAPI Cluster (Flash UHD 630 + NucBox N100) */}
+            {/* 3. 4-Node Intel QSV / VAAPI Hardware Media Cluster */}
             <div className="flex flex-col gap-2 rounded-lg border border-[var(--u5-hairline)] bg-[var(--u5-canvas)] p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
-                  {tr("双节点 Intel QSV / VAAPI 媒体卸载")}
+                  {tr("四节点 Intel QSV / VAAPI 硬件集群 ({0}/4)", onlineQsvCount)}
                 </span>
-                <span className={`u5-mono text-[11px] font-medium ${nuc?.online || flashQsv?.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
-                  {flashBest?.bestFps1080p && nucBest?.bestFps1080p
-                    ? `Flash ${flashBest.bestFps1080p} · NucBox ${nucBest.bestFps1080p} fps`
-                    : nucBest?.bestFps1080p
-                      ? `NucBox ${nucBest.bestFps1080p} fps`
-                      : flashBest?.bestFps1080p
-                        ? `Flash ${flashBest.bestFps1080p} fps`
-                        : tr("离线")}
+                <span className={`u5-mono text-[11px] font-medium ${onlineQsvCount > 0 ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
+                  {totalQsvFps > 0 ? tr("合计 {0} fps (1080p)", totalQsvFps) : tr("离线")}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <FeatureChip label={`Flash UHD630${flashBest?.bestFps1080p ? ` ${flashBest.bestFps1080p}fps` : ""}`} active={Boolean(flashQsv?.online)} />
+                <FeatureChip label={`A1706 Iris650${a1706Best?.bestFps1080p ? ` ${a1706Best.bestFps1080p}fps` : ""}`} active={Boolean(a1706Qsv?.online)} />
+                <FeatureChip label={`HA500 N5105${ha500Best?.bestFps1080p ? ` ${ha500Best.bestFps1080p}fps` : ""}`} active={Boolean(ha500Qsv?.online)} />
                 <FeatureChip label={`NucBox N100${nucBest?.bestFps1080p ? ` ${nucBest.bestFps1080p}fps` : ""}`} active={Boolean(nuc?.online)} />
-                <FeatureChip label="/vol1 零拷贝" active={Boolean(flashQsv?.online)} />
-                <FeatureChip label="av1/hevc/h264" active={Boolean(nuc?.online || flashQsv?.online)} />
               </div>
               <div className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
-                {tr("Flash :18110 (/vol1 直读) + NucBox :18110 (小文件离线卸载) · /dev/dri/renderD128")}
+                {tidal?.available && tidal.decision
+                  ? tr("潮汐夜间调度：{0}（{1} · 温度 {2}°C）", tidal.decision.action, tidal.decision.reason, tidal.vitals?.temp_c ?? "—")
+                  : tr("Flash /vol1 零拷贝 + HA500 内存盘护盘 + A1706 静音单槽 + NucBox AV1/HEVC")}
               </div>
             </div>
 
@@ -347,7 +355,7 @@ export function SiliconAccelerationPanel() {
                     <IconTriangleAlert size={15} className="text-[var(--u5-warn)]" />
                   )}
                   <span className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-ink)]">
-                    {tr("形式化验证证明账本（Waves 1–6）")}
+                    {tr("形式化验证证明账本（Waves 1–7）")}
                   </span>
                   <span className="u5-mono text-[11px] text-[var(--u5-ink-3)]">
                     {tr("Z3 ×{0} · TLA+ TLC ×{1} · Quint ×{2} · Hypothesis 活码模糊", vf.z3Checks ?? 0, vf.tlcChecks ?? 0, vf.quintChecks ?? 0)}

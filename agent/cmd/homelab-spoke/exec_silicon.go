@@ -39,12 +39,15 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		m4aInfo    map[string]any
 		nucboxInfo map[string]any
 		flashQSV   map[string]any
+		ha500QSV   map[string]any
+		a1706QSV   map[string]any
 		mediaInfo  map[string]any
 		vfInfo     map[string]any
 		fleetTune  map[string]any
+		tidalInfo  map[string]any
 	)
 
-	wg.Add(7)
+	wg.Add(10)
 	go func() {
 		defer recoverTask("silicon.m5")
 		defer wg.Done()
@@ -66,6 +69,16 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		flashQSV = probeFlashQSV(ctx, verify)
 	}()
 	go func() {
+		defer recoverTask("silicon.ha500qsv")
+		defer wg.Done()
+		ha500QSV = probeNamedQSV(ctx, "ha500", verify)
+	}()
+	go func() {
+		defer recoverTask("silicon.a1706qsv")
+		defer wg.Done()
+		a1706QSV = probeNamedQSV(ctx, "a1706", verify)
+	}()
+	go func() {
 		defer recoverTask("silicon.media")
 		defer wg.Done()
 		mediaInfo = probeMediaIndexStatus(ctx)
@@ -80,6 +93,11 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		defer wg.Done()
 		fleetTune = probeFleetTuningAudit(ctx, verify)
 	}()
+	go func() {
+		defer recoverTask("silicon.tidal")
+		defer wg.Done()
+		tidalInfo = probeTidalStatus(ctx)
+	}()
 	wg.Wait()
 
 	return map[string]any{
@@ -90,9 +108,12 @@ func (c spokeConfig) collectSiliconStatus(ctx context.Context, args map[string]a
 		"m4a":          m4aInfo,
 		"nucbox":       nucboxInfo,
 		"flashQsv":     flashQSV,
+		"ha500Qsv":     ha500QSV,
+		"a1706Qsv":     a1706QSV,
 		"mediaIndex":   mediaInfo,
 		"verification": vfInfo,
 		"fleetTune":    fleetTune,
+		"tidal":        tidalInfo,
 	}
 }
 
@@ -339,9 +360,30 @@ func probeNucBoxQSVWithTarget(ctx context.Context, target string, runSelftest bo
 	return out
 }
 
-func probeFlashQSV(ctx context.Context, runSelftest bool) map[string]any {
-	target := resolveTailscalePeerHostPort(ctx, "flash", "18110")
+func probeNamedQSV(ctx context.Context, peerNeedle string, runSelftest bool) map[string]any {
+	target := resolveTailscalePeerHostPort(ctx, peerNeedle, "18110")
 	return probeNucBoxQSVWithTarget(ctx, target, runSelftest)
+}
+
+func probeFlashQSV(ctx context.Context, runSelftest bool) map[string]any {
+	return probeNamedQSV(ctx, "flash", runSelftest)
+}
+
+func probeTidalStatus(ctx context.Context) map[string]any {
+	bin := findHomeTool("bin/homelab-tidal-night")
+	if bin == "" {
+		return map[string]any{"available": false}
+	}
+	raw, err := runCmd(ctx, bin, "--status")
+	if err != nil {
+		return map[string]any{"available": false, "error": err.Error()}
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return map[string]any{"available": false, "error": "invalid tidal status JSON"}
+	}
+	doc["available"] = true
+	return doc
 }
 
 var (
