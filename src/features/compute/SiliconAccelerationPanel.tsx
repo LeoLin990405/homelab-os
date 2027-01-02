@@ -157,11 +157,20 @@ export function SiliconAccelerationPanel() {
                 <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">
                   {tr("M5 Max · 40C Metal 4 + ANE + 双媒体引擎")}
                 </span>
-                <span className={`u5-mono text-[11px] font-medium ${m5?.omlxOnline ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}>
-                  {m5?.omlxOnline ? tr("oMLX 在线") : tr("离线")}
+                <span
+                  className={`u5-mono text-[11px] font-medium ${m5?.splashOnline || m5?.omlxOnline ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-3)]"}`}
+                >
+                  {m5?.splashOnline && m5?.omlxOnline
+                    ? tr("Splash + oMLX 在线")
+                    : m5?.splashOnline
+                      ? tr("Splash 在线")
+                      : m5?.omlxOnline
+                        ? tr("oMLX 在线")
+                        : tr("离线")}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
+                <FeatureChip label="Splash DFlash2 :11455" active={Boolean(m5?.splashOnline)} />
                 <FeatureChip label={`Hot RAM Cache ${m5?.hotCacheMax ?? "0"}`} active={Boolean(m5?.hotCacheMax && m5.hotCacheMax !== "0")} />
                 <FeatureChip label="TurboQuant KV" active={m5?.turboquant} />
                 <FeatureChip label="ANE Compile" active={m5?.aneCompile} />

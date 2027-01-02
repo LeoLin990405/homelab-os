@@ -3841,6 +3841,8 @@ export const EN: Record<string, string> = {
   "实测全网硅片": "Benchmark full-fleet silicon",
   "M5 Max · 40C Metal 4 + ANE + 双媒体引擎": "M5 Max - 40C Metal 4 + ANE + dual media engines",
   "oMLX 在线": "oMLX online",
+  "Splash 在线": "Splash online",
+  "Splash + oMLX 在线": "Splash + oMLX online",
   "并发槽位 {0} · 模型 {1} 个 · KV {2}": "Concurrency slots {0} - {1} models - KV {2}",
   "M4a · 24×7 轻量感知与内存门控池": "M4a - 24x7 lightweight sensing and memory-gated pool",
   "在线 {0}ms": "Online {0}ms",

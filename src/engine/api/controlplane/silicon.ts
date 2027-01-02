@@ -9,6 +9,8 @@ export interface SiliconStatusResponse {
   m5?: {
     chip?: string;
     omlxOnline?: boolean;
+    splashOnline?: boolean;
+    splashModels?: string[];
     videoToolbox?: boolean;
     videoToolboxEncoders?: string[];
     models?: string[];
