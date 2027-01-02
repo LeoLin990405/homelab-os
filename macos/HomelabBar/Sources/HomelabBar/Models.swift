@@ -7,6 +7,7 @@ struct V2OverviewResponse: Codable, Sendable {
     let proxy: ProxyStatusResult?
     let spoke: SpokeSnapshot?
     let spokes: [SpokePresence]?
+    let powerMode: String?
 }
 
 struct GatewayOverview: Codable, Sendable {

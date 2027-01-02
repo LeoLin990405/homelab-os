@@ -113,9 +113,40 @@ final class HomelabStore: ObservableObject {
         overview?.alerts?.alerts ?? []
     }
 
+    var fleetPowerMode: String? {
+        overview?.powerMode
+    }
+
+    func fleetNode(matchingProfile profile: String) -> FleetNodeSummary? {
+        let key = profile.lowercased()
+        return (overview?.fleet?.nodes ?? []).first { $0.id.lowercased() == key }
+    }
+
+    func isNASOnDemandStandby(_ nas: SpokeNASSnapshot) -> Bool {
+        guard !nas.online, let node = fleetNode(matchingProfile: nas.profile) else { return false }
+        return (node.powerMode ?? "").lowercased() == "on-demand"
+    }
+
+    var k3sFleetNodes: [FleetNodeSummary] {
+        (overview?.fleet?.nodes ?? []).filter { node in
+            let tags = Set((node.tags ?? []).map { $0.lowercased() })
+            return tags.contains("k3s")
+        }
+    }
+
+    var isK3sAllOnDemandStandby: Bool {
+        let nodes = k3sFleetNodes
+        guard !nodes.isEmpty else { return false }
+        return nodes.allSatisfy { !$0.online && ($0.powerMode ?? "").lowercased() == "on-demand" }
+    }
+
     var standbyNodes: [FleetNodeSummary] {
-        (overview?.fleet?.nodes ?? []).filter {
-            !$0.online && ($0.powerMode ?? "").lowercased() == "on-demand" && Self.isWakeableNode($0)
+        let inlineNASIds = Set((overview?.spoke?.nas ?? []).map { $0.profile.lowercased() })
+        return (overview?.fleet?.nodes ?? []).filter {
+            !$0.online
+                && ($0.powerMode ?? "").lowercased() == "on-demand"
+                && !inlineNASIds.contains($0.id.lowercased())
+                && Self.isWakeableNode($0)
         }
     }
 
@@ -145,7 +176,7 @@ final class HomelabStore: ObservableObject {
         let group = (node.group ?? "").lowercased()
         if group.contains("手机") || group.contains("phone") { return false }
         let tags = Set((node.tags ?? []).map { $0.lowercased() })
-        let nonWakeTags: Set<String> = ["phone", "mobile", "ios", "android", "iot", "ap", "modem", "router", "switch", "auto-discovered"]
+        let nonWakeTags: Set<String> = ["phone", "mobile", "ios", "android", "iot", "ap", "modem", "router", "switch", "auto-discovered", "laptop"]
         if !tags.isDisjoint(with: nonWakeTags) { return false }
         let lowName = node.name.lowercased()
         if lowName.contains("iphone") || lowName.contains("ipad") || lowName.contains("macbook") || lowName.contains("mbp") {

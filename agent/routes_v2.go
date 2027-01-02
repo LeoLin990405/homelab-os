@@ -112,6 +112,7 @@ func (h servicesRoutes) handleV2Overview(w http.ResponseWriter, r *http.Request)
 	spoke := h.a.cache.spoke.WithFreshness(time.Now())
 	h.a.cache.mu.RUnlock()
 	bus := h.a.actionBus()
+	powerMode := globalPowerModeStore.get(h.a.life.cfg.DataDir, h.a.siteConfig()).Mode
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
 		"gateway":       ov,
@@ -121,6 +122,7 @@ func (h servicesRoutes) handleV2Overview(w http.ResponseWriter, r *http.Request)
 		"spoke":         spoke,
 		"spokes":        bus.Spokes(),
 		"recentActions": bus.RecentActions(15),
+		"powerMode":     powerMode,
 	})
 }
 

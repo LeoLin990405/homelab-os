@@ -136,3 +136,50 @@ func TestFleetOfflineDebounce(t *testing.T) {
 		t.Fatal("expected 2nd consecutive miss to mark vps-bwg offline")
 	}
 }
+
+func TestMergeK3sAndOpsExpireZombieCache(t *testing.T) {
+	track := &nasProfileTrack{}
+	prevK3s := &model.SpokeK3sSnapshot{Online: true, NodeCount: 3, ReadyNodes: 3, TotalPods: 103, RunningPods: 85}
+	// Seed online owner
+	_ = mergeK3sSnapshotWithTrack("m5", nil, prevK3s, track, false)
+	// First transient miss keeps prev online when fleet is not known offline
+	m1 := mergeK3sSnapshotWithTrack("m5", prevK3s, &model.SpokeK3sSnapshot{Online: false, Error: "timeout"}, track, false)
+	if !m1.Online {
+		t.Fatal("expected single transient k3s miss to stay online")
+	}
+	// Second consecutive miss from same owner expires zombie k3s cache
+	m2 := mergeK3sSnapshotWithTrack("m5", m1, &model.SpokeK3sSnapshot{Online: false, Error: "timeout"}, track, false)
+	if m2.Online || m2.NodeCount != 3 {
+		t.Fatalf("expected 2nd k3s miss to expire offline preserving NodeCount=3, got %+v", m2)
+	}
+	// When all k3s fleet nodes are known offline, expiration is immediate even on first report
+	track2 := &nasProfileTrack{}
+	_ = mergeK3sSnapshotWithTrack("m5", nil, prevK3s, track2, false)
+	mFleetOff := mergeK3sSnapshotWithTrack("m4a", prevK3s, &model.SpokeK3sSnapshot{Online: false, Error: "refused"}, track2, true)
+	if mFleetOff.Online || mFleetOff.NodeCount != 3 {
+		t.Fatalf("expected immediate k3s offline when all fleet nodes are offline, got %+v", mFleetOff)
+	}
+
+	// Ops lock state must expire after 2 consecutive !SSHOk reports
+	locked := true
+	opsTrack := make(map[string]nasProfileTrack)
+	prevOps := []model.SpokeOpsHost{{Host: "n305", SSHOk: true, Locked: &locked}}
+	_ = mergeOpsSnapshotsWithTrack("m5", nil, prevOps, opsTrack)
+	o1 := mergeOpsSnapshotsWithTrack("m5", prevOps, []model.SpokeOpsHost{{Host: "n305", SSHOk: false}}, opsTrack)
+	if !o1[0].SSHOk {
+		t.Fatal("expected 1st transient ops miss to debounce")
+	}
+	o2 := mergeOpsSnapshotsWithTrack("m5", o1, []model.SpokeOpsHost{{Host: "n305", SSHOk: false}}, opsTrack)
+	if o2[0].SSHOk || o2[0].Locked != nil {
+		t.Fatalf("expected 2nd ops miss to clear stale locked status, got %+v", o2[0])
+	}
+
+	// Insights must suppress ops-lock when fleet knows node is offline
+	items, pen := evaluateSpokeInsights(&model.SpokeSnapshot{
+		K3s: &model.SpokeK3sSnapshot{Online: false, UnhealthyCount: 4},
+		Ops: []model.SpokeOpsHost{{Host: "n305", SSHOk: true, Locked: &locked}},
+	}, map[string]bool{"n305": false})
+	if len(items) != 0 || pen != 0 {
+		t.Fatalf("expected offline n305 & offline k3s to emit 0 insights, got %+v (pen=%d)", items, pen)
+	}
+}

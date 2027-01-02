@@ -72,6 +72,9 @@ struct MenuPopoverView: View {
         }
         .padding(14)
         .frame(width: 392)
+        .task {
+            await store.refresh(forceEgress: false)
+        }
     }
 
     private var headerSection: some View {
@@ -122,6 +125,14 @@ struct MenuPopoverView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if let pm = store.fleetPowerMode, !pm.isEmpty {
+                        Text(powerModeLabel(pm))
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(powerModeColor(pm).opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
+                            .foregroundStyle(powerModeColor(pm))
+                    }
                     let spokeOnline = !store.onlineSpokes.isEmpty
                     Label(spokeOnline ? "Spoke 在线" : "Spoke 离线", systemImage: spokeOnline ? "bolt.fill" : "bolt.slash")
                         .font(.caption2)
@@ -288,16 +299,29 @@ struct MenuPopoverView: View {
                 .foregroundStyle(.secondary)
 
             if let k3s = store.overview?.spoke?.k3s {
+                let k3sStandby = !k3s.online && store.isK3sAllOnDemandStandby
                 HStack {
                     Circle()
-                        .fill(k3s.online ? Color.green : Color.red)
+                        .fill(k3s.online ? Color.green : (k3sStandby ? Color.secondary.opacity(0.6) : Color.red))
                         .frame(width: 6, height: 6)
                     Text("K3s 集群")
                         .font(.caption.weight(.medium))
+                        .foregroundStyle(k3sStandby ? .secondary : .primary)
                     Spacer()
-                    Text("\(k3s.readyNodes ?? 0)/\(k3s.nodeCount ?? 0) 节点 · \(k3s.runningPods ?? 0)/\(k3s.totalPods ?? 0) Pod")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    if k3sStandby {
+                        let total = max(k3s.nodeCount ?? 0, store.k3sFleetNodes.count)
+                        Text("按需休眠 · 0/\(total) 节点")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    } else if !k3s.online {
+                        Text("离线")
+                            .font(.caption2)
+                            .foregroundStyle(.red)
+                    } else {
+                        Text("\(k3s.readyNodes ?? 0)/\(k3s.nodeCount ?? 0) 节点 · \(k3s.runningPods ?? 0)/\(k3s.totalPods ?? 0) Pod")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -317,26 +341,47 @@ struct MenuPopoverView: View {
             }
 
             ForEach(store.overview?.spoke?.nas ?? []) { nas in
+                let isStandby = store.isNASOnDemandStandby(nas)
+                let fleetMatch = store.fleetNode(matchingProfile: nas.profile)
                 HStack {
                     Circle()
-                        .fill(nas.online ? Color.green : Color.red)
+                        .fill(nas.online ? Color.green : (isStandby ? Color.secondary.opacity(0.6) : Color.red))
                         .frame(width: 6, height: 6)
                     Text(nas.name ?? nas.profile.uppercased())
                         .font(.caption.weight(.medium))
+                        .foregroundStyle(isStandby ? .secondary : .primary)
                     Spacer()
-                    HStack(spacing: 8) {
-                        if let temp = nas.tempC {
-                            Text("\(Int(temp))°C")
+                    if isStandby {
+                        if let node = fleetMatch, let mac = node.mac, !mac.isEmpty {
+                            Text("按需休眠")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Button("WoL 唤醒") {
+                                Task { await store.wakeNode(node) }
+                            }
+                            .font(.caption2)
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        } else {
+                            Text("按需休眠")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
-                        if let run = nas.dockerRunning, let tot = nas.dockerTotal {
-                            Text("\(run)/\(tot) 容器")
+                    } else {
+                        HStack(spacing: 8) {
+                            if let temp = nas.tempC {
+                                Text("\(Int(temp))°C")
+                            }
+                            if let run = nas.dockerRunning, let tot = nas.dockerTotal {
+                                Text("\(run)/\(tot) 容器")
+                            }
+                            if let arr = nas.arrays?.first, let pct = arr.usedPct {
+                                Text(String(format: "%.0f%%", pct))
+                            }
                         }
-                        if let arr = nas.arrays?.first, let pct = arr.usedPct {
-                            Text(String(format: "%.0f%%", pct))
-                        }
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
                     }
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
                 }
             }
 
@@ -526,18 +571,31 @@ struct MenuPopoverView: View {
         }
     }
 
+    @ViewBuilder
     private func thermalButton(_ title: String, mode: String, active: Bool) -> some View {
-        Button {
-            Task { await store.setLocalThermalPolicy(mode, label: title) }
-        } label: {
-            Text(title)
-                .font(.caption)
-                .frame(maxWidth: .infinity)
+        if active {
+            Button {
+                Task { await store.setLocalThermalPolicy(mode, label: title) }
+            } label: {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(store.isRunningAction)
+        } else {
+            Button {
+                Task { await store.setLocalThermalPolicy(mode, label: title) }
+            } label: {
+                Text(title)
+                    .font(.caption)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(store.isRunningAction)
         }
-        .buttonStyle(.bordered)
-        .tint(active ? .accentColor : nil)
-        .controlSize(.small)
-        .disabled(store.isRunningAction)
     }
 
     private var footerSection: some View {
@@ -599,10 +657,31 @@ struct MenuPopoverView: View {
         case "n305": return "N305"
         case "ha500": return "HA500"
         case "gen8": return "Gen8"
+        case "flash": return "Flash"
+        case "xiaobao": return "小宝"
         case "m4a": return "M4a"
         case "m5": return "M5"
         case "vps-kimi": return "Kimi HK"
+        case "vps-hostodo": return "Hostodo"
+        case "vps-bwg": return "BWG"
         default: return n.id
+        }
+    }
+
+    private func powerModeLabel(_ mode: String) -> String {
+        switch mode.lowercased() {
+        case "low-power": return "省电"
+        case "performance": return "性能"
+        case "balanced": return "均衡"
+        default: return mode
+        }
+    }
+
+    private func powerModeColor(_ mode: String) -> Color {
+        switch mode.lowercased() {
+        case "low-power": return .mint
+        case "performance": return .orange
+        default: return .blue
         }
     }
 

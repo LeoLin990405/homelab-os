@@ -221,13 +221,13 @@ func evaluateFleetNodeInsights(
 	return items, penalty, onlineCount, standbyCount
 }
 
-func evaluateSpokeInsights(spoke *model.SpokeSnapshot) ([]SmartInsightItem, int) {
+func evaluateSpokeInsights(spoke *model.SpokeSnapshot, fleetOnline map[string]bool) ([]SmartInsightItem, int) {
 	if spoke == nil {
 		return nil, 0
 	}
 	var items []SmartInsightItem
 	penalty := 0
-	if spoke.K3s != nil {
+	if spoke.K3s != nil && spoke.K3s.Online {
 		if spoke.K3s.UnhealthyCount > 0 {
 			penalty += 10
 			items = append(items, SmartInsightItem{
@@ -258,6 +258,11 @@ func evaluateSpokeInsights(spoke *model.SpokeSnapshot) ([]SmartInsightItem, int)
 		}
 	}
 	for _, o := range spoke.Ops {
+		if fleetOnline != nil {
+			if online, known := fleetOnline[strings.ToLower(strings.TrimSpace(o.Host))]; known && !online {
+				continue
+			}
+		}
 		if strings.Contains(o.Detail, "DUP!") {
 			penalty += 5
 			items = append(items, SmartInsightItem{
@@ -321,8 +326,12 @@ func (a *Agent) buildLiveInsights() LiveInsightsResponse {
 		}
 	}
 
+	fleetOnline := make(map[string]bool, len(fleet))
+	for _, n := range fleet {
+		fleetOnline[strings.ToLower(strings.TrimSpace(n.ID))] = n.Online
+	}
 	items, penalty, onlineCount, standbyCount := evaluateFleetNodeInsights(fleet, hostsByID, thermalByID)
-	spokeItems, spokePen := evaluateSpokeInsights(spoke)
+	spokeItems, spokePen := evaluateSpokeInsights(spoke, fleetOnline)
 	items = append(items, spokeItems...)
 	penalty += spokePen
 
