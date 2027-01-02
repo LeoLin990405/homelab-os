@@ -260,6 +260,32 @@ func probeM5Silicon(ctx context.Context) map[string]any {
 		}
 	}
 
+	// Probe live Splash (DFlash2) HTTP endpoint (:11455)
+	if req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:11455/v1/models", nil); err == nil {
+		if resp, err := client.Do(req); err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+				var list struct {
+					Data []struct {
+						ID string `json:"id"`
+					} `json:"data"`
+				}
+				if err := json.Unmarshal(body, &list); err == nil {
+					names := make([]string, 0, len(list.Data))
+					for _, item := range list.Data {
+						if item.ID != "" && !strings.HasPrefix(item.ID, "local/") {
+							names = append(names, item.ID)
+						}
+					}
+					out["splashOnline"] = true
+					out["splashModels"] = names
+					out["dflashEnabled"] = true
+				}
+			}
+		}
+	}
+
 	if ff, err := exec.LookPath("ffmpeg"); err == nil {
 		if raw, err := runCmd(ctx, ff, "-hide_banner", "-encoders"); err == nil {
 			txt := string(raw)

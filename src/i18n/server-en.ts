@@ -1081,6 +1081,7 @@ export const SERVER_EN: Record<string, string> = {
   "本地 Agent": "Local Agent",
   "M5 唯一重槽（并发=1），经 sa-gpu-lease 排队防显存撞车": "M5's only heavy slot (concurrency=1), queued via sa-gpu-lease to prevent VRAM collisions",
   "oMLX 主力 (65.4 tok/s, SSD KV 缓存)": "oMLX primary (65.4 tok/s, SSD KV cache)",
+  "Splash DFlash2 主力 (109-199 tok/s, ANE+SSD KV)": "Splash DFlash2 primary (109-199 tok/s, ANE+SSD KV)",
   "oMLX 备选大模型": "oMLX backup large model",
   "M5 过载或租约超时时自动降级云端": "Automatically degrades to cloud when M5 is overloaded or the lease times out",
   "向量化与知识库检索": "Vectorization and knowledge base retrieval",

@@ -134,6 +134,7 @@ func defaultFleetScheduledLanes() []ModelRouteLane {
 			ID: "heavy_reasoning", Name: "重推理与结构化蒸馏", Priority: 80,
 			Apps: []string{"Conductor", "Orca", "本地 Agent"}, Description: "M5 唯一重槽（并发=1），经 sa-gpu-lease 排队防显存撞车",
 			Targets: []ModelRouteTarget{
+				{NodeID: "m5", EngineID: "splash-11455", Model: "Qwen4-35B-A3B-oQ4e-mtp", Endpoint: "http://127.0.0.1:11455/v1", Tier: "L1_heavy", RequireLease: true, Workload: "interactive", EstimatedVRAMGB: 20, Note: "Splash DFlash2 主力 (109-199 tok/s, ANE+SSD KV)"},
 				{NodeID: "m5", EngineID: "omlx-11450", Model: "Qwen4-35B-A3B-oQ4e-mtp", Endpoint: "http://127.0.0.1:11450/v1", Tier: "L1_heavy", RequireLease: true, Workload: "interactive", EstimatedVRAMGB: 26, Note: "oMLX 主力 (65.4 tok/s, SSD KV 缓存)"},
 				{NodeID: "m5", EngineID: "omlx-11450", Model: "Muse-Glimmer-1.5-30B-QAD-INT4-MLX-4bit", Endpoint: "http://127.0.0.1:11450/v1", Tier: "L1_heavy", RequireLease: true, Workload: "interactive", EstimatedVRAMGB: 20, Note: "oMLX 备选大模型"},
 				{NodeID: "cloud", EngineID: "deepseek", Model: "deepseek-chat", Endpoint: "https://api.deepseek.com", Tier: "cloud", Note: "M5 过载或租约超时时自动降级云端"},

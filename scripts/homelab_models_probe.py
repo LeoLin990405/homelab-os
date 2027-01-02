@@ -203,6 +203,8 @@ def friendly_app_name(cmd: str) -> str:
         return "M4a 双中文 ASR 中枢"
     if "sensenova" in low:
         return "Conductor 决策引擎"
+    if "splash" in low and ("11455" in low or "dflash" in low or "server.server" in low):
+        return "Splash DFlash2 主力"
     if "omlx" in low:
         return "Conductor / Orca 主力"
     if "llama-omni" in low or "minicpm" in low:
@@ -496,6 +498,62 @@ def collect_snapshot(node_id: str, host_name: str, ttl_sec: int) -> dict[str, An
                 "rssMb": round(child_rss, 1),
                 "cpuPct": round(child_cpu, 1),
             })
+        elif ("splash" in low and ("server.server" in low or "serve" in low or "homelab-splash" in low)) and "ollama" not in low:
+            eng_port = 0
+            for lpid, _, _, lport in listeners:
+                if lpid == pid:
+                    eng_port = lport
+                    break
+            if not eng_port:
+                continue
+            eng_id = f"splash-{eng_port}"
+            if eng_id in seen_engine_ids:
+                continue
+            seen_engine_ids.add(eng_id)
+            watched_ports[eng_port] = eng_id
+            mdata, ms, merr = http_get_json(f"http://127.0.0.1:{eng_port}/v1/models", timeout=3.0)
+            mnames = [
+                x.get("id", "")
+                for x in (mdata or {}).get("data", [])
+                if isinstance(x, dict) and x.get("id") and not str(x.get("id", "")).startswith("local/")
+            ]
+            rss_gb = round(pinfo["rssMb"] / 1024.0, 2)
+            engines.append({
+                "id": eng_id,
+                "kind": "splash",
+                "label": "Splash DFlash2 主力",
+                "endpoint": f"http://127.0.0.1:{eng_port}/v1",
+                "port": eng_port,
+                "pid": pid,
+                "status": "degraded" if merr else "online",
+                "latencyMs": ms,
+                "rssMb": pinfo["rssMb"],
+                "cpuPct": pinfo["cpu"],
+                "loadedCount": 1 if mnames else 0,
+                "installedCount": len(mnames),
+                "installedModels": mnames[:10],
+                "error": merr,
+            })
+            if mnames:
+                primary_name = next((m for m in mnames if "qwen4" in m.lower()), mnames[0])
+                loaded_models.append({
+                    "engineId": eng_id,
+                    "engineKind": "splash",
+                    "name": primary_name,
+                    "vramGb": rss_gb,
+                    "processor": "Splash 1.9 (Metal + DFlash2 + ANE)",
+                    "callerHint": "Blurt / Conductor / Orca 千问主力",
+                })
+                active_callers.append({
+                    "appName": "Splash DFlash2 主力",
+                    "pid": pid,
+                    "engineId": eng_id,
+                    "port": eng_port,
+                    "modelName": primary_name,
+                    "state": "active" if pinfo["cpu"] >= 2.0 else "preload",
+                    "rssMb": pinfo["rssMb"],
+                    "cpuPct": pinfo["cpu"],
+                })
         elif ("omlx" in low and "serve" in low) and "ollama" not in low:
             eng_port = 0
             for lpid, _, _, lport in listeners:
